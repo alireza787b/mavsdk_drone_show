@@ -19,7 +19,7 @@ function hasNonZeroCoordinate(lat, lon) {
     && (Math.abs(lat) > 0.000001 || Math.abs(lon) > 0.000001);
 }
 
-export function buildGlobeDroneViewModels(telemetryPayload = {}, configPayload = [], nowMs = Date.now()) {
+export function buildGlobeDroneViewModels(telemetryPayload = {}, configPayload = [], nowMs = Date.now(), fleetById) {
   // Configuration editors may suggest H as the default slot. Only show a reported slot here.
   const configMap = new Map((Array.isArray(configPayload) ? configPayload : [])
     .map(row => [normalizeComparableId(row?.hw_id), row]).filter(([id]) => id));
@@ -53,7 +53,7 @@ export function buildGlobeDroneViewModels(telemetryPayload = {}, configPayload =
         ? hasNonZeroCoordinate(latitude, longitude)
         : Boolean(drone[FIELD_NAMES.GLOBAL_POSITION_VALID]) && hasNonZeroCoordinate(latitude, longitude);
       drone.hw_id = drone[FIELD_NAMES.HW_ID] ?? id;
-      const trusted = buildAircraftViewModel(drone, nowMs);
+      const trusted = fleetById?.get(String(id)) || buildAircraftViewModel(drone, nowMs);
 
       const result = {
         ...drone,
@@ -62,8 +62,8 @@ export function buildGlobeDroneViewModels(telemetryPayload = {}, configPayload =
         ip: config.ip || drone.ip || null,
         operator_alias: operatorAlias,
         operator_alias_label: promotedField?.label || null,
-        position: [latitude, longitude, commonAltitude],
-        noMapFix: !globalPositionValid || !trusted?.position.current || commonAltitude === null,
+        position: [latitude, longitude, trusted?.position.current && !trusted.altitude.trustedForMap ? null : commonAltitude],
+        noMapFix: !globalPositionValid || !trusted?.position.current,
         global_position_valid: globalPositionValid,
         global_position_age_ms: toFiniteNumber(drone[FIELD_NAMES.GLOBAL_POSITION_AGE_MS]),
         position_source: drone[FIELD_NAMES.POSITION_SOURCE] || 'unavailable',

@@ -1,3 +1,4 @@
+import { aircraftLabels } from '../../utilities/aircraftName';
 import { getDroneReadinessModel, isUnknownFlightControllerObservation, readinessSourceLabel } from '../../utilities/droneReadiness';
 import { DRONE_RUNTIME_CLOCK_PROP } from '../../constants/fieldMappings';
 import { getDroneRuntimeStatus, getDroneReferenceNowMs } from '../../utilities/droneRuntimeStatus';
@@ -182,6 +183,9 @@ export function buildFleetViewModel(drones = [], { nowMs, previousOrder = [], di
     .sort((left, right) => left.localeCompare(right, 'en', { numeric: true }));
   const order = [...retained, ...added];
   const aircraft = order.map((id) => byId.get(id));
+  const names = aircraft.map(item => ({ hw_id: item.id, pos_id: item.identity.posId, callsign: item.identity.alias?.value }));
+  const labels = aircraftLabels(names);
+  aircraft.forEach((item, index) => { item.label = labels[index]; });
   const summary = {
     total: aircraft.length,
     current: aircraft.filter((item) => item.current).length,

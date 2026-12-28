@@ -1,3 +1,4 @@
+import { aircraftName } from './aircraftName';
 import { formatFormationDistance } from './swarmDesignPresentation';
 import { px4LandedState } from './px4LandedState';
 
@@ -17,9 +18,7 @@ export function primarySwarmAction({
   return allFollowing ? 'following' : 'start';
 }
 
-export function memberLabel(member) {
-  return `Drone ${member.hw_id}${member.callsign ? ` · ${member.callsign}` : ''}`;
-}
+export const memberLabel = aircraftName;
 
 export function freshSwarmPosition(member, elapsed) {
   if (!member?.available || member.global_position_valid !== true
@@ -37,13 +36,13 @@ export function swarmDisplacement(anchor, point) {
   };
 }
 
-export function movementSummary(member) {
+export function movementSummary(member, members = []) {
   if (String(member.follow) === '0') return 'Leader · pilot controlled';
   const body = member.frame === 'body';
   const x = Number(member.offset_x || 0);
   const y = Number(member.offset_y || 0);
   const z = Number(member.offset_z || 0);
-  return `→ Drone ${member.follow} · ${[
+  return `→ ${aircraftName(members.find(m => String(m.hw_id) === String(member.follow)) || { hw_id: member.follow }, members)} · ${[
     x && `${formatFormationDistance(Math.abs(x))} m ${body ? (x > 0 ? 'ahead' : 'behind') : (x > 0 ? 'north' : 'south')}`,
     y && `${formatFormationDistance(Math.abs(y))} m ${body ? (y > 0 ? 'right' : 'left') : (y > 0 ? 'east' : 'west')}`,
     z ? `${formatFormationDistance(Math.abs(z))} m ${z > 0 ? 'above' : 'below'}` : 'same height',

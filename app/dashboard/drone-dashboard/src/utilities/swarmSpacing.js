@@ -23,7 +23,13 @@ function comparison(child, parent, now, elapsed) {
   if (longitudeScale < 1 || Math.abs(lat) > 90) return { reason: 'Outside map range' };
   const lon = ((origin.lon + east / longitudeScale + 540) % 360) - 180;
   const delta = swarmDisplacement(origin, actual);
-  return { lat, lon, distanceM: Math.hypot(delta.x - east, delta.y + north) };
+  const eastM = delta.x - east, northM = -delta.y - north;
+  const alt = Number.isFinite(parent.position_alt) && Number.isFinite(child.offset_z)
+    ? parent.position_alt + child.offset_z : null;
+  const upM = alt !== null && Number.isFinite(child.position_alt) ? child.position_alt - alt : null;
+  const ageMs = Math.max(parent.global_position_age_ms + elapsed, child.global_position_age_ms + elapsed,
+    child.frame === 'body' ? now - parent.attitude_timestamp_ms : 0);
+  return { lat, lon, alt, eastM, northM, upM, ageMs, distanceM: Math.hypot(eastM, northM) };
 }
 
 export function spacingObservations(members, observedAtMs, sampleAtMs) {

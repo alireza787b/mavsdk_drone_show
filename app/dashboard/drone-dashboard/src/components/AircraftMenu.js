@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
+import { aircraftName } from '../utilities/aircraftName';
 import Menu from '@mui/material/Menu';
 import MenuItem from '@mui/material/MenuItem';
 import ListSubheader from '@mui/material/ListSubheader';
@@ -8,13 +9,13 @@ import '../styles/AircraftMenu.css';
 const Context = createContext(null);
 const noop = { bind: () => ({}), open: () => {}, active: false };
 export const useAircraftMenu = () => useContext(Context) || noop;
-const name = m => m.callsign || `D${m.hw_id}`;
+
 const allowed = () => true;
 
 export function AircraftActions({ id }) {
   const menu = useContext(Context);
   if (!menu?.has(id)) return null;
-  const label = `Actions for D${id}`;
+  const label = `Actions for ${menu.labelFor(id)}`;
   return <button type="button" className="aircraft-actions" aria-haspopup="menu" aria-label={label} title={label}
     {...menu.bind(id)} aria-expanded={menu.includes(id)} onClick={event => {
       event.stopPropagation();
@@ -32,6 +33,8 @@ export function AircraftMenuProvider({ children, scope, members, onAction, canEd
   const press = useRef(null);
   const suppress = useRef(null);
   const roster = new Map(members.map(m => [String(m.hw_id), m]));
+  const name = m => aircraftName(m, members);
+  const labelFor = key => name(roster.get(String(key)) || { hw_id: key });
   const has = id => roster.has(String(id));
   const active = popup?.scope === scope && popup?.ids.every(has) ? popup : null;
   const id = active?.ids.length === 1 ? active.ids[0] : null;
@@ -133,20 +136,20 @@ export function AircraftMenuProvider({ children, scope, members, onAction, canEd
     ...(member && member.follow != null && active?.jog ? [['jog', 'Jog…', FaArrowsAlt]] : []),
     ['inspect', 'Aircraft details', FaInfoCircle],
   ];
-  return <Context.Provider value={{ bind, open, has, active: Boolean(active), includes: key => Boolean(active?.ids.includes(String(key))) }}>
+  return <Context.Provider value={{ bind, open, has, labelFor, active: Boolean(active), includes: key => Boolean(active?.ids.includes(String(key))) }}>
     {children}
-    {active && <Menu key={JSON.stringify(active.ids)} container={() => document.fullscreenElement || document.body} open onClose={() => setPopup(null)}
+    {active && <Menu disableScrollLock key={JSON.stringify(active.ids)} container={() => document.fullscreenElement || document.body} open onClose={() => setPopup(null)}
       anchorReference="anchorPosition" anchorPosition={active.position} transitionDuration={0}
-      className="aircraft-menu" MenuListProps={{ 'aria-label': id ? `Actions for D${id}` : 'Choose aircraft' }}>
+      className="aircraft-menu" MenuListProps={{ 'aria-label': id ? `Actions for ${labelFor(id)}` : 'Choose aircraft' }}>
       <ListSubheader role="presentation" disableSticky className="aircraft-menu__heading">
-        {member ? <><strong>{name(member)}</strong>{member.follow != null && <span>{leader ? 'Leader' : `Follows D${member.follow}`}</span>}</> : 'Choose aircraft'}
+        {member ? <><strong>{name(member)}</strong>{member.follow != null && <span>{leader ? 'Leader' : `Follows ${labelFor(member.follow)}`}</span>}</> : 'Choose aircraft'}
       </ListSubheader>
       {id ? actions.map(([action, label, Icon]) =>
         <MenuItem key={action} disableRipple disabled={action === 'jog' && !canJog(id)} divider={action === 'edit'} onClick={() => choose(action)}>
           <Icon aria-hidden="true" />{label}
         </MenuItem>) : active.ids.map(key =>
         <MenuItem key={key} disableRipple onClick={() => setPopup({ ...active, ids: [key], jog: canJog(key) })}>
-          {name(roster.get(key))}{roster.get(key).callsign && ` · D${key}`}
+          {labelFor(key)}
         </MenuItem>)}
     </Menu>}
   </Context.Provider>;

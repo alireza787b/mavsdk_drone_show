@@ -1,211 +1,31 @@
 @import './DesignTokens.css';
 
 .globe-view-container {
-    min-height: var(--workspace-height, 100dvh);
-    background: var(--color-bg-primary);
-    color: var(--color-text-primary);
-    display: flex;
-    flex-direction: column;
+  display: flex;
+  flex-direction: column;
+  height: var(--workspace-height, 100dvh);
+  min-height: 590px;
+  color: var(--color-text-primary);
 }
-
-.globe-view-doctrine {
-    margin: 0 0 var(--spacing-md);
+.globe-view-container .operator-page-shell__header { margin-bottom: .5rem; }
+.globe-workspace { display: flex; flex-direction: column; min-height: 0; flex: 1; }
+.globe-tools { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem; padding-block: .2rem; }
+.globe-tools input, .globe-tools select {
+  max-width: 10.5rem;
+  background: var(--color-bg-primary);
+  border-color: var(--color-border-primary);
 }
-
-.globe-view-toolbar {
-    align-items: center;
-    display: grid;
-    gap: var(--spacing-md);
-    grid-template-columns: auto minmax(0, 1fr);
-    margin-bottom: var(--spacing-lg);
-}
-
-.globe-view-state.operator-empty-state {
-    flex: 1;
-    text-align: center;
-    justify-items: center;
-    min-height: min(52vh, 32rem);
-}
-
-.globe-view-state__radar {
-    align-items: center;
-    animation: globeStatePulse 1.8s ease-in-out infinite;
-    border: 1px solid var(--color-primary-border);
-    border-radius: 50%;
-    box-shadow: 0 0 0 6px var(--color-primary-light);
-    color: var(--color-primary);
-    display: inline-flex;
-    height: 2.5rem;
-    justify-content: center;
-    position: relative;
-    width: 2.5rem;
-}
-
-.globe-view-state__radar::after {
-    animation: globeStateSweep 1.8s linear infinite;
-    border: 1px solid var(--color-primary-border);
-    border-radius: 50%;
-    content: '';
-    inset: -0.65rem;
-    position: absolute;
-    transform-origin: center;
-}
-
-@keyframes globeStatePulse {
-    0%, 100% { transform: scale(1); }
-    50% { transform: scale(1.05); }
-}
-
-@keyframes globeStateSweep {
-    0% { transform: scale(0.82); opacity: 0.8; }
-    100% { transform: scale(1.28); opacity: 0; }
-}
-
-/* Globe container */
-.globe-container {
-    flex: 1;
-    background: var(--color-bg-secondary);
-    border-radius: 0;
-    border: 1px solid var(--color-border-primary);
-    box-shadow: none;
-    overflow: hidden;
-    position: relative;
-}
-
-.globe-wrapper {
-    width: 100%;
-    height: 100%;
-    position: relative;
-}
-
-/* Controls panel */
-.globe-controls {
-    position: absolute;
-    top: var(--spacing-lg);
-    right: var(--spacing-lg);
-    background: var(--color-bg-tertiary);
-    border: 1px solid var(--color-border-primary);
-    border-radius: 0;
-    padding: var(--spacing-lg);
-    box-shadow: none;
-    z-index: var(--z-overlay);
-    min-width: 200px;
-}
-
-.globe-view-container .control-group {
-    margin-bottom: var(--spacing-base);
-}
-
-.globe-view-container .control-group:last-child {
-    margin-bottom: 0;
-}
-
-.globe-view-container .control-label {
-    display: block;
-    font-size: var(--font-size-sm);
-    font-weight: var(--font-weight-semibold);
-    color: var(--color-text-primary);
-    margin-bottom: var(--spacing-xs);
-}
-
-.globe-view-container .control-input {
-    width: 100%;
-    padding: var(--spacing-sm);
-    border: 1px solid var(--color-border-primary);
-    border-radius: var(--border-radius-base);
-    background: var(--color-bg-quaternary);
-    color: var(--color-text-primary);
-    font-size: var(--font-size-sm);
-    transition: var(--transition-base);
-}
-
-.globe-view-container .control-input:focus {
-    outline: none;
-    border-color: var(--color-primary);
-    box-shadow: 0 0 0 2px var(--color-primary-border);
-}
-
-/* Info panel */
-.globe-info-panel {
-    position: absolute;
-    bottom: var(--spacing-lg);
-    left: var(--spacing-lg);
-    background: var(--color-bg-tertiary);
-    border: 1px solid var(--color-border-primary);
-    border-radius: 0;
-    padding: var(--spacing-lg);
-    box-shadow: none;
-    z-index: var(--z-overlay);
-    max-width: 300px;
-}
-
-.globe-view-container .info-item {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    padding: var(--spacing-xs) 0;
-    border-bottom: 1px solid var(--color-border-primary);
-}
-
-.globe-view-container .info-item:last-child {
-    border-bottom: none;
-}
-
-.globe-view-container .info-label {
-    font-size: var(--font-size-sm);
-    color: var(--color-text-secondary);
-    font-weight: var(--font-weight-medium);
-}
-
-.globe-view-container .info-value {
-    font-size: var(--font-size-sm);
-    color: var(--color-text-primary);
-    font-weight: var(--font-weight-semibold);
-}
-
-/* Responsive Design */
-@media (max-width: 1200px) {
-    .globe-controls {
-        position: relative;
-        top: auto;
-        right: auto;
-        margin-bottom: var(--spacing-lg);
-        width: 100%;
-    }
-
-    .globe-info-panel {
-        position: relative;
-        bottom: auto;
-        left: auto;
-        margin-top: var(--spacing-lg);
-        max-width: 100%;
-    }
-}
-
-@media (max-width: 768px) {
-    .globe-view-toolbar {
-        align-items: stretch;
-        grid-template-columns: 1fr;
-    }
-
-    .globe-controls,
-    .globe-info-panel {
-        padding: var(--spacing-base);
-    }
-}
-
-/* Accessibility */
-@media (prefers-reduced-motion: reduce) {
-    .globe-view-state__radar,
-    .globe-view-state__radar::after {
-        animation: none;
-    }
-}
-
-/* Focus states for accessibility */
-.globe-view-container .control-input:focus-visible {
-    outline: 2px solid var(--color-primary) !important;
-    outline-offset: 2px !important;
+.globe-tools input { flex: 1 1 8rem; cursor: text; }
+.globe-tools button:last-child { margin-inline-start: auto; }
+.globe-stage { display: flex; flex: 1; min-height: 320px; border: 1px solid var(--color-border-primary); }
+.globe-surface { flex: 1; position: relative; min-width: 0; min-height: 0; }
+.globe-surface > div { position: absolute; inset: 0; }
+.globe-view-state { flex: 1; }
+@media (max-width: 730px) {
+  .globe-stage { flex-direction: column; min-height: 405px; }
+  .globe-tools input, .globe-tools select { max-width: 9.5rem; }
+  .globe-view-container .operator-page-shell__header { display: flex; flex-wrap: wrap; gap: .25rem; }
+  .globe-view-container .operator-page-shell__tools { width: auto; }
 }
 
 /* === View Mode Toggle === */
@@ -243,62 +63,6 @@
     background: var(--color-bg-tertiary);
 }
 
-/* === Tactical fleet strip === */
-.globe-tactical-strip {
-    align-items: center;
-    display: flex;
-    gap: 10px;
-    margin: 0;
-    max-width: min(1100px, 100%);
-    min-width: 0;
-    width: 100%;
-}
-
-.globe-tactical-strip__drones {
-    display: flex;
-    gap: 8px;
-    min-width: 0;
-    overflow-x: auto;
-    padding: 2px;
-}
-
-.globe-tactical-strip__aircraft { display: flex; align-items: center; flex-shrink: 0; }
-
-.globe-tactical-strip__chip {
-    --mds-drone-marker-color: var(--color-primary);
-    background: color-mix(in srgb, var(--mds-drone-marker-color) 14%, var(--color-bg-secondary));
-    border: 1px solid color-mix(in srgb, var(--mds-drone-marker-color) 48%, var(--color-border-primary));
-    border-radius: 999px;
-    color: var(--color-text-primary);
-    cursor: pointer;
-    flex: 0 0 auto;
-    font-size: 11px;
-    font-weight: 900;
-    min-height: 32px;
-    padding: 0 11px;
-    transition: transform 0.16s ease, box-shadow 0.16s ease, background 0.16s ease;
-}
-
-.globe-tactical-strip__chip.selected,
-.globe-tactical-strip__chip:hover,
-.globe-tactical-strip__chip:focus-visible {
-    background: var(--mds-drone-marker-color);
-    box-shadow: 0 0 0 3px color-mix(in srgb, var(--mds-drone-marker-color) 24%, transparent);
-    color: var(--color-primary-text);
-    transform: translateY(-1px);
-}
-
-.globe-tactical-strip__chip.runtime-offline,
-.globe-tactical-strip__chip.runtime-never-seen {
-    filter: grayscale(0.7);
-    opacity: 0.5;
-}
-
-.globe-tactical-strip__chip.runtime-lost,
-.globe-tactical-strip__chip.runtime-never-seen {
-    border-style: dashed;
-}
-
 /* === Map View Container === */
 .globe-map-container {
     position: relative;
@@ -306,8 +70,7 @@
     grid-template: "fallback" auto "map" minmax(0, 1fr) / minmax(0, 1fr);
     border-radius: 0;
     overflow: clip;
-    height: clamp(420px, 68vh, 780px);
-    min-height: 420px;
+    height: 100%;
 }
 
 .globe-map-container > * { grid-area: map; }
@@ -375,7 +138,7 @@
     height: 28px;
     background: var(--mds-drone-marker-color, var(--color-primary));
     border-radius: 50%;
-    border: 2px solid white;
+    border: 2px solid var(--color-bg-primary);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -406,32 +169,41 @@
     border-style: dashed;
 }
 
-@media (max-width: 768px) {
-    .globe-tactical-strip {
-        gap: 7px;
-    }
 
-    .globe-tactical-strip__drones {
-        gap: 6px;
-    }
-
-    .globe-tactical-strip__chip {
-        font-size: 10px;
-        min-height: 28px;
-        padding: 0 9px;
-    }
-
-    .globe-map-ops-bar {
-        align-items: flex-start;
-        flex-direction: column;
-        right: auto;
-    }
-
+.globe-origin, .globe-slot { color: var(--color-primary); white-space: nowrap; font-size: 1.25rem; pointer-events: none; }
+.globe-origin {
+  display: block;
+  position: relative;
+  width: 12px;
+  height: 12px;
+  border: 2px solid currentColor;
+  border-radius: 50%;
+  background: var(--color-bg-primary);
 }
-
+.globe-origin::before {
+  content: '';
+  position: absolute;
+  height: 48px;
+  bottom: 100%;
+  left: 50%;
+  border-inline-start: 2px solid currentColor;
+}
+.globe-origin > span {
+  position: absolute;
+  bottom: calc(100% + 46px);
+  left: 50%;
+  transform: translateX(-50%);
+  color: var(--color-text-primary);
+  background: var(--color-bg-primary);
+  padding: .2rem .4rem;
+  font-size: .82rem;
+  font-weight: 600;
+  border: 1px solid var(--color-primary);
+}
+.globe-leaflet-marker { background: transparent; }
+.globe-map-container .mds-tile-layer-control { top: auto; bottom: 1.75rem; right: auto; left: .5rem; }
+.globe-map-container .mds-tile-layer-control select { min-height: 44px; }
+.globe-map-container .globe-map-ops-bar { justify-content: flex-end; }
 @media (prefers-reduced-motion: reduce) {
-    .globe-tactical-strip__chip,
-    .globe-drone-marker {
-        transition: none;
-    }
+  .globe-drone-marker, .globe-view-mode-btn { transition: none; }
 }

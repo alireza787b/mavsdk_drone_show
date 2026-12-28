@@ -13,6 +13,7 @@ import {
 import { TbDrone } from 'react-icons/tb';
 
 import { ConfirmDialog } from './ui';
+import JogPanel, { JogStatus } from './JogPanel';
 import { DRONE_ACTION_NAMES, DRONE_ACTION_TYPES } from '../constants/droneConstants';
 import { getFleetNodeEnvResponse, getPrecisionMovePolicyResponse } from '../services/gcsApiService';
 import { getActionExecutionPolicy } from '../utilities/commandExecutionPolicy';
@@ -288,6 +289,7 @@ const PrecisionMoveDialog = ({
   targetDescriptor,
   targetHwId = null,
   liveMonitor = null,
+  jog,
   displacementM = null,
   submitting = false,
   scopeLocked = false,
@@ -299,7 +301,7 @@ const PrecisionMoveDialog = ({
   onSubmitHold,
 }) => {
   const [formState, setFormState] = useState(buildInitialState);
-  const [interactionMode, setInteractionMode] = useState('planned');
+  const [interactionMode, setInteractionMode] = useState(initialMode);
   const [moveStep, setMoveStep] = useState(INITIAL_MOVE_STEP);
   const [yawStep, setYawStep] = useState(INITIAL_YAW_STEP);
   const [policySnapshot, setPolicySnapshot] = useState(null);
@@ -609,26 +611,32 @@ const PrecisionMoveDialog = ({
   }).filter(Boolean);
   if (formState.yawMode !== 'hold_current') staged.push(`${formState.yawMode === 'absolute_heading' ? 'Heading' : 'Turn'} ${formState.yawDegrees || 0}°`);
 
-  return <ConfirmDialog open size="wide" appearance="console" title="Precision Move"
+  const status = jog && <><JogStatus action={jog.move} /><JogStatus action={jog.hold} /></>;
+  const floating = jog && (initialMode === 'live_jog' || live);
+  const Dialog = floating ? JogPanel : ConfirmDialog;
+  const moveBlocked = Boolean(submitting || jog?.move.pending || jog?.hold.pending || (jog && !jog.move.enabled));
+  const padDisabled = submitting || (live && moveBlocked);
+  return <Dialog targetLabel={targetLabel} status={status} open size="wide" appearance="console" title="Precision Move"
     headerAction={<>{onHoldAll && <button className="operator-button" type="button" onClick={onHoldAll}>Hold all</button>}
-    <button className="operator-button jog-hold" type="button" disabled={!onHoldAll && submitting} onClick={handleSubmitHold} aria-label="Dispatch Hold">
+    <button className="operator-button jog-hold" type="button" disabled={jog ? jog.hold.pending || !jog.hold.enabled : !onHoldAll && submitting} onClick={handleSubmitHold} aria-label="Dispatch Hold">
       <FaHandPaper aria-hidden="true" /> Hold
     </button></>}
     cancelLabel={live ? 'Close' : 'Cancel'} onCancel={onClose} onConfirm={live ? undefined : handleSubmit}
-    confirmLabel="Send move" confirmDisabled={!validation.payload} busy={submitting}
+    confirmLabel="Send move" confirmDisabled={!validation.payload || moveBlocked} busy={submitting}
     message={<div className="precision-jog">
       {feedback && <p role="alert">{feedback}</p>}
       <div className="jog-target">
         <TbDrone aria-hidden="true" />
-        <strong>{targetLabel}</strong>
+        {!floating && <strong>{targetLabel}</strong>}
         {targetDescriptor && <small>{targetDescriptor}</small>}
         {live && Number.isFinite(displacementM) && <span className="jog-displacement"
           title="Horizontal distance from the position at the last move request. Includes drift.">
           Horizontal change · {displacementM.toFixed(1)} m</span>}
         {!scopeLocked && <button type="button" className="operator-button" disabled={submitting} onClick={onEditTargetScope}>Edit scope</button>}
       </div>
+      {!floating && status}
       <div className="jog-setup">
-        <fieldset className="jog-mode"><legend className="swarm-visually-hidden">Control mode</legend>
+        <fieldset className="jog-mode" aria-label="Control mode">
           {CONTROL_MODE_OPTIONS.map(([value, label]) => <label key={value}>
             <input type="radio" name={modeName} checked={value === interactionMode} disabled={submitting} onChange={() => setInteractionMode(value)} />
             <span>{label}</span>
@@ -640,7 +648,8 @@ const PrecisionMoveDialog = ({
           </select>
         </label>
       </div>
-      {live && <p className="jog-live-notice">Each tap sends one move.</p>}
+      {live && <p className="jog-live-notice">{moveBlocked
+        ? 'Edit the next step. Nothing is queued.' : 'Each tap sends one move.'}</p>}
       <div className="jog-deck">
         <div className="jog-plane">
           <JogStep label="Move step" unit="m" options={MOVE_STEP_OPTIONS} value={moveStep} onChange={setMoveStep} disabled={submitting} />
@@ -648,7 +657,7 @@ const PrecisionMoveDialog = ({
             {DIRECTION_BUTTONS.map(([direction, field, axis, sign, Icon]) =>
               <JogDirection key={direction} Icon={Icon} label={frameConfig.directions[direction]}
                 mark={formState.frame === 'ned' ? frameConfig.directions[direction].charAt(0) : undefined}
-                step={quickMoveStepM} unit="m" className={`jog-${direction}`} disabled={submitting}
+                step={quickMoveStepM} unit="m" className={`jog-${direction}`} disabled={padDisabled}
                 onClick={() => translationStep(field, axis, sign * quickMoveStepM)} />)}
             <div className="jog-center" aria-hidden="true">{formState.frame === 'body' ? <TbDrone /> : <FaCompass />}</div>
           </div>
@@ -656,15 +665,15 @@ const PrecisionMoveDialog = ({
         <div className="jog-rails">
           <div className="jog-rail" role="group" aria-label="Vertical movement">
             <span>Height</span>
-            <JogDirection Icon={FaArrowUp} label="Up" unit="m" step={quickMoveStepM} disabled={submitting}
+            <JogDirection Icon={FaArrowUp} label="Up" unit="m" step={quickMoveStepM} disabled={padDisabled}
               onClick={() => translationStep('axisVertical', 'vertical', quickMoveStepM)} />
-            <JogDirection Icon={FaArrowDown} label="Down" unit="m" step={quickMoveStepM} disabled={submitting}
+            <JogDirection Icon={FaArrowDown} label="Down" unit="m" step={quickMoveStepM} disabled={padDisabled}
               onClick={() => translationStep('axisVertical', 'vertical', -quickMoveStepM)} />
           </div>
           <div className="jog-rail" role="group" aria-label="Heading">
             <JogStep label="Turn step" unit="°" options={YAW_STEP_OPTIONS} value={yawStep} onChange={setYawStep} disabled={submitting} />
-            <JogDirection Icon={FaUndo} label="Yaw left" unit="°" step={quickYawStepDeg} disabled={submitting} onClick={() => rotateStep(-quickYawStepDeg)} />
-            <JogDirection Icon={FaRedo} label="Yaw right" unit="°" step={quickYawStepDeg} disabled={submitting} onClick={() => rotateStep(quickYawStepDeg)} />
+            <JogDirection Icon={FaUndo} label="Yaw left" unit="°" step={quickYawStepDeg} disabled={padDisabled} onClick={() => rotateStep(-quickYawStepDeg)} />
+            <JogDirection Icon={FaRedo} label="Yaw right" unit="°" step={quickYawStepDeg} disabled={padDisabled} onClick={() => rotateStep(quickYawStepDeg)} />
           </div>
         </div>
       </div>
@@ -845,6 +854,7 @@ PrecisionMoveDialog.propTypes = {
   targetHwId: PropTypes.string,
   targetCount: PropTypes.number.isRequired,
   displacementM: PropTypes.number,
+  jog: PropTypes.shape({ move: PropTypes.object.isRequired, hold: PropTypes.object.isRequired }),
   liveMonitor: PropTypes.shape({
     commandLabel: PropTypes.string,
     isTerminal: PropTypes.bool,

@@ -38,22 +38,34 @@ test.each([MAP_PROVIDERS.MAPBOX, MAP_PROVIDERS.LEAFLET])('%s markers offer the s
     <GlobeMapView drones={drones} onSelectDrone={onSelect} />
   </AircraftMenuProvider>);
   const first = screen.getByRole('button', { name: 'Open H1 tactical card' });
-  const second = screen.getByRole('button', { name: 'Open Piper · H2 tactical card' });
+  const second = screen.getByRole('button', { name: 'Open Piper tactical card' });
   const previous = document.elementsFromPoint;
   document.elementsFromPoint = () => [second, first];
   try {
     fireEvent.contextMenu(second, { clientX: 35, clientY: 51 });
     expect(screen.getByRole('menu', { name: 'Choose aircraft' })).toBeVisible();
-    fireEvent.click(screen.getByRole('menuitem', { name: 'D1' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'H1' }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Edit formation…' }));
     expect(onAction).toHaveBeenLastCalledWith('edit', '1');
     expect(onSelect).not.toHaveBeenCalled();
 
     fireEvent.keyDown(second, { shiftKey: true, key: 'F10' });
-    expect(screen.getByRole('menu', { name: 'Actions for D2' })).toBeVisible();
+    expect(screen.getByRole('menu', { name: 'Actions for H2' })).toBeVisible();
     fireEvent.click(screen.getByRole('menuitem', { name: 'Aircraft details' }));
     expect(onAction).toHaveBeenLastCalledWith('inspect', '2');
   } finally {
     document.elementsFromPoint = previous;
   }
+});
+
+test('Leaflet fits the first fix and explicit requests, preserving the camera across gaps', () => {
+  useMapContext.mockReturnValue({ provider: MAP_PROVIDERS.LEAFLET });
+  const map = require('react-leaflet').useMap();
+  const { rerender } = render(<GlobeMapView drones={drones} />);
+  expect(map.fitBounds).toHaveBeenCalledTimes(1);
+  rerender(<GlobeMapView drones={[]} />);
+  rerender(<GlobeMapView drones={drones.slice(0, 1)} />);
+  expect(map.fitBounds).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByLabelText('Fit map to live fleet'));
+  expect(map.fitBounds).toHaveBeenCalledTimes(2);
 });

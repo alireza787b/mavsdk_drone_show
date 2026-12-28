@@ -1,4 +1,6 @@
+import useDialogScrollLock from '../../hooks/useDialogScrollLock';
 import React, { useEffect, useId, useRef } from 'react';
+import { ActionButton } from './ActionButton';
 import ReactDOM from 'react-dom';
 import PropTypes from 'prop-types';
 import { FaBookOpen, FaEllipsisH, FaExclamationTriangle, FaInfoCircle, FaTimes } from 'react-icons/fa';
@@ -428,22 +430,20 @@ export function ConfirmDialog({
     };
   }, [open, initialFocusRef]);
 
+  useDialogScrollLock(open);
   useEffect(() => {
     if (!open) {
       return undefined;
     }
 
-    const previousOverflow = document.body.style.overflow;
     const handleEscape = (event) => {
       if (event.key === 'Escape' && (!busy || allowDismissWhileBusy)) {
         onCancel();
       }
     };
 
-    document.body.style.overflow = 'hidden';
     document.addEventListener('keydown', handleEscape);
     return () => {
-      document.body.style.overflow = previousOverflow;
       document.removeEventListener('keydown', handleEscape);
     };
   }, [busy, allowDismissWhileBusy, onCancel, open]);
@@ -488,14 +488,14 @@ export function ConfirmDialog({
           <button type="button" data-dialog-cancel className="operator-button operator-button--ghost" onClick={onCancel} disabled={busy && !allowDismissWhileBusy}>
             {cancelLabel}
           </button>
-          {onConfirm && <button
+          {onConfirm && <ActionButton phase={busy ? 'pending' : 'idle'} pendingLabel={busyLabel}
             type="button"
             className={`operator-button operator-button--${tone === 'danger' ? 'danger' : 'primary'}`}
             onClick={onConfirm}
             disabled={busy || confirmDisabled}
           >
-            {busy ? busyLabel : confirmLabel}
-          </button>}
+            {confirmLabel}
+          </ActionButton>}
         </footer>
       </section>
     </div>,

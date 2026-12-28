@@ -35,26 +35,28 @@ function stationSettings(context, id, revision, pending = false) {
 export function StationSyncCount({ assignments }) {
   const context = useContext(SyncContext);
   if (!context?.revision || !assignments.length) return null;
-  const count = assignments.filter(row => stationSettings(context, row.hw_id).state === 'current').length;
-  return <span>Settings synced · {count}/{assignments.length}</span>;
+  const states = assignments.map(row => stationSettings(context, row.hw_id).state);
+  const count = states.filter(state => state === 'current').length;
+  const waiting = states.includes('pending');
+  return <span role="status">{waiting ? 'Settings pending' : 'Settings synced'} · {count}/{states.length}</span>;
 }
 
-export default function SwarmAircraftSync({ id, revision, pending = false }) {
+export default function SwarmAircraftSync({ id, name, revision, pending = false }) {
   const context = useContext(SyncContext);
   const [anchor, setAnchor] = useState(null);
   if (!context) return null;
   const status = stationSettings(context, id, revision, pending);
   const timestamp = context.reports.get(String(id))?.last_heartbeat;
-  const label = `D${id} station settings · ${status.label}`;
+  const label = `${name || `H${id}`} station settings · ${status.label}`;
   return <>
     <button className="swarm-sync-trigger" type="button" aria-label={label} title={label}
       aria-haspopup="dialog" aria-expanded={Boolean(anchor)} onClick={event => setAnchor(event.currentTarget)}>
       <DataSettingsBadge compact status={status} />
     </button>
-    {anchor && <Popover className="swarm-sync" open anchorEl={anchor} onClose={() => setAnchor(null)}
+    {anchor && <Popover disableScrollLock className="swarm-sync" open anchorEl={anchor} onClose={() => setAnchor(null)}
       anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }} transformOrigin={{ vertical: 'top', horizontal: 'right' }}>
       <section role="dialog" aria-label={label}>
-        <header><strong>D{id} · Station settings</strong>
+        <header><strong>{name || `H${id}`} · Station settings</strong>
           <button type="button" aria-label="Close settings" onClick={() => setAnchor(null)}><FaTimes /></button>
         </header>
         <p>Roles and offsets from the applied formation.{context.draft && ' Draft changes are excluded.'}</p>

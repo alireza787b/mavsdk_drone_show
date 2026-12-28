@@ -21,13 +21,13 @@ test('3D is default, view/camera interactions never edit input; all axes and air
 
 test('large formations limit labels, preserve selectable aircraft and never masquerade ghost samples as targets',()=>{
   const many=[entries[0],...Array.from({length:49},(_,i)=>({...entries[1],hw_id:String(i+2),offset_x:i+1,offset_y:i%7}))];
-  const {container}=render(<SwarmCaptureScene entries={many} headings={{}} overlays={[{id:'2',north:1,east:2,up:0,stale:true}]}
+  render(<SwarmCaptureScene entries={many} headings={{}} overlays={[{id:'2',north:1,east:2,up:0,stale:true}]}
     labels={{}} selectedId="2" onSelect={()=>{}} frame="ned" heading={0} captureId="many"/>);
-  expect(container.querySelectorAll('.capture-scene__aircraft')).toHaveLength(50);
-  expect(container.querySelectorAll('.capture-scene__aircraft text')).toHaveLength(2);
+  expect(screen.getAllByRole('button', { name: /, (leader|follower)$/ })).toHaveLength(50);
+  expect(screen.getAllByText(/^(★ )?H[0-9]+$/)).toHaveLength(2);
   expect(screen.getByRole('img',{name:'H2, delayed estimated position'})).toHaveClass('is-stale');
   fireEvent.click(screen.getByRole('button',{name:'Front',exact:true}));
-  expect(container.querySelectorAll('.capture-scene__aircraft text')).toHaveLength(1);
+  expect(screen.getAllByText(/^(★ )?H[0-9]+$/)).toHaveLength(1);
 });
 
 test('dragging from an aircraft or background always orbits the read-only camera, never selects after a drag',()=>{

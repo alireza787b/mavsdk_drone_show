@@ -99,11 +99,12 @@ function heartbeatText(availability) {
   return availability.ageSec == null ? 'Unknown' : `${availability.label} · ${Math.round(availability.ageSec)}s`;
 }
 
-export const AircraftTile = memo(function AircraftTile({ item, selected, inspected, onInspect, onToggle, selectionDisabled = false, list = false, follow, clusterFocused = false }) {
+export const AircraftTile = memo(function AircraftTile({ item, selected, inspected, onInspect, onToggle, selectionDisabled = false, list = false, parentName, follow, clusterFocused = false }) {
   const observation = item;
   item = item.presentation || item;
   const menu = useAircraftMenu();
-  const role = fleetFormationRole(item.id, follow);
+  const role = fleetFormationRole(item.id, follow, parentName);
+  const accessibleName = item.label.endsWith(`H${item.id}`) ? item.label : `${item.label} · H${item.id}`;
   const hintId = useId();
   const { verdict, retained } = usePx4Presentation(item.preflight, item.raw || null, item.id);
   const armingLabel = item.flightCondition
@@ -124,15 +125,15 @@ export const AircraftTile = memo(function AircraftTile({ item, selected, inspect
     data-px4-arming={verdict ? (verdict.can_arm ? 'allowed' : 'denied') : 'unconfirmed'} data-px4-flight={item.flightCondition?.status}>
     <label className="fleet-aircraft__recipient" title={`${selected ? 'Remove from' : 'Add to'} command recipients`}>
       <input type="checkbox" checked={selected} disabled={selectionDisabled}
-        aria-label={`Include ${item.label} (H${item.id})`} onChange={() => onToggle(item.id)} />
-      {selected && <span className="fleet-visually-hidden" aria-label={`Command recipient: ${item.label} · H${item.id}`}>Included</span>}
+        aria-label={item.label === accessibleName ? `Include ${item.label}` : `Include ${item.label} (H${item.id})`} onChange={() => onToggle(item.id)} />
+      {selected && <span className="fleet-visually-hidden" aria-label={`Command recipient: ${accessibleName}`}>Included</span>}
     </label>
     <AircraftActions id={item.id} />
-    <button type="button" className="fleet-aircraft__inspect" title={armingLabel} onClick={() => onInspect(item.id)} aria-label={`Inspect ${item.label} · H${item.id}`}
+    <button type="button" className="fleet-aircraft__inspect" title={armingLabel} onClick={() => onInspect(item.id)} aria-label={`Inspect ${accessibleName}`}
       aria-describedby={hintId} {...menu.bind(item.id)}>
       <span className="fleet-aircraft__identity"><span><strong title={item.label}>{item.label}</strong>
         {role && <small className="fleet-aircraft__formation-role">{role}</small>}
-        <small>H{item.id}{item.identity.posId ? ` · P${item.identity.posId}` : ''}</small></span>
+        {item.identity.alias && <small>H{item.id}{item.identity.posId ? ` · P${item.identity.posId}` : ''}</small>}</span>
         <DataSettingsBadge compact status={observation.dataSettings || classifyDataSettings(null, false)} /></span>
       <span className="fleet-aircraft__flight">
         <AircraftPortrait item={item} />
@@ -168,7 +169,7 @@ const MISSION_ROUTES = { [DRONE_MISSION_TYPES.DRONE_SHOW_FROM_CSV]: '/drone-show
   [DRONE_MISSION_TYPES.SMART_SWARM]: '/swarm-design', [DRONE_MISSION_TYPES.CUSTOM_CSV_DRONE_SHOW]: '/custom-show',
   [DRONE_MISSION_TYPES.SWARM_TRAJECTORY]: '/swarm-trajectory', [DRONE_MISSION_TYPES.QUICKSCOUT]: '/quickscout' };
 
-export function AircraftInspector({ item, onClose, onMove, onAction, onMore, refreshTelemetry, follow, spacing }) {
+export function AircraftInspector({ item, onClose, onMove, onAction, onMore, refreshTelemetry, parentName, follow, spacing }) {
   const dialog = useRef(null);
   const NetworkIcon = NETWORK_ICONS[item.network.type] || FaBroadcastTower;
   useEffect(() => {
@@ -176,11 +177,11 @@ export function AircraftInspector({ item, onClose, onMove, onAction, onMore, ref
     const previous = document.activeElement;
     if (element.showModal) element.showModal();
     else element.setAttribute('open', '');
-    return () => { element.close?.(); if (previous?.isConnected) previous.focus(); };
+    return () => { element.close?.(); if (previous?.isConnected) previous.focus({ preventScroll: true }); };
   }, []);
   const mission = item.mission.value;
   const presentation = item.presentation || item;
-  const role = fleetFormationRole(item.id, follow);
+  const role = fleetFormationRole(item.id, follow, parentName);
   const additionalAltitudeSources = Object.entries(item.altitudeSources).filter(([source, sample]) =>
     !['absolute_msl', 'local_ned'].includes(source) && !(source === 'relative_home' && sample.reference_status === 'verified'));
   const detailedIssues = Array.from(new Map([...(item.rawIssues || []), ...item.issues].map(issue => [issue.key, issue])).values());

@@ -61,7 +61,7 @@ function FormationRosterRow({ drone, identity, label, parentLabel, selected, rel
       <small className="formation-aircraft-parent">{leader ? 'Leader' : `${relay ? 'Relay · ' : ''}Follows ${parentLabel}`}</small>
       <small className="formation-aircraft-meta">{aircraftIdentity(identity || drone)}</small>
     </button>
-    <SwarmAircraftSync id={drone.hw_id} />
+    <SwarmAircraftSync id={drone.hw_id} name={label} />
     <AircraftActions id={drone.hw_id} />
   </div>;
 }
@@ -129,6 +129,8 @@ export default function SwarmDesignWorkspace({ assignments, configData, selected
   const names = useMemo(() => buildAircraftLabels(identityRows), [identityRows]);
   const labels = useMemo(() => buildAircraftLabels(identityRows, showIds), [identityRows, showIds]);
   const label = (drone) => names[String(drone.hw_id)] || `H${drone.hw_id}`;
+  const clusterLabel = group => group.type === 'cluster' && names[group.leaderId]
+    ? `${names[group.leaderId]} · Cluster` : group.title;
   const menuMembers = useMemo(() => model.drones.map((drone) => ({
     ...drone, callsign: names[drone.hw_id],
   })), [model.drones, names]);
@@ -213,7 +215,7 @@ export default function SwarmDesignWorkspace({ assignments, configData, selected
       }
       <button className="formation-overview-button" type="button" aria-pressed={scope === 'all'} onClick={() => setScope('all')}>All clusters <span>{model.clusters.length}</span></button>
       {model.clusters.map((group) => <section key={group.id}>
-        <button className="formation-cluster-label" type="button" aria-pressed={scope !== 'all' && cluster?.id === group.id} onClick={() => selectCluster(group.id)}>{group.type === 'cluster' ? `Cluster ${group.id}` : group.title}</button>
+        <button className="formation-cluster-label" type="button" aria-pressed={scope !== 'all' && cluster?.id === group.id} onClick={() => selectCluster(group.id)}>{clusterLabel(group)}</button>
         {branchOrder(group, model.dronesById)
           .filter((drone) => `${label(drone)} ${drone.hw_id}`.toLowerCase().includes(search.toLowerCase()))
           .map((drone) => <FormationRosterRow key={drone.hw_id} drone={drone}
@@ -261,7 +263,7 @@ export default function SwarmDesignWorkspace({ assignments, configData, selected
         </div>
       </div>
       {scope === 'all' ? <div className="formation-cluster-overview">{model.clusters.map((group) =>
-        <button type="button" key={group.id} onClick={() => selectCluster(group.id)}><strong>{group.title}</strong>
+        <button type="button" key={group.id} onClick={() => selectCluster(group.id)}><strong>{clusterLabel(group)}</strong>
           <ClusterThumbnail members={group.drones} headings={previewHeadings} labels={labels} />
           <small>{group.drones.length} aircraft · Open formation →</small></button>)}</div> : null}
       <div className={`formation-view-grid ${layout === 'quad' && !expanded ? 'is-quad' : ''}`}>
@@ -297,7 +299,7 @@ export default function SwarmDesignWorkspace({ assignments, configData, selected
           <label>Follows<select ref={parentSelectRef} value={draft.follow} onChange={(event) => onChange(selectedId, { follow: event.target.value })}>
             <option value="0">Independent leader</option>{parentCandidates.map((item) => <option value={item.hw_id} key={item.hw_id}>{label(item)}</option>)}</select></label>
           {draft.follow !== '0' && <>
-            <div className="formation-field-title"><label htmlFor="formation-reference">Reference</label><InfoHint icon="?" hoverable placement="left" label="About coordinate frames" content="Geographic (NED) keeps North/East spacing as the leader turns. Leader-relative (Body) rotates Forward/Right spacing with the followed aircraft. Above is positive in both references." /></div>
+            <div className="formation-field-title"><label htmlFor="formation-reference">Reference</label><InfoHint icon="?" hoverable placement="left" label="About coordinate frames" content="Geographic keeps North and East spacing as the parent turns. Leader-relative rotates Forward and Right with that parent. After yaw, followers can return to different spots. Above is positive in both references." /></div>
             <select id="formation-reference" value={draft.frame} onChange={(event) => onChange(selectedId, { frame: event.target.value })}>
               <option value="ned">Geographic</option><option value="body">Leader-relative</option></select>
             {['offset_x', 'offset_y', 'offset_z'].map((key, index) => <label key={key}>

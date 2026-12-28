@@ -16,7 +16,7 @@ import ActionReview, { buildActionStorageKey, readPendingAction, readPendingActi
 import useFleetResources from '../features/fleet-overview/useFleetResources';
 import useFleetAttention from '../features/fleet-overview/useFleetAttention';
 import { buildFleetViewModel } from '../features/fleet-overview/fleetViewModel';
-import { filterFleetAircraft, groupFleetAircraft, renderedFleetAircraft } from '../features/fleet-overview/fleetDisplay';
+import { DISPLAY_FILTERS, displaySnapshotKey, publishDisplaySnapshot, filterFleetAircraft, groupFleetAircraft, renderedFleetAircraft } from '../features/fleet-overview/fleetDisplay';
 import { ALL_CLUSTERS, getFleetMenuMembers, getFleetSpacing, getFormationClusters } from '../features/fleet-overview/fleetFormation';
 import CommandAircraftControl from '../features/fleet-overview/CommandAircraftControl';
 import CommandAircraftPicker from '../features/fleet-overview/CommandAircraftPicker';
@@ -72,7 +72,7 @@ function FleetOverview({ runtimeMode, operatorId }) {
   const inspected = model.byId.get(params.get('aircraft')) || null;
   const inspect = (id) => setParams((previous) => { const next = new URLSearchParams(previous); if (id) next.set('aircraft', id); else next.delete('aircraft'); return next; }, { replace: true });
   const groups = useMemo(() => buildSwarmViewModel(resources.swarm, resources.drones)?.clusters || [], [resources.swarm, resources.drones]);
-  const formationClusters = useMemo(() => getFormationClusters(groups), [groups]);
+  const formationClusters = useMemo(() => getFormationClusters(groups, model.byId), [groups, model.byId]);
   const focusedCluster = formationClusters.find((group) => group.id === clusterFocus) || null;
   const focusedIds = new Set(focusedCluster?.drones.map((row) => row.hw_id));
   const highlightedIds = focusedIds.has(inspected?.id) ? inspectedBranch(focusedCluster.drones, inspected.id) : focusedIds;
@@ -95,6 +95,11 @@ function FleetOverview({ runtimeMode, operatorId }) {
     try { window[`${storageScope.storage}Storage`].setItem(storageScope.key, serializeTargetSelection(selection)); }
     catch (_) { setStorageWarning('Selection will not be remembered in this browser.'); }
   }, [selection, storageScope]);
+
+  useEffect(() => {
+    publishDisplaySnapshot(displaySnapshotKey(getBackendURL(), runtimeMode, operatorId),
+      { query, filter, grouped, clusterFocus, showSpacing, selectedIds: selection.ids });
+  }, [runtimeMode, operatorId, query, filter, grouped, clusterFocus, showSpacing, selection.ids]);
 
   const selectedIds = new Set(selection.ids);
   const filtered = filterFleetAircraft(model.aircraft, { query, filter, selectedIds,
@@ -153,7 +158,7 @@ function FleetOverview({ runtimeMode, operatorId }) {
   };
   const renderTile = (item) => <AircraftTile key={item.id} item={item} list={view === 'list'} selected={selectedIds.has(item.id)} inspected={inspected?.id === item.id}
     onInspect={inspect} onToggle={id => dispatch({ type: 'toggle', id })}
-    follow={formationById.get(item.id)?.follow} clusterFocused={highlightedIds.has(item.id)}
+    parentName={model.byId.get(formationById.get(item.id)?.follow)?.label} follow={formationById.get(item.id)?.follow} clusterFocused={highlightedIds.has(item.id)}
     selectionDisabled={!selection.initialized || Boolean(intent || takeoff || more || moveTargets || choosingRecipients)} />;
 
   return <AircraftMenuProvider scope={JSON.stringify([pendingKey, view, clusterFocus, filter, query])}
@@ -175,7 +180,7 @@ function FleetOverview({ runtimeMode, operatorId }) {
     <section className="fleet-toolbar" aria-label="Aircraft display">
       <label className="fleet-search"><span className="fleet-visually-hidden">Find aircraft</span><input type="search" placeholder="Find aircraft" value={query} onChange={(event) => setQuery(event.target.value)} /></label>
       <label className="fleet-display-filter"><span title="Display only; command recipients are set beside the flight controls"><FaEye aria-hidden="true" /> Show</span><select aria-label="Show aircraft" value={filter} onChange={(event) => setFilter(event.target.value)}>
-        <option value="available">Available</option><option value="all">All aircraft</option><option value="selected">Command aircraft</option><option value="attention">Needs attention</option><option value="unavailable">Unavailable</option><option value="airborne">Airborne</option><option value="unmapped">No current position</option></select></label>
+        {Object.entries(DISPLAY_FILTERS).map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label>
       {(formationClusters.length > 0 || clusterFocus !== ALL_CLUSTERS) && <label className="fleet-display-filter">
         <span title="Display only; command recipients are set beside the flight controls"><FaLayerGroup aria-hidden="true" /> Cluster</span>
         <select aria-label="Focus cluster" value={clusterFocus} onChange={(event) => { setClusterFocus(event.target.value); setShowSpacing(false); }}>
@@ -213,11 +218,12 @@ function FleetOverview({ runtimeMode, operatorId }) {
     {choosingRecipients && <CommandAircraftPicker selectedIds={selection.ids} configuredIds={resources.configuredIds} aircraft={model.aircraft} groups={groups}
       onClose={() => setChoosingRecipients(false)} onApply={ids => { dispatch({ type: 'group', ids }); setChoosingRecipients(false); }} />}
     {inspected && !more && !intent && !takeoff && !moveTargets && <AircraftInspector item={inspected} onClose={() => inspect(null)} onAction={action} onMove={openMove} onMore={openMore}
-      follow={formationById.get(inspected.id)?.follow} spacing={spacing?.get(inspected.id)} />}
+      parentName={model.byId.get(formationById.get(inspected.id)?.follow)?.label} follow={formationById.get(inspected.id)?.follow} spacing={spacing?.get(inspected.id)} />}
     {intent && <ActionReview key={`${intent.storageKey}:${intent.command.idempotency_key || 'review'}`} intent={intent.command} storageKey={intent.storageKey} runtimeMode={runtimeMode} aircraft={model.aircraft}
       onClose={closeReview} onResolved={() => setPending(readPendingActions(pendingKey))} onRemoveUnavailable={removeUnavailable} />}
     <TakeoffDialog open={Boolean(takeoff)} command={takeoff} aircraft={resources.drones} onClose={() => setTakeoff(null)} />
     {moveTargets && <FleetMoveControl key={`${runtimeMode}:${operatorId}:${moveTargets[0]}`} targetId={moveTargets[0]}
+      owner={model.byId.get(moveTargets[0])?.raw?.last_control_command_id}
       targetLabel={model.byId.get(moveTargets[0])?.label} runtimeMode={runtimeMode} operatorId={operatorId} onClose={() => setMoveTargets(null)} />}
     </main>
   </AircraftMenuProvider>;

@@ -5,7 +5,7 @@ import { spacingObservations } from '../../utilities/swarmSpacing';
 
 export const ALL_CLUSTERS = 'all';
 
-export function getFormationClusters(groups) {
+export function getFormationClusters(groups, byHardware) {
   return groups.filter((group) => group.type === 'cluster').map((group) => {
     const childrenById = new Map(group.drones.map((row) => [row.hw_id, []]));
     group.drones.forEach((row) => childrenById.get(row.follow)?.push(row.hw_id));
@@ -19,7 +19,7 @@ export function getFormationClusters(groups) {
       childrenById.get(id).forEach(visit);
     };
     visit(group.leaderId);
-    return { ...group, label: `D${group.leaderId} cluster`, drones: ordered };
+    return { ...group, label: `${byHardware?.get(group.leaderId)?.label || `H${group.leaderId}`} cluster`, drones: ordered };
   });
 }
 
@@ -27,13 +27,13 @@ export function getFleetMenuMembers(aircraft, assignments) {
   const saved = new Map(assignments.map((row) => [normalizeComparableId(row.hw_id), row]));
   return aircraft.map((item) => {
     const assignment = saved.get(item.id);
-    return { ...assignment, hw_id: item.id, follow: assignment?.follow ?? null, callsign: item.identity.alias?.value };
+    return { ...assignment, hw_id: item.id, pos_id: item.identity.posId, follow: assignment?.follow ?? null, callsign: item.identity.alias?.value };
   });
 }
 
-export function fleetFormationRole(id, follow) {
+export function fleetFormationRole(id, follow, parentName) {
   if (follow == null) return '';
-  return String(follow) === TOP_LEADER_FOLLOW_VALUE ? `D${id} ★ Leader` : `D${id} · Follows D${follow}`;
+  return String(follow) === TOP_LEADER_FOLLOW_VALUE ? '★ Leader' : `Follows ${parentName || `H${follow}`}`;
 }
 
 export function getFleetSpacing(group, assignments, byId, nowMs, receivedAtMs) {
@@ -47,6 +47,7 @@ export function getFleetSpacing(group, assignments, byId, nowMs, receivedAtMs) {
       ...row,
       available: item?.current === true && item.position.current,
       position_lat: raw?.position_lat,
+      position_alt: item?.altitude?.trustedForMap ? item.altitude.value : null,
       position_long: raw?.position_long,
       global_position_valid: raw?.global_position_valid,
       global_position_age_ms: raw?.global_position_age_ms,

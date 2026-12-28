@@ -99,10 +99,24 @@ draft. Select the intended aircraft when markers overlap. Use the row menu
 for touch access in 3D. A keyboard user can focus the menu button and press
 Enter or Shift+F10. Escape closes it. Opening the menu leaves **To** unchanged.
 
-**Show spacing** in Operate or a focused Overview map draws expected horizontal
-positions. Each follower is compared with its direct parent. Leader-relative
-spacing requires a current parent heading. The count describes available
-comparisons. It does not measure tracking success or clearance.
+In Operate, the live plot starts north up and follows the leader at a fixed
+scale. Markers show names. Click **REL** in the roster heading for altitude
+above mean sea level, then **MSL** to return to height above each home.
+A dash indicates missing evidence. The 3D and side views always use MSL. Select **Ground fixed** or pan to stop following. Choose **Follow
+leader** to recenter. A missing leader leaves the camera at its last pivot.
+Use **Fit** to include off-screen aircraft, **Locate** for the inspected
+aircraft, or **Fullscreen** to enlarge the plot. The
+[Fleet Map camera controls](../guides/dashboard-operator.md#fleet-map)
+also work here.
+
+**Show spacing** in Operate or a focused Overview or Fleet Map view draws
+expected follower positions. Dashed outlines use the saved offset from each
+direct parent's observed position. Leader-relative spacing requires a current
+parent heading. Inspect a follower or expand **Expected follower positions**
+to see measured minus planned North, East and Up in metres and the age of the
+oldest input. Up and vertical projections require common MSL readings.
+Missing references leave a gap in the comparison. The count describes
+available horizontal comparisons, with no tracking or clearance verdict.
 
 ### Formation workflow
 
@@ -216,13 +230,13 @@ draft underneath the operator. Independent clusters are shown separately and
 do not imply saved spacing between their leaders.
 
 **Capture positions** opens the only cluster automatically, or preserves the selected cluster
-when several exist. Its read-only preview opens in interactive orthographic 3D,
+when several exist. Its preview opens in interactive orthographic 3D,
 with Top/Front/Side switches, multirotor silhouettes and a leader star. It uses
 the shared formation-coordinate model; its small vector renderer does not need
-WebGL. Mouse/touch orbit, pan and zoom only change the camera. Solid positions
-are the frozen capture and ghost positions are live
-estimates from the existing GCS fleet cache. Viewing adds no aircraft RPC polling;
-native two-sample validation remains exclusive to explicit capture/Refresh.
+WebGL. Orbit, pan and zoom only change the camera. Solid aircraft show the draft
+from a verified sample. Ghost outlines show live estimates from the GCS fleet
+cache. After two native samples pass validation, the timestamp stays fixed until
+**Refresh**. Use **Reset all** before refreshing an adjusted sample.
 Delayed or nonadvancing samples are marked, including during successful but
 frozen HTTP responses. Live data cannot edit an assignment or satisfy capture
 authority. Changing cluster cancels/ignores the old capture request.
@@ -243,16 +257,24 @@ estimated MSL differences are available. Mixed or unstable evidence requires
 a deliberate choice. Explicit choices survive **Refresh**. The height setting
 does not calibrate independent altitude estimates.
 
-**Adjust formation** holds the leader and reference choices. Changing a
-follower’s reference frame leaves an unchanged leader’s frame intact, so
+Expand **Adjust formation** to change the leader or reference and edit
+spacing. Choose a follower by callsign. Its arrow points to its immediate
+parent. Enter signed offsets in metres, or drag the selected aircraft in
+Top, Front or Side. Children move with a relay and keep their own offsets.
+**Reset** restores the selected link and **Reset all** restores every link
+using the current leader, reference and height choice. **Undo** reverses one
+field edit, drag, reset or settings change. A new height choice replaces
+custom vertical edits. **Use capture** transfers the result to the browser draft.
+
+Changing a follower’s reference frame leaves an unchanged leader’s frame intact, so
 unrelated offline siblings do not need to reconnect for **Apply to station**.
 Current's availability and reason come from the backend's frozen observations,
 not separate UI thresholds. A captured draft still requires inactive, revision-aware
 Apply; other clusters and existing in-flight edit behavior remain unchanged.
 
 1. Select an aircraft. Set **Follows**, the reference frame and spacing.
-2. Choose **Save draft** to keep this formation with the project and its backup. **Files → Open saved formation** loads the project formation into the editor.
-3. Choose **Apply to station** to change the active formation. When all members are inactive, **Sync on Swarm start** shows when they will load the plan. During operation, expand **Aircraft synced** to check which aircraft have reported the current station revision. This count refers to the applied plan even while you edit a new draft.
+2. Choose **Save to project** to keep this formation with the project and its backup. **Files → Open saved formation** loads the project formation into the editor.
+3. Choose **Apply to station** to change the active formation. The dashboard reads back the station plan before confirming. **Load on Swarm start** means all members are inactive. During operation, expand **Live formation** to check which aircraft have confirmed the applied revision. This count refers to the station plan even while you edit a new draft.
 4. Use **Operate** for flight commands.
 
 Aircraft defined in Mission Config can be used in a project formation while offline
@@ -288,10 +310,10 @@ as an independent group. **Add aircraft** uses an existing aircraft; joining
 groups requires explicit offsets and a drawing before **Use spacing**.
 These are undoable draft edits. Preview headings do
 not command yaw. Undo/Redo acts on whole drag gestures; Escape cancels a drag.
-Unfocused fields show readable precision, retaining the full draft value on
-focus and in saved data. Callsign/alias is used where available; unnamed aircraft
-use hardware ID. Duplicate names include hardware ID; roster/inspector show current
-hardware and position IDs, and **Show IDs** adds them to plot labels.
+Focusing an offset preserves its short display. An untouched field keeps the
+exact measurement. Unnamed aircraft show position and hardware IDs where
+available. Duplicate callsigns include hardware ID. **Show IDs** adds identifiers
+to plot labels.
 
 ### Operate display
 
@@ -312,6 +334,11 @@ be operating independently. **Retry followers** keeps the leader running.
 
 Below the formation, **Hold all** targets the whole cluster. **Land here** and
 **RTL** use the reviewed selection. **Jog** selects one aircraft from **To**.
+Drag the Jog panel by its handle, use arrow keys on the handle or dock it to
+either side. Prepare the next step while a move runs. It requires a new tap
+after completion. **Hold** stays available. If delivery is uncertain, check
+the original receipt before attempting another move.
+
 After a tap, **Horizontal change** shows the straight-line distance from the reported
 position at the time of the request. This includes drift. The value disappears if
 the position gets stale. Check Activity for the command outcome.
@@ -355,7 +382,10 @@ for obstacles and assigns no individual landing pads.
 1. Check **To**. Select the leader and one to three followers from one saved
    cluster. Include every aircraft still following. A follower left out can
    keep following the leader but will receive no Land command.
-2. Review **Leader home → Land in formation**. **Leader home** means the launch
+2. Compare the numbered estimates with the open launch circles. A turn
+   rotates leader-relative offsets. Geographic offsets stay aligned with
+   north and east. A missing heading can leave an estimate unavailable.
+   The leader's destination is the launch
    position recorded for this flight. Changing PX4 home or adding rally points
    does not move it. If **Review advisories** appears, check the named aircraft
    and landing space before confirming.
@@ -416,19 +446,17 @@ The status shows the next aircraft while the queue is running. Once Return has
 been sent, open **Return details** for each aircraft’s result. **Landed** requires
 PX4 ground and disarm evidence in the command receipt.
 
-The height advisory uses the reviewed aircraft and any required leader references.
-It compares common MSL readings on the ground and after takeoff before the formation
-engages. It pauses while aircraft are joining and accounts for planned vertical
-spacing when the reviewed followers report tracking. Mixed flight phases pause the
-comparison.
+Takeoff rows show ground and height observations. Hover or focus the icons
+for the reading. The Start review concentrates on formation and readiness.
+After launching a pair, **Other actions → Takeoff remaining** opens a separate
+review of grounded aircraft. The pair stays in **To** until you change it.
 
 **Sequential RTL** is the operator-facing sequential RTL action. It first
 requests Hold, then sends native PX4 RTL commands in the displayed order at the
 configured interval (10 seconds by default). The interval is between command
 issuance, not between landings. Paths may cross. Each aircraft uses its PX4
 return settings and destination, which can be home, rally or mission landing.
-Globe remains the geographic view; the Swarm page
-uses a compact relationship/status diagram instead.
+Fleet Map provides a geographic view. Operate shares its metric scene controls.
 
 Takeoff, Start Swarm, Swarm Return and Sequential RTL share the exact **To** choice. Accepted
 reduced Takeoff targets carry forward; cancelled edits do not. Choices survive
@@ -473,7 +501,7 @@ networked flight-mode request, not a replacement for the pilot's RC takeover.
 
 ### Design persistence workflow
 
-**Save draft** updates the project revision. **Apply to station** updates the formation used by this GCS. A saved project formation can be reopened and edited before application.
+**Save to project** updates the project revision. **Apply to station** updates the formation used by this GCS. A saved project formation can be reopened and edited before application.
 
 Offset fields accept signed meter values. On mobile, use the normal text
 keyboard if the numeric keyboard does not expose a minus key.

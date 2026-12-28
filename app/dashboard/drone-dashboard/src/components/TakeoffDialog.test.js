@@ -89,7 +89,7 @@ test('review is read-only and multi-aircraft defaults to the armed barrier', asy
   await ready();
   expect(screen.getByRole('radio', { name: 'All armed first' })).toBeChecked();
   expect(screen.getByRole('spinbutton', { name: 'Takeoff height' })).toHaveValue(10);
-  expect(screen.getAllByText('Ground confirmed')).toHaveLength(2);
+  expect(screen.getAllByRole('button', { name: /· Ground confirmed$/ })).toHaveLength(2);
   expect(submitCommandWithLifecycleFeedback).not.toHaveBeenCalled();
   fireEvent.change(screen.getByRole('spinbutton'), { target: { value: '15' } });
   fireEvent.click(screen.getByRole('button', { name: /^Arm & take off/ }));
@@ -112,7 +112,7 @@ test('unavailable ground observations submit through command-bound native prepar
   mockRows = {};
   render(<TakeoffDialog open command={command} aircraft={aircraft} onClose={jest.fn()} />);
   expect(fetchGcsResource).not.toHaveBeenCalled();
-  expect(screen.getAllByText('Ground state unavailable')).toHaveLength(2);
+  expect(screen.getAllByRole('button', { name: /· Ground state unavailable$/ })).toHaveLength(2);
   fireEvent.click(screen.getByRole('button', { name: /^Arm & take off/ }));
   await waitFor(() => expect(submitCommandWithLifecycleFeedback).toHaveBeenCalledTimes(1));
   expect(submitCommandWithLifecycleFeedback.mock.calls[0][0]).toMatchObject({ takeoff_mode: 'coordinated', target_drone_ids: ['1', '2'] });
@@ -478,9 +478,9 @@ test('an unanswered initial ground check becomes unavailable while leaving the r
     mockLoading = true;
     mockRows = {};
     render(<TakeoffDialog open command={command} aircraft={aircraft} onClose={jest.fn()} />);
-    expect(screen.getAllByText('Checking')).toHaveLength(2);
+    expect(screen.getAllByRole('button', { name: /· Checking$/ })).toHaveLength(2);
     act(() => jest.advanceTimersByTime(2100));
-    expect(screen.getAllByText('Ground state unavailable')).toHaveLength(2);
+    expect(screen.getAllByRole('button', { name: /· Ground state unavailable$/ })).toHaveLength(2);
     expect(screen.getByRole('spinbutton', { name: 'Takeoff height' })).toHaveValue(10);
     expect(screen.getByRole('button', { name: /^Arm & take off/ })).toBeEnabled();
   } finally { jest.useRealTimers(); }

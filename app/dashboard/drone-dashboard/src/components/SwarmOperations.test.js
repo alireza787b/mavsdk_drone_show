@@ -24,7 +24,7 @@ const chooseRecipients = ids => {
   fireEvent.click(screen.getByRole('button',{name:'Choose command aircraft'}));
   const picker=within(screen.getByRole('dialog',{name:'Command aircraft'}));
   fireEvent.click(picker.getByRole('button',{name:'Clear command aircraft'}));
-  ids.forEach(id => fireEvent.click(picker.getByRole('checkbox',{name:`Include Drone ${id} (H${id})`})));
+  ids.forEach(id => fireEvent.click(picker.getByRole('checkbox',{name:`Include H${id}`})));
   fireEvent.click(picker.getByRole('button',{name:`Use ${ids.length} aircraft`}));
 };
 const preview = { runtime_mode: 'SITL', revision: 'revision', start_admissions: decisions, clusters: [{ cluster_id: '1', members: [
@@ -61,7 +61,7 @@ test('default actions use the whole cluster and Start sends only after confirmat
   expect(screen.queryByRole('button', { name: 'Swarm Return' })).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Start Swarm' }));
   const dialog = screen.getByRole('dialog');
-  expect(within(dialog).getByText('Drone 1 · Drone 2')).toBeInTheDocument();
+  expect(within(dialog).getByText('H1 · H2')).toBeInTheDocument();
   expect(submitCommandWithLifecycleFeedback).not.toHaveBeenCalled();
   await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Confirm Start Swarm' })).toBeEnabled());
   fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm Start Swarm' }));
@@ -103,8 +103,8 @@ test('airborne controls survive sustained observation loss until confirmed landi
     expect(screen.getByRole('button', { name: 'Start Swarm' })).toHaveClass('operator-button--primary');
     expect(screen.queryByRole('button', { name: 'Takeoff' })).not.toBeInTheDocument();
     expect(screen.queryByText('HEIGHT', { exact: true })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Drone 1' }));
-    expect(within(screen.getByLabelText('Aircraft details')).getByText('HEIGHT', { exact: true })).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'H1' }));
+    expect(within(screen.getByLabelText('Aircraft details')).queryByText('HEIGHT')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Close details' }));
 
     update([{ ...airborne[0], available: false }, airborne[1]]);
@@ -289,8 +289,8 @@ test('takeoff never silently removes the airborne member of a reviewed cluster',
     ? { ...takeoffReadiness, targets: [takeoffReadiness.targets[0], { hw_id: '2', status: 'blocked', reason: 'Aircraft already airborne' }] }
     : mixedPreview }));
   await mounted(); fireEvent.click(screen.getByRole('button', { name: 'Takeoff' }));
-  expect(within(screen.getByRole('dialog')).getByText('Aircraft 1')).toBeInTheDocument();
-  expect(within(screen.getByRole('dialog')).getByText('Aircraft 2')).toBeInTheDocument();
+  expect(within(screen.getByRole('dialog')).getByText('H1')).toBeInTheDocument();
+  expect(within(screen.getByRole('dialog')).getByText('H2')).toBeInTheDocument();
   await screen.findByText('Aircraft must be disarmed and on the ground');
   expect(screen.getByRole('button', { name: /^Arm & take off/ })).toBeDisabled();
   expect(submitCommandWithLifecycleFeedback).not.toHaveBeenCalled();
@@ -301,7 +301,7 @@ test('individual recovery uses To rather than a second legacy selector', async (
   fireEvent.click(screen.getByRole('button', { name: 'Other actions' }));
   chooseRecipients(['2']);
   fireEvent.click(screen.getByRole('button', { name: 'Land here' }));
-  expect(within(screen.getByRole('dialog')).getByText('Drone 2')).toBeInTheDocument();
+  expect(within(screen.getByRole('dialog')).getByText('H2')).toBeInTheDocument();
 });
 
 test('partial engagement is never labelled full following and Hold remains cluster-scoped', async () => {
@@ -418,7 +418,7 @@ test('failed preview keeps formation but does not present cached flight or prefl
     fetchGcsResource.mockResolvedValue({ data: cached });
     await mounted();
     expect(screen.getAllByText(/Grounded/)).toHaveLength(2);
-    fireEvent.click(screen.getByRole('button', { name: 'Drone 1' }));
+    fireEvent.click(screen.getByRole('button', { name: 'H1' }));
     expect(screen.getAllByText(/Heading estimate unstable/).length).toBeGreaterThan(0);
     fetchGcsResource.mockRejectedValue(new Error('Telemetry request timed out'));
     await act(async () => { jest.advanceTimersByTime(2500); });
@@ -429,7 +429,7 @@ test('failed preview keeps formation but does not present cached flight or prefl
     expect(screen.queryByText(/Grounded|Disarmed|Airborne/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Heading estimate unstable/)).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Choose command aircraft' })).toHaveAttribute('data-recipient-count','2');
-    expect(screen.getByRole('button', { name: 'Drone 2' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'H2' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Hold all' })).toBeEnabled();
     expect(cached.clusters[0].members.every((m) => m.available)).toBe(true);
     fetchGcsResource.mockResolvedValue({ data: cached });
@@ -468,7 +468,7 @@ test.each([
     ] }],
   } });
   await mounted();
-  const row = screen.getByRole('button', { name: 'Drone 2' });
+  const row = screen.getByRole('button', { name: 'H2' });
   expect(row).toHaveTextContent(label);
   expect(row).toHaveAccessibleDescription(expect.stringContaining(label));
   expect(screen.getByText(count)).toBeVisible();
@@ -487,7 +487,7 @@ test('active Swarm Return replaces old following warnings until native Land and 
       path.startsWith('/api/v1/swarm/runtime/swarm-return') ? job : flight }));
     await mounted();
 
-    const drone = id => screen.getByRole('button', { name: `Drone ${id}` });
+    const drone = id => screen.getByRole('button', { name: `H${id}` });
     await waitFor(() => expect(drone('1')).toHaveAccessibleDescription(expect.stringContaining('Holding')));
     expect(screen.getByText('Swarm Return', { selector: '.operator-status-badge__label' })).toBeVisible();
     expect(screen.queryByText('0/2 engaged')).not.toBeInTheDocument();
@@ -525,7 +525,7 @@ test('Return progress follows only the returning pair in a saved four-aircraft f
     fetchGcsResource.mockImplementation(path => Promise.resolve({ data:
       path.startsWith('/api/v1/swarm/runtime/swarm-return') ? job : flight }));
     await mounted(4);
-    const drone = id => screen.getByRole('button', { name: `Drone ${id}` });
+    const drone = id => screen.getByRole('button', { name: `H${id}` });
     await waitFor(() => expect(drone('1')).toHaveAccessibleDescription(expect.stringContaining('Returning')));
     expect(drone('2')).toHaveAccessibleDescription(expect.stringContaining('Following'));
     expect(drone('3')).toHaveAccessibleDescription(expect.stringContaining('Airborne'));
@@ -556,13 +556,13 @@ test('an active return does not replace stale telemetry or another cluster’s s
   fetchGcsResource.mockImplementation(path => Promise.resolve({ data:
     path.startsWith('/api/v1/swarm/runtime/swarm-return') ? job : flight }));
   await mounted();
-  await waitFor(() => expect(screen.getByRole('button', { name: 'Drone 1' }))
+  await waitFor(() => expect(screen.getByRole('button', { name: 'H1' }))
     .toHaveAccessibleDescription(expect.stringContaining('Holding')));
-  expect(screen.getByRole('button', { name: 'Drone 2' }))
+  expect(screen.getByRole('button', { name: 'H2' }))
     .toHaveAccessibleDescription(expect.stringContaining('Telemetry delayed'));
 
   fireEvent.change(screen.getByRole('combobox', { name: 'Swarm formation' }), { target: { value: '3' } });
-  expect(screen.getByRole('button', { name: 'Drone 3' })).toHaveAccessibleDescription(expect.stringContaining('Airborne'));
+  expect(screen.getByRole('button', { name: 'H3' })).toHaveAccessibleDescription(expect.stringContaining('Airborne'));
   expect(screen.getByText('1/1 airborne')).toBeVisible();
   expect(screen.queryByText('Swarm Return', { selector: '.operator-status-badge__label' })).not.toBeInTheDocument();
 });

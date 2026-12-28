@@ -1,0 +1,17 @@
+.altitude-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--spacing-xs);
+  padding: 0;
+  min-height: 44px;
+  min-width: 44px;
+  border: 0;
+  color: var(--color-primary);
+  background: transparent;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 600;
+}
+.altitude-toggle:hover { text-decoration: underline; }
+.altitude-value { white-space: nowrap; font-variant-numeric: tabular-nums; }

@@ -14,15 +14,19 @@ const ViewModeToggle = ({ viewMode, onChange }) => (
   <div className="globe-view-mode-toggle">
     <button
       className={`globe-view-mode-btn ${viewMode === VIEW_MODES.SCENE_3D ? 'active' : ''}`}
+      type="button"
+      aria-pressed={viewMode === VIEW_MODES.SCENE_3D}
       onClick={() => onChange(VIEW_MODES.SCENE_3D)}
     >
-      3D Scene
+      Scene
     </button>
     <button
       className={`globe-view-mode-btn ${viewMode === VIEW_MODES.MAP ? 'active' : ''}`}
+      type="button"
+      aria-pressed={viewMode === VIEW_MODES.MAP}
       onClick={() => onChange(VIEW_MODES.MAP)}
     >
-      Map View
+      Map
     </button>
   </div>
 );

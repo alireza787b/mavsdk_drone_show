@@ -116,19 +116,43 @@ Fleet operations still requires fresh evidence before an update.
 
 [Phone view of the same workflow](../assets/operator-overview/software-review-phone-dark.png).
 
-Fleet Map's 2D and 3D aircraft popups use the same transport labels and console
-theme. **Details** reveals the configured IP, reported network/interface and last
-telemetry time. Selecting another aircraft closes its previous action/jog review;
-it cannot inherit a reviewed target. Source coordinates and map positioning are
-not changed by this presentation update. A single bounded inspector serves the
-2D map providers and 3D scene: right-side on desktop, bottom sheet on phones.
-Expanded details scroll inside it instead of clipping behind the map boundary.
+## Fleet Map
 
-![Bounded aircraft inspector, using synthetic aircraft and an offline grid rather than a surveyed basemap](../assets/operator-overview/map-inspector-desktop-dark.png)
+Overview Map fits the first available positions. **Fit aircraft** frames the
+current positions again. **3D / Globe** opens Fleet Map in a separate tab. On
+opening, Fleet Map copies the latest Overview search, Show filter, grouping,
+cluster, spacing and recipient highlights for the same station, runtime and
+operator. The copy is display-only. Later changes stay in their own tab.
+If the browser blocks storage, Fleet Map opens with all aircraft visible.
 
-Overview Map fits the first available positions. Pan or zoom freely as updates
-arrive. **Fit aircraft** frames the current positions again. **3D / Globe**
-opens the existing view in a separate tab and keeps your Overview selections.
+Fleet Map remembers the last view used. On first visit it opens **Map**
+when a Mapbox token is configured, or **Scene** for metre-scaled comparisons
+without a token. Each view keeps its camera. Select
+a marker or a name in **Aircraft** to open details. Overlapping markers
+offer an aircraft chooser. The inspector follows the same hardware through
+slot changes. Review its direct parent, altitude, battery and update age.
+Expand **Details** for GNSS, network, identifiers and timestamps. **Software**
+and **Data & settings** report separate evidence. Escape closes the menu,
+then the inspector. Inspecting, filtering and moving the camera leave **To**
+unchanged.
+
+**Locate** centers once. **Track** follows the aircraft until manual movement
+or lost position. Use **Fit** after panning away. A delayed marker briefly
+shows the last reported position. It stays out of fit. The roster keeps
+aircraft with missing fixes inspectable. **Map** and **Top** retain horizontal
+positions when a common MSL height is unavailable. The other projections
+require MSL height. **Origin** marks the station's assigned coordinates when
+available. The labeled reference plane and hollow footprints show relative
+height in the scene. The plane does not measure ground clearance.
+Click **REL** beside the aircraft list to switch all its readings to **MSL**.
+Click again to switch back. A missing reading shows a dash. This changes
+only the displayed numbers. The 3D reference and aircraft commands stay unchanged.
+
+In **Top**, north is up and east is right. **Front** looks north, with east
+to the right. **Side** looks west, with north to the right. **3D** restores
+the last orbit. Drag or use the arrow keys to orbit and tilt in 3D. Hold
+Shift to pan. A single drag pans in flat views. Two fingers pan and pinch.
+The wheel and **+** / **−** change scale. **F** fits the displayed positions.
 
 ## Select command targets
 
@@ -216,7 +240,7 @@ landing area clear for the full formation.
 
 ## Read command progress
 
-For **Precision Move**, review the selected aircraft and choose a reference frame and step. In **Planned** mode, the arrows stage a move and **Send move** submits it. **Live Jog** sends one step on each click or tap. Height and turn controls are beside the direction pad. **Hold** is in the dialog header for immediate access. Open **Manual values** or **Tuning** for exact inputs.
+For **Precision Move**, review the selected aircraft and choose a reference frame and step. In **Planned** mode, the arrows stage a move and **Send move** submits it. **Live Jog** sends one step on each click or tap. Height and turn controls are beside the direction pad. Drag the Jog handle or dock the panel on either side. During movement you can prepare the next step. Send it with another tap after completion. **Hold** stays available in the header. Open **Manual values** or **Tuning** for exact inputs.
 
 **Tuning** identifies verified aircraft defaults or unavailable aircraft readback. Verified defaults are included in the move request; explicit inputs take precedence. Unavailable readback keeps station defaults labelled as such and does not replay a command or disable Hold. Change the portable baseline under **Settings → Project preset → Aircraft preferences → Advanced → Precision Move**. Fleet Nodes shows the selected aircraft’s saved and running values separately; restart its service to activate saved changes.
 

@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import isEqual from 'lodash/isEqual';
 import Papa from 'papaparse';
 import { useLocation, useSearchParams } from 'react-router-dom';
 import {
@@ -15,6 +16,7 @@ import { toastInfoThrottled } from '../utilities/toastFeedback';
 import SwarmRuntimeControls from '../components/SwarmRuntimeControls';
 import { StationSyncCount, SwarmSyncProvider } from '../components/SwarmAircraftSync';
 import SwarmDesignWorkspace from '../components/SwarmDesignWorkspace';
+import { ActionButton } from '../components/ui/ActionButton';
 import SwarmCaptureDialog from '../components/SwarmCaptureDialog';
 import SwarmJoinFormationDialog from '../components/SwarmJoinFormationDialog';
 import { createSwarmCaptureRequest } from '../utilities/swarmCaptureDraft';
@@ -62,6 +64,17 @@ function matchesFleet(assignments, fleet) {
   const assigned = new Set(assignments.map(row => String(row.hw_id)));
   return assignments.length > 0 && assignments.length === fleet.length
     && assigned.size === assignments.length && [...assigned].every(id => members.has(id));
+}
+
+function matchesFormation(rows, expected) {
+  if (!Array.isArray(rows) || rows.length !== expected.length) return false;
+  const byId = new Map(rows.map(row => [String(row.hw_id), row]));
+  // Project receipts serialize IDs as strings. Station receipts use numbers.
+  const comparable = row => ({ ...row, hw_id: String(row.hw_id), follow: String(row.follow) });
+  return expected.every(row => {
+    const saved = byId.get(String(row.hw_id));
+    return saved && isEqual(comparable(saved), comparable(row));
+  });
 }
 
 function hasIncompleteNumericValue(value) {
@@ -149,6 +162,11 @@ function SwarmDesign({ runtimeMode }) {
   const canUpdateSwarm = stationCompatible && (hasStagedChanges || hasPendingSync);
   const projectHasChanges = projectCompatible && (workingAssignments.length !== project.config.swarm.length ||
     getDirtyAssignmentIds(workingAssignments, project.config.swarm).length > 0);
+  useEffect(() => {
+    if ((saveOperation === 'applied' && canUpdateSwarm) || (saveOperation === 'saved' && projectHasChanges)) {
+      setSaveOperation(null);
+    }
+  }, [saveOperation, canUpdateSwarm, projectHasChanges]);
   const canOpenProject = projectAssignments.length > 0 && (!projectCompatible || projectHasChanges);
   const hasBlockingIssues = viewModel.summary.blockingIssueCount > 0;
   const hasIncompleteInputs = workingAssignments.some((assignment) =>
@@ -539,24 +557,36 @@ function SwarmDesign({ runtimeMode }) {
     setSaving(true);
     setSaveReport(null);
     try {
-      const response = await saveSwarmConfigResponse(request.assignments, {
-        commit: false, revision: request.revision,
-        ...(request.requireInactiveHwIds.length ? { requireInactiveHwIds: request.requireInactiveHwIds } : {}),
-      });
-      const data = response.data;
-      const normalized = data.config.assignments.map(normalizeSwarmAssignment).filter(Boolean);
+      let receipt;
+      try {
+        receipt = (await saveSwarmConfigResponse(request.assignments, {
+          commit: false, revision: request.revision,
+          ...(request.requireInactiveHwIds.length ? { requireInactiveHwIds: request.requireInactiveHwIds } : {}),
+        })).data;
+      } catch (failure) {
+        // A missing reply can follow a successful write. Check once without replaying it.
+        if (!isPreviewTransportLoss(failure)) throw failure;
+      }
+      setSaveOperation('checking');
+      const { data } = await getSwarmConfigResponse({ timeout: 5000 });
+      if (!data?.revision || !matchesFormation(data.assignments, request.assignments)
+        || (receipt && (receipt.status !== 'success' || receipt.config?.revision !== data.revision))) {
+        throw new Error('Station readback did not match the reviewed formation.');
+      }
+      const normalized = data.assignments.map(normalizeSwarmAssignment);
       const next = buildWorkingSwarmAssignments(configData, normalized).assignments;
-      setApplicationStatus(data.application || null);
+      setApplicationStatus(receipt?.application || null);
       setServerSwarmData(normalized);
-      setServerSwarmRevision(data.config.revision);
+      setServerSwarmRevision(data.revision);
       setBaselineAssignments(next);
       setWorkingAssignments(next, { previewHeadings });
+      setSaveOperation('applied');
     } catch (error) {
       const detail = error.response?.data?.detail;
+      setSaveOperation('apply-error');
       setSaveReport({ title: 'Apply unconfirmed', message: typeof detail === 'string' ? detail : detail?.message || 'Check station readback before retrying.' });
     } finally {
       setSaving(false);
-      setSaveOperation(null);
     }
   };
 
@@ -566,7 +596,10 @@ function SwarmDesign({ runtimeMode }) {
       requireInactiveHwIds: draftCapture?.hwIds || [] };
     setConfirmDialog({
       title: 'Apply formation to station?', confirmLabel: 'Apply',
-      message: <p>Tracking aircraft may move immediately. Offline aircraft receive changes on reconnect.</p>,
+      message: <>
+        <p>Apply the full formation for {request.assignments.length} aircraft to this station? The project stays unchanged.</p>
+        <p>Tracking aircraft may move immediately. Offline aircraft receive changes on reconnect.</p>
+      </>,
       onConfirm: () => { setConfirmDialog(null); applyFormation(request); },
     });
   };
@@ -579,18 +612,27 @@ function SwarmDesign({ runtimeMode }) {
     try {
       const data = { ...project.config, swarm: toSwarmApiPayload(workingRef.current),
         ...(project.version === 2 && { schema_version: 2 }) };
-      const saved = readProjectConfiguration(await saveProjectConfiguration(project.id, data, project.tag), project.id);
+      let response;
+      try {
+        response = await saveProjectConfiguration(project.id, data, project.tag);
+      } catch (failure) {
+        if (!isPreviewTransportLoss(failure)) throw failure;
+        response = await getSavedConfiguration(project.id);
+      }
+      const saved = readProjectConfiguration(response, project.id);
+      if (!matchesFormation(saved.config.swarm, data.swarm)) throw new Error('Saved formation differs from this draft.');
+      setSaveOperation('saved');
       setProject({ ...project, ...saved });
       setReviewProjectSave(false);
     } catch (error) {
       const stale = [409, 412].includes(error.response?.status);
       setProject(null);
+      setSaveOperation(null);
       setReviewProjectSave(true);
       setProjectError(stale ? 'Project changed. Reload its saved formation to review your draft.'
         : 'Save unconfirmed. Reload the project to check the saved formation.');
     } finally {
       setSaving(false);
-      setSaveOperation(null);
     }
   };
 
@@ -617,8 +659,14 @@ function SwarmDesign({ runtimeMode }) {
     });
   };
 
-  const aircraftStatus = stationCompatible && applicationStatus?.revision === serverSwarmRevision
+  const currentReports = stationCompatible && applicationStatus?.revision === serverSwarmRevision
     ? applicationStatus.nodes || [] : [];
+  const reportsById = new Map(currentReports.map(node => [String(node.hw_id), node]));
+  const aircraftStatus = currentReports.length ? serverSwarmData.map(row => {
+    const report = reportsById.get(String(row.hw_id));
+    return report && (report.status !== 'applied' || report.applied_revision === serverSwarmRevision)
+      ? report : { hw_id: row.hw_id, status: 'unknown' };
+  }) : [];
   const aircraftNames = useMemo(() => buildAircraftLabels(configData), [configData]);
   const synced = aircraftStatus.filter(node => node.status === 'applied').length;
   const unsaved = projectCompatible ? projectHasChanges : canUpdateSwarm;
@@ -633,7 +681,7 @@ function SwarmDesign({ runtimeMode }) {
     pageStatusTone = 'danger';
   }
   if (saving) {
-    pageStatusLabel = saveOperation === 'apply' ? 'Applying' : 'Saving';
+    pageStatusLabel = saveOperation === 'apply' ? 'Applying' : saveOperation === 'checking' ? 'Checking station' : 'Saving';
     pageStatusTone = 'info';
   }
 
@@ -666,11 +714,11 @@ function SwarmDesign({ runtimeMode }) {
         <summary><FaChevronRight aria-hidden="true" />
           {aircraftStatus.every(node => node.status === 'inactive')
             ? `Load on Swarm start · ${aircraftStatus.length} aircraft`
-            : `Live formation · ${synced}/${aircraftStatus.length}`}
+            : synced ? `Running Swarm · ${synced}/${aircraftStatus.length} active` : 'Swarm reports'}
         </summary>
         <div role="status">
         {aircraftStatus.map((node) => <span key={node.hw_id} className={`is-${node.status}`}>
-          {aircraftNames[node.hw_id] || `D${node.hw_id}`} · {({ applied: 'Synced', pending: 'Pending', not_reachable: 'Unreachable', inactive: 'Next start' })[node.status] || 'Unknown'}
+          {aircraftNames[node.hw_id] || `H${node.hw_id}`} · {({ applied: 'Synced', pending: 'Pending', not_reachable: 'Runtime unknown', inactive: 'Next start' })[node.status] || 'Unknown'}
         </span>)}
         </div>
       </details>}
@@ -684,18 +732,23 @@ function SwarmDesign({ runtimeMode }) {
       <PageActionBar
         className="swarm-design-actions"
         primary={[
-          <ActionIconButton key="save-project" icon={<FaSave />} label="Save draft"
-            onClick={requestProjectSave} tone="neutral" aria-busy={saveOperation === 'save'}
+          <ActionButton key="save-project" aria-label="Save to project"
+            className="operator-action-icon-button operator-action-icon-button--neutral operator-action-icon-button--md"
+            phase={saveOperation === 'save' ? 'pending' : saveOperation === 'saved' ? 'success' : 'idle'}
+            pendingLabel="Saving…" successLabel="Saved to project" onClick={requestProjectSave}
             disabled={saving || hasBlockingIssues || hasIncompleteInputs || !projectHasChanges}
             data-help="Save this editable draft for reuse. The station formation stays unchanged.">
-            {saveOperation === 'save' ? 'Saving…' : 'Save draft'}
-          </ActionIconButton>,
-          <ActionIconButton key="apply" icon={<FaCheck />} label="Apply to station"
-            onClick={confirmApply} tone="info" aria-busy={saveOperation === 'apply'}
+            <FaSave aria-hidden="true" /> Save to project
+          </ActionButton>,
+          <ActionButton key="apply" aria-label="Apply to station"
+            className="operator-action-icon-button operator-action-icon-button--info operator-action-icon-button--md"
+            phase={({ apply: 'pending', checking: 'checking', applied: 'success', 'apply-error': 'error' })[saveOperation]}
+            pendingLabel="Applying…" checkingLabel="Checking station…" successLabel="Station updated"
+            retryLabel="Review Apply" onClick={confirmApply}
             disabled={saving || hasBlockingIssues || hasIncompleteInputs || !canUpdateSwarm || !serverSwarmRevision}
             data-help="Apply the formation on this station. Running aircraft may observe the change.">
-            {saveOperation === 'apply' ? 'Applying…' : 'Apply to station'}
-          </ActionIconButton>,
+            <FaCheck aria-hidden="true" /> Apply to station
+          </ActionButton>,
         ]}
         secondary={[
           ...(canOpenProject ? [

@@ -33,7 +33,7 @@ also turn their own noses toward the followed aircraft's heading.
    If the device cannot display 3D, use the linked 2D views and spacing fields.
    In editable 3D, select a follower and drag its Up arrow to edit Above; all
    directions are available by default. Move-plane restrictions are optional.
-5. Choose **Save draft** to store the editable project formation. Choose **Apply
+5. Choose **Save to project** to store the editable project formation. Choose **Apply
    to station** to change the station plan. Aircraft already tracking may move
    to the new offsets at different times.
 
@@ -104,17 +104,25 @@ separate. Use independent aircraft without a shared load.
 3. Inspect the **3D** formation. Drag to orbit; right-drag or Shift-drag to pan.
    On touch, one finger orbits, two fingers pan and pinch zooms. Fit restores
    the whole view. **Top / Front / Side** give flat views without changing spacing.
-   Solid aircraft show the latest complete sample. Ghost outlines show live
-   estimates. The timestamp identifies the sample available for **Use capture**.
-4. Check **Height**: grounded defaults to **Same height**; settled airborne defaults
-   to **Current**. Leave the selected choice for the usual workflow. To change
-   leader or reference, expand **Adjust formation**; these remain as planned by default.
-5. Choose **Use capture**. This changes the draft only.
-6. Delayed observations retry automatically. A temporary outage preserves
-   the last complete preview. A scope or revision conflict requires a new
-   capture. Check the timestamp, motion and heading before using the draft.
-7. Review the draft and choose **Apply** to use the formation for
-   this flight. **Save draft** stores it with the project for later use.
+   Solid aircraft show the proposed spacing. Ghost outlines show live
+   estimates. Check the frozen sample time, motion and headings.
+4. Check **Height**. Grounded aircraft default to **Same height**. Settled
+   airborne aircraft default to **Current**.
+5. To fine-tune spacing, expand **Adjust formation**. Choose the follower and
+   check the parent shown beside its callsign. Enter signed offsets in metres
+   or drag the selected follower. Top edits horizontal spacing. Front and Side
+   also edit height. Positive **Above** means higher than the parent.
+6. **Reset** restores one follower’s spacing. **Reset all** restores all
+   spacing for the current leader, reference and height choice. **Undo**
+   reverses your last action, including a change of leader or reference.
+   Choosing a height option replaces custom heights.
+7. Choose **Use capture** to update the browser draft. **Save to project**
+   stores it for reuse. **Apply to station** changes the full station formation
+   after confirmation. Check **Live formation** for aircraft confirmation.
+
+Delayed observations retry automatically. A temporary outage preserves the
+last verified sample. A scope or revision conflict requires a new capture.
+To measure again after editing, choose **Reset all**, then **Refresh**.
 
 ![Capture current spacing with leader, reference and height choices](../assets/smart-swarm/capture-01-options.png)
 
@@ -152,8 +160,11 @@ Capture records PX4's estimated horizontal spacing, not surveyed physical
 spacing. It does not calibrate GNSS, heading, home or altitude. Planned heights
 follow the visible Height choice; estimated height differences are copied when
 Current is selected, including the automatic settled-airborne selection.
-Turning the leader after a Leader-relative capture
-rotates its future targets. Review again if positions or heading have changed.
+With **Geographic**, North and East spacing stays fixed when the parent
+turns. With **Leader-relative**, Forward and Right rotate with each parent’s
+heading. After a yaw change, Swarm Return can bring the leader back over its
+launch point while followers finish over different spots. Review the heading
+and spacing before starting.
 
 Capture requires the selected aircraft and their upstream references. It never
 silently stops a running controller. If following is running, use
@@ -177,11 +188,11 @@ does not turn a pre-start capture into an unnoticed active update.
 5. Begin with gentle translation. For Leader-relative, test a slow heading change separately:
    followers need additional motion to travel around the leader as it turns.
 
-Open the **PX4** control on an aircraft row to read the Takeoff verdict and
-native reasons below that aircraft. In the **Start Swarm** review, use **PX4
-reports** to inspect the current-mode verdict for a recipient. Tap a reason
-to expand its explanation when PX4 provides one. The review actions stay
-visible while you scroll.
+On a Takeoff row, inspect the ground and height icons and open **PX4** for
+the native verdict. Expand a reason for more detail when available. Recheck
+refreshes the report. Start Swarm omits the preflight height comparison.
+For a separate launch, choose **Other actions → Takeoff remaining** and
+verify the grounded aircraft. The earlier **To** selection stays in place.
 
 
 ![Operate defaults to the full cluster with controls above the status roster; synthetic SITL aircraft](../assets/smart-swarm/operate-recipients.png)
@@ -231,8 +242,9 @@ flight controller if the ground station reports an unconfirmed handoff.
 [MAVSDK Offboard behavior](https://mavsdk.mavlink.io/main/en/cpp/guide/offboard.html)
 and [PX4 Offboard-loss behavior](https://docs.px4.io/main/en/flight_modes/offboard.html#offboard-parameters).
 
-Takeoff, Start, Hold all and both return actions stay above the bounded status roster, even for
-large clusters. A single cluster has no formation selector; multiple clusters
+The main action stays above the roster. **Hold all**, **Land here**, **RTL**
+and **Jog** appear below it as applicable. Click the **REL** heading to
+switch the altitude column to **MSL**. Click it again to switch back. A single cluster has no formation selector; multiple clusters
 show one selector. Large recipient summaries collapse to a count, while To and
 the aircraft details retain exact identities. Scrolling the roster selects no
 aircraft and dispatches nothing.
@@ -329,11 +341,10 @@ native checks pass to start a new operation for only the named Rejoin targets.
 Your **To** selection carries forward. If receipt is unconfirmed, check the
 original Rejoin command.
 
-The action rail follows the selected aircraft. Takeoff is shown before flight;
-Swarm Return stays prominent while the selected flight is ongoing. Once the
-selected aircraft are already following, Start moves under **Other actions**.
+The main action changes from **Takeoff** to **Start Swarm** once the chosen
+aircraft are airborne. **Return** appears when the formation is active.
 Rejoin is offered for interrupted followers while their leader remains in an
-ongoing flight context. Confirmed landing restores the normal Start action.
+ongoing flight context. Confirmed landing restores Takeoff.
 Missing observations alone do not turn an ongoing flight into a ground setup.
 The inspector still shows current observation availability. Pending command and
 Return receipts stay accessible for checking, even if the current job is missing.
@@ -370,12 +381,12 @@ Land. Vertical spacing and simultaneous touchdown are not guaranteed.
 1. On **Smart Swarm → Operate**, check **To**. Include the flying leader and
    every follower still tracking it. Leave grounded aircraft out. An omitted
    follower may keep following without receiving Land.
-2. Choose **Swarm Return**. Check **Leader home → Land in formation** and any
+2. Choose **Return**. Compare the estimated landing points with launch circles and check any
    **Review advisories**. Clear the whole formation’s path and landing area.
    The leader flies horizontally to its recorded launch point, keeping its
    current altitude and heading. Followers keep tracking their offsets.
 3. Choose **Start Swarm Return** and watch **Going home → Settling → Landing → Landed**.
-   D1 holds over launch for two seconds of stable observations. If it has
+   The leader holds over launch for two seconds of stable observations. If it has
    reached the pad but remains unsettled after five seconds, or if a follower
    is missing at settlement, a single 20-second countdown appears.
 4. Clear the current landing locations. Recovery can finish early.

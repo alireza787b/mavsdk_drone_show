@@ -1,5 +1,9 @@
 import useBriefLossGrace from '../hooks/useBriefLossGrace';
-import SwarmHeightAdvisory from './SwarmHeightAdvisory';
+import InfoHint from './InfoHint';
+import { aircraftName } from '../utilities/aircraftName';
+import { ActionButton } from './ui/ActionButton';
+import { FaRulerVertical } from 'react-icons/fa';
+import { heightStatusById, summarizeHeightReadings } from './SwarmHeightAdvisory';
 import { FaCheck, FaHourglassHalf, FaLayerGroup, FaRedo, FaRegClock, FaStopCircle, FaTimes, FaArrowUp } from 'react-icons/fa';
 import { Px4ArmingDetails, Px4ArmingReportButton, usePx4Fleet } from './ui/Px4ArmingStatus';
 import { px4ArmingVerdict } from '../utilities/px4Arming';
@@ -59,11 +63,12 @@ function TakeoffReview({ command, aircraft = [], heightAdvisory, advisoryReceive
   const multiple = targets.length > 1;
   const coordinated = multiple && waitForAll;
   const validHeight = String(height).trim() !== '' && Number.isFinite(Number(height)) && Number(height) > 0;
+  const heights = heightStatusById(summarizeHeightReadings(heightAdvisory, targets, fleet.now, advisoryReceivedAtMs));
   const rows = roster.map((id) => {
     const selected = targets.includes(id);
     const native = fleet.rows[id];
     const member = aircraft.find((row) => String(row.hw_id ?? row.hw_ID) === id);
-    const name = member?.callsign || member?.name || `Aircraft ${id}`;
+    const name = aircraftName(member || { hw_id: id }, aircraft);
     const elapsed = Math.max(0, fleet.now - (fleet.receivedAt ?? fleet.now));
     const observed = native?.telemetry_available === true;
     const currentHeartbeat = observed && Number.isFinite(native.heartbeat_age_ms)
@@ -122,12 +127,11 @@ function TakeoffReview({ command, aircraft = [], heightAdvisory, advisoryReceive
           </> : <p id={`${launchModeId}-help`}>{targets.length ? 'Single aircraft' : 'Select aircraft'}</p>}
         </fieldset>
       </div>
-      <SwarmHeightAdvisory warning={heightAdvisory} targetIds={targets} aircraft={aircraft} receivedAtMs={advisoryReceivedAtMs} />
       <div className="takeoff-review__selection">
         <strong aria-live="polite">Aircraft <small>{targets.length} of {roster.length}</small></strong>
-        <button type="button" className="takeoff-review__recheck" onClick={fleet.refresh}>
+        <ActionButton phase={fleet.loading ? 'checking' : 'idle'} className="takeoff-review__recheck" onClick={fleet.refresh}>
           <FaRedo aria-hidden="true" /> Recheck
-        </button>
+        </ActionButton>
         {roster.length > 1 && <div className="takeoff-review__bulk">
           <button type="button" disabled={targets.length === roster.length} onClick={() => selectTargets(roster)}><FaCheck aria-hidden="true" /> Select all</button>
           <button type="button" disabled={!targets.length} onClick={() => selectTargets([])}><FaTimes aria-hidden="true" /> Clear</button>
@@ -139,13 +143,19 @@ function TakeoffReview({ command, aircraft = [], heightAdvisory, advisoryReceive
           const row = { ...displayRow, selected: rawRow.selected, px4Report: rawRow.px4Report };
           const status = row.selected ? row.status : 'excluded';
           const [groundLabel, GroundIcon] = GROUND_STATUS[row.status];
+          const reading = heights[row.id];
           const reportOpen = row.selected && reportAircraft === row.id;
           return <li key={row.id} className={`takeoff-review__aircraft--${status}`}>
-            <AircraftChoiceRow id={row.id} name={row.name} detail={`D${row.id}`} checked={row.selected}
+            <AircraftChoiceRow id={row.id} name={row.name} detail={row.name.includes(`H${row.id}`) ? '' : `H${row.id}`} checked={row.selected}
               className="takeoff-review__member"
               onChange={include => selectTargets(include ? [...targets, row.id] : targets.filter(id => id !== row.id))} />
             <div className="takeoff-review__row-status">
-              <b>{row.selected && <GroundIcon aria-hidden="true" />} {row.selected ? groundLabel : 'Not included'}</b>
+              {row.selected ? <div className="takeoff-observations">
+                <InfoHint hoverable label={`${row.name} · ${groundLabel}`} content={groundLabel}
+                  className={`ground-${row.status}`} icon={<GroundIcon aria-hidden="true" />} />
+                {reading && <InfoHint hoverable label={reading.ariaLabel} content={reading.ariaLabel}
+                  className={`height-${reading.tone}`} icon={<><FaRulerVertical aria-hidden="true" />{reading.symbol}</>} />}
+              </div> : <small>Not included</small>}
               {row.selected && row.reason && <small>{row.reason}</small>}
             </div>
             {row.selected && <Px4ArmingReportButton hwId={row.id} name={row.name} verdict={row.px4Report}

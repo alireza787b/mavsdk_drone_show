@@ -1,3 +1,4 @@
+import useDialogScrollLock from '../../hooks/useDialogScrollLock';
 import React, { useEffect, useId } from 'react';
 import ReactDOM from 'react-dom';
 import PropTypes from 'prop-types';
@@ -70,22 +71,20 @@ function ModalShell({
 }) {
   const titleId = useId();
 
+  useDialogScrollLock(open);
   useEffect(() => {
     if (!open) {
       return undefined;
     }
 
-    const previousOverflow = document.body.style.overflow;
     const handleEscape = (event) => {
       if (event.key === 'Escape' && dismissible) {
         onClose?.();
       }
     };
 
-    document.body.style.overflow = 'hidden';
     document.addEventListener('keydown', handleEscape);
     return () => {
-      document.body.style.overflow = previousOverflow;
       document.removeEventListener('keydown', handleEscape);
     };
   }, [dismissible, onClose, open]);

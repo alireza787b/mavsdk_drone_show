@@ -188,3 +188,10 @@
   clip-path: inset(50%);
   white-space: nowrap;
 }
+
+.takeoff-observations { display: flex; align-items: center; gap: .3rem; }
+.takeoff-observations .info-hint__button { width: 2rem; height: 2rem; }
+.takeoff-observations :is(.height-success, .ground-ready) button { color: var(--color-success-text); }
+.takeoff-observations :is(.height-warning, .ground-unavailable) button { color: var(--color-warning-text); }
+.takeoff-observations .ground-blocked button { color: var(--color-danger-text); }
+.takeoff-observations .info-hint__bubble { width: min(12rem, 55vw); }

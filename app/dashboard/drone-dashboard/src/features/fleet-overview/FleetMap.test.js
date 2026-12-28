@@ -69,7 +69,7 @@ test('map context menu disambiguates overlapping aircraft by identity', () => {
   </MemoryRouter>);
   fireEvent.contextMenu(screen.getAllByRole('button', { name: /Inspect Aircraft/ })[1], { clientX: 35, clientY: 51 });
   expect(screen.getByRole('menu', { name: 'Choose aircraft' })).toBeVisible();
-  fireEvent.click(screen.getByRole('menuitem', { name: 'D1' }));
+  fireEvent.click(screen.getByRole('menuitem', { name: 'H1' }));
   fireEvent.click(screen.getByRole('menuitem', { name: 'Aircraft details' }));
   expect(onAction).toHaveBeenCalledWith('inspect', '1');
 });

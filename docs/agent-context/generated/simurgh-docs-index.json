@@ -1,5 +1,5 @@
 {
-  "chunk_count": 1026,
+  "chunk_count": 1027,
   "chunks": [
     {
       "audience": "developer",
@@ -2154,7 +2154,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.smart_swarm_operator_workflow/markdown",
-      "content_hash": "3f6ce4dfbe2a752cbe8c34c9aea5401659b51e8aed51923afb047c6e22c4086a",
+      "content_hash": "4d6c4dc5a1e2f8d8518cee6b1f178a5cbc273658d14c6803207e585731b37a50",
       "heading": "Prepare a planned formation",
       "id": "mds.smart_swarm_operator_workflow:003-01-prepare-a-planned-formation",
       "links": [],
@@ -2169,7 +2169,7 @@
         "formation",
         "capture"
       ],
-      "text": "## Prepare a planned formation\n\n1. Open **Smart Swarm → Design Swarm** and select the intended cluster. The **Formation**\n strip provides **Edit layout** (layout symbol) and **Capture positions**\n (aircraft/crosshair symbol). Planning starts from the saved layout or your\n existing draft; it does not reset your work.\n2. Check the leader and each **Follows** relationship. Aircraft labels identify\n physical hardware; changing mission slots does not change these relationships.\n3. Select **Geographic** or **Leader-relative**, then edit spacing using the fields\n or drag the aircraft in the linked views. Leader-relative values are Forward,\n Right and Above.\n4. Review Top, Front, Side and 3D. **Links** shows relationships, not distances.\n Preview heading changes the drawing only; it does not command yaw.\n If the device cannot display 3D, use the linked 2D views and spacing fields.\n In editable 3D, select a follower and drag its Up arrow to edit Above; all\n directions are available by default. Move-plane restrictions are optional.\n5. Choose **Save draft** to store the editable project formation. Choose **Apply\n to station** to change the station plan. Aircraft already tracking may move\n to the new offsets at different times.",
+      "text": "## Prepare a planned formation\n\n1. Open **Smart Swarm → Design Swarm** and select the intended cluster. The **Formation**\n strip provides **Edit layout** (layout symbol) and **Capture positions**\n (aircraft/crosshair symbol). Planning starts from the saved layout or your\n existing draft; it does not reset your work.\n2. Check the leader and each **Follows** relationship. Aircraft labels identify\n physical hardware; changing mission slots does not change these relationships.\n3. Select **Geographic** or **Leader-relative**, then edit spacing using the fields\n or drag the aircraft in the linked views. Leader-relative values are Forward,\n Right and Above.\n4. Review Top, Front, Side and 3D. **Links** shows relationships, not distances.\n Preview heading changes the drawing only; it does not command yaw.\n If the device cannot display 3D, use the linked 2D views and spacing fields.\n In editable 3D, select a follower and drag its Up arrow to edit Above; all\n directions are available by default. Move-plane restrictions are optional.\n5. Choose **Save to project** to store the editable project formation. Choose **Apply\n to station** to change the station plan. Aircraft already tracking may move\n to the new offsets at different times.",
       "title": "Smart Swarm operator workflow"
     },
     {
@@ -2217,7 +2217,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.smart_swarm_operator_workflow/markdown",
-      "content_hash": "11b0825e32c506bc20680b30a44832095542beb8d9bae97f01777811b44641e4",
+      "content_hash": "6a16f9615d729365ecbd151e723942521193ccce0d845b856aa70e259fb3388e",
       "heading": "Capture the spacing already on the field",
       "id": "mds.smart_swarm_operator_workflow:006-01-capture-the-spacing-already-on-the-field",
       "links": [],
@@ -2232,13 +2232,13 @@
         "formation",
         "capture"
       ],
-      "text": "## Capture the spacing already on the field\n\nFor best accuracy, use stationary aircraft on the ground or in a settled hover.\nCapture reads observations during operations. Applying captured changes is\nseparate. Use independent aircraft without a shared load.\n\n1. Place the aircraft. In **Operate → To**, select the leader and the followers\n you want to measure. Leave unused aircraft out.\n2. Choose **Capture positions** in **Operate** or **Design**. The preview\n measures the selected aircraft and any leaders needed as references.\n Unselected aircraft keep their saved assignments.\n3. Inspect the **3D** formation. Drag to orbit; right-drag or Shift-drag to pan.\n On touch, one finger orbits, two fingers pan and pinch zooms. Fit restores\n the whole view. **Top / Front / Side** give flat views without changing spacing.\n Solid aircraft show the latest complete sample. Ghost outlines show live\n estimates. The timestamp identifies the sample available for **Use capture**.\n4. Check **Height**: grounded defaults to **Same height**; settled airborne defaults\n to **Current**. Leave the selected choice for the usual workflow. To change\n leader or reference, expand **Adjust formation**; these remain as planned by default.\n5. Choose **Use capture**. This changes the draft only.\n6. Delayed observations retry automatically. A temporary outage preserves\n the last complete preview. A scope or revision conflict requires a new\n capture. Check the timestamp, motion and heading before using the draft.\n7. Review the draft and choose **Apply** to use the formation for\n this flight. **Save draft** stores it with the project for later use.\n\n![Capture current spacing with leader, reference and height choices](../assets/smart-swarm/capture-01-options.png)\n\n![Captured spacing in the linked formation views](../assets/smart-swarm/capture-02-design.png)\n\n| Height | Use it when |\n|---|---|\n| **Same height** (ground default) | All aircraft should follow at the same intended height. |\n| **Current** (settled-airborne default) | Preserve the estimated height differences of the captured cluster. |\n| **Keep plan** | Retain the saved relative heights. |",
+      "text": "## Capture the spacing already on the field\n\nFor best accuracy, use stationary aircraft on the ground or in a settled hover.\nCapture reads observations during operations. Applying captured changes is\nseparate. Use independent aircraft without a shared load.\n\n1. Place the aircraft. In **Operate → To**, select the leader and the followers\n you want to measure. Leave unused aircraft out.\n2. Choose **Capture positions** in **Operate** or **Design**. The preview\n measures the selected aircraft and any leaders needed as references.\n Unselected aircraft keep their saved assignments.\n3. Inspect the **3D** formation. Drag to orbit; right-drag or Shift-drag to pan.\n On touch, one finger orbits, two fingers pan and pinch zooms. Fit restores\n the whole view. **Top / Front / Side** give flat views without changing spacing.\n Solid aircraft show the proposed spacing. Ghost outlines show live\n estimates. Check the frozen sample time, motion and headings.\n4. Check **Height**. Grounded aircraft default to **Same height**. Settled\n airborne aircraft default to **Current**.\n5. To fine-tune spacing, expand **Adjust formation**. Choose the follower and\n check the parent shown beside its callsign. Enter signed offsets in metres\n or drag the selected follower. Top edits horizontal spacing. Front and Side\n also edit height. Positive **Above** means higher than the parent.\n6. **Reset** restores one follower’s spacing. **Reset all** restores all\n spacing for the current leader, reference and height choice. **Undo**\n reverses your last action, including a change of leader or reference.\n Choosing a height option replaces custom heights.\n7. Choose **Use capture** to update the browser draft. **Save to project**\n stores it for reuse. **Apply to station** changes the full station formation\n after confirmation. Check **Live formation** for aircraft confirmation.\n\nDelayed observations retry automatically. A temporary outage preserves the\nlast verified sample. A scope or revision conflict requires a new capture.\nTo measure again after editing, choose **Reset all**, then **Refresh**.\n\n![Capture current spacing with leader, reference and height choices](../assets/smart-swarm/capture-01-options.png)",
       "title": "Smart Swarm operator workflow"
     },
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.smart_swarm_operator_workflow/markdown",
-      "content_hash": "63e1a03958dc712c2a17b30a9f815ac8737c56f2b8e44a8d69ff0eff17e71b6b",
+      "content_hash": "aff74395c75a416cc7c52074deb91793775cceedbbfba311eac81605da338cac",
       "heading": "Capture the spacing already on the field",
       "id": "mds.smart_swarm_operator_workflow:006-02-capture-the-spacing-already-on-the-field",
       "links": [],
@@ -2253,13 +2253,13 @@
         "formation",
         "capture"
       ],
-      "text": "**Current** uses comparable PX4 global MSL estimates on the ground or in the\nair. Inspect the height differences before using them. Mixed or uncertain\nstates can require an explicit choice.\nOnce you deliberately select Height, Refresh preserves that choice. Before a\ndeliberate selection, a new successful capture can update the automatic default.\nThe scene and selected aircraft's **Height from leader** readout show the same\ndraft (0 m for **Same height**) before Use capture; nothing moves until a\nseparate explicit mission action. Symbols are not physical footprints and the\ngrid is a reference plane, not terrain. The read-only 3D scene also works without WebGL.\n\n![Current heights selected during a settled airborne capture](../assets/smart-swarm/capture-current-heights.png)",
+      "text": "![Captured spacing in the linked formation views](../assets/smart-swarm/capture-02-design.png)\n\n| Height | Use it when |\n|---|---|\n| **Same height** (ground default) | All aircraft should follow at the same intended height. |\n| **Current** (settled-airborne default) | Preserve the estimated height differences of the captured cluster. |\n| **Keep plan** | Retain the saved relative heights. |\n\n**Current** uses comparable PX4 global MSL estimates on the ground or in the\nair. Inspect the height differences before using them. Mixed or uncertain\nstates can require an explicit choice.\nOnce you deliberately select Height, Refresh preserves that choice. Before a\ndeliberate selection, a new successful capture can update the automatic default.\nThe scene and selected aircraft's **Height from leader** readout show the same\ndraft (0 m for **Same height**) before Use capture; nothing moves until a\nseparate explicit mission action. Symbols are not physical footprints and the\ngrid is a reference plane, not terrain. The read-only 3D scene also works without WebGL.\n\n![Current heights selected during a settled airborne capture](../assets/smart-swarm/capture-current-heights.png)",
       "title": "Smart Swarm operator workflow"
     },
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.smart_swarm_operator_workflow/markdown",
-      "content_hash": "cd6ab0d55fd563dd0e3c6570585fd9c161419e81b55b7c856e120edc4175dd8c",
+      "content_hash": "6b6c15f7dee1eb3398b02b4810193fe82a690e8cd9dc95df089c12c2b0229c1a",
       "heading": "More than one cluster",
       "id": "mds.smart_swarm_operator_workflow:007-01-more-than-one-cluster",
       "links": [],
@@ -2274,13 +2274,13 @@
         "formation",
         "capture"
       ],
-      "text": "### More than one cluster\n\nCapture keeps the cluster selected in Design or Operate. Its **Formation** selector\nappears only when there are multiple formations with followers. From **All clusters**,\nchoose the intended formation first; capture does not silently choose or combine\nindependent leaders. Each capture updates only the selected aircraft’s spacing.\nCapture another cluster if needed, then review and Apply the complete draft;\nUndo reverses one capture at a time. Single-aircraft independent leaders have no\nrelative spacing to capture. Roles, heights and spacing of other clusters stay intact.\n\nCapture records PX4's estimated horizontal spacing, not surveyed physical\nspacing. It does not calibrate GNSS, heading, home or altitude. Planned heights\nfollow the visible Height choice; estimated height differences are copied when\nCurrent is selected, including the automatic settled-airborne selection.\nTurning the leader after a Leader-relative capture\nrotates its future targets. Review again if positions or heading have changed.\n\nCapture requires the selected aircraft and their upstream references. It never\nsilently stops a running controller. If following is running, use\n**Hold all**, confirm the aircraft have stopped following, then capture.\nApplying a captured draft repeats the inactive-state check; a concurrent Start\ndoes not turn a pre-start capture into an unnoticed active update.",
+      "text": "### More than one cluster\n\nCapture keeps the cluster selected in Design or Operate. Its **Formation** selector\nappears only when there are multiple formations with followers. From **All clusters**,\nchoose the intended formation first; capture does not silently choose or combine\nindependent leaders. Each capture updates only the selected aircraft’s spacing.\nCapture another cluster if needed, then review and Apply the complete draft;\nUndo reverses one capture at a time. Single-aircraft independent leaders have no\nrelative spacing to capture. Roles, heights and spacing of other clusters stay intact.\n\nCapture records PX4's estimated horizontal spacing, not surveyed physical\nspacing. It does not calibrate GNSS, heading, home or altitude. Planned heights\nfollow the visible Height choice; estimated height differences are copied when\nCurrent is selected, including the automatic settled-airborne selection.\nWith **Geographic**, North and East spacing stays fixed when the parent\nturns. With **Leader-relative**, Forward and Right rotate with each parent’s\nheading. After a yaw change, Swarm Return can bring the leader back over its\nlaunch point while followers finish over different spots. Review the heading\nand spacing before starting.\n\nCapture requires the selected aircraft and their upstream references. It never\nsilently stops a running controller. If following is running, use\n**Hold all**, confirm the aircraft have stopped following, then capture.\nApplying a captured draft repeats the inactive-state check; a concurrent Start\ndoes not turn a pre-start capture into an unnoticed active update.",
       "title": "Smart Swarm operator workflow"
     },
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.smart_swarm_operator_workflow/markdown",
-      "content_hash": "a0e9ef623cbd57aa48a676f032cef515492043329853a0476656cec151ba0f51",
+      "content_hash": "e4746aed09a183387147f77492210cc1867c1c7ff01e812e374440a97d169647",
       "heading": "Take off and start following",
       "id": "mds.smart_swarm_operator_workflow:008-01-take-off-and-start-following",
       "links": [],
@@ -2295,7 +2295,7 @@
         "formation",
         "capture"
       ],
-      "text": "## Take off and start following\n\n1. Open **Smart Swarm -> Operate**. The complete first cluster is selected in\n **To** by default; no extra selection step is needed. Confirm that cluster and\n fresh aircraft states. Overview inspection and command targets do not select\n this cluster. Resolve any named PX4 or connectivity blocker.\n2. Select **Takeoff**. Review the aircraft selection and altitude. For a group,\n **All armed first** waits for every selected aircraft before releasing takeoff.\n It reduces partial launches; it cannot make a distributed launch atomic.\n3. Confirm takeoff and watch every aircraft reach a stable hover. Manual/RC or\n QGC takeoff is supported too; an earlier MDS Takeoff command is not required.\n4. Select **Start Swarm**, review the formation and confirm. Wait for follower\n engagement on every member before moving the leader.\n5. Begin with gentle translation. For Leader-relative, test a slow heading change separately:\n followers need additional motion to travel around the leader as it turns.\n\nOpen the **PX4** control on an aircraft row to read the Takeoff verdict and\nnative reasons below that aircraft. In the **Start Swarm** review, use **PX4\nreports** to inspect the current-mode verdict for a recipient. Tap a reason\nto expand its explanation when PX4 provides one. The review actions stay\nvisible while you scroll.\n\n\n![Operate defaults to the full cluster with controls above the status roster; synthetic SITL aircraft](../assets/smart-swarm/operate-recipients.png)",
+      "text": "## Take off and start following\n\n1. Open **Smart Swarm -> Operate**. The complete first cluster is selected in\n **To** by default; no extra selection step is needed. Confirm that cluster and\n fresh aircraft states. Overview inspection and command targets do not select\n this cluster. Resolve any named PX4 or connectivity blocker.\n2. Select **Takeoff**. Review the aircraft selection and altitude. For a group,\n **All armed first** waits for every selected aircraft before releasing takeoff.\n It reduces partial launches; it cannot make a distributed launch atomic.\n3. Confirm takeoff and watch every aircraft reach a stable hover. Manual/RC or\n QGC takeoff is supported too; an earlier MDS Takeoff command is not required.\n4. Select **Start Swarm**, review the formation and confirm. Wait for follower\n engagement on every member before moving the leader.\n5. Begin with gentle translation. For Leader-relative, test a slow heading change separately:\n followers need additional motion to travel around the leader as it turns.\n\nOn a Takeoff row, inspect the ground and height icons and open **PX4** for\nthe native verdict. Expand a reason for more detail when available. Recheck\nrefreshes the report. Start Swarm omits the preflight height comparison.\nFor a separate launch, choose **Other actions → Takeoff remaining** and\nverify the grounded aircraft. The earlier **To** selection stays in place.\n\n\n![Operate defaults to the full cluster with controls above the status roster; synthetic SITL aircraft](../assets/smart-swarm/operate-recipients.png)",
       "title": "Smart Swarm operator workflow"
     },
     {
@@ -2322,7 +2322,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.smart_swarm_operator_workflow/markdown",
-      "content_hash": "c55795fb9a3eda4dcfe281cfce1e63947095dff0209ba2762ab997d45e13b7da",
+      "content_hash": "8e3b233e57cda9fa2887166c39bac2418880cb7d16cddf8fc4f4b0cfab6ee805",
       "heading": "Command a subset or retry one follower",
       "id": "mds.smart_swarm_operator_workflow:009-02-command-a-subset-or-retry-one-follower",
       "links": [
@@ -2340,7 +2340,7 @@
         "formation",
         "capture"
       ],
-      "text": "**Pilot takeover.** A follower that observes Return, Land or another external mode change\nreleases control for that session. If peer or own-motion data goes stale while the\nfollower owns Offboard, it first replaces its repeating velocity with zero body\nvelocity and zero yaw rate. It waits for a new PX4 mode report before relinquishing\nOffboard to native Hold. If the neutral update takes longer than 250 ms, or mode\nreports stop for 2.5 s, the companion stops its setpoint sender. PX4 then handles\nOffboard loss according to the aircraft configuration. Check native mode on the\nflight controller if the ground station reports an unconfirmed handoff.\n[MAVSDK Offboard behavior](https://mavsdk.mavlink.io/main/en/cpp/guide/offboard.html)\nand [PX4 Offboard-loss behavior](https://docs.px4.io/main/en/flight_modes/offboard.html#offboard-parameters).\n\nTakeoff, Start, Hold all and both return actions stay above the bounded status roster, even for\nlarge clusters. A single cluster has no formation selector; multiple clusters\nshow one selector. Large recipient summaries collapse to a count, while To and\nthe aircraft details retain exact identities. Scrolling the roster selects no\naircraft and dispatches nothing.",
+      "text": "**Pilot takeover.** A follower that observes Return, Land or another external mode change\nreleases control for that session. If peer or own-motion data goes stale while the\nfollower owns Offboard, it first replaces its repeating velocity with zero body\nvelocity and zero yaw rate. It waits for a new PX4 mode report before relinquishing\nOffboard to native Hold. If the neutral update takes longer than 250 ms, or mode\nreports stop for 2.5 s, the companion stops its setpoint sender. PX4 then handles\nOffboard loss according to the aircraft configuration. Check native mode on the\nflight controller if the ground station reports an unconfirmed handoff.\n[MAVSDK Offboard behavior](https://mavsdk.mavlink.io/main/en/cpp/guide/offboard.html)\nand [PX4 Offboard-loss behavior](https://docs.px4.io/main/en/flight_modes/offboard.html#offboard-parameters).\n\nThe main action stays above the roster. **Hold all**, **Land here**, **RTL**\nand **Jog** appear below it as applicable. Click the **REL** heading to\nswitch the altitude column to **MSL**. Click it again to switch back. A single cluster has no formation selector; multiple clusters\nshow one selector. Large recipient summaries collapse to a count, while To and\nthe aircraft details retain exact identities. Scrolling the roster selects no\naircraft and dispatches nothing.",
       "title": "Smart Swarm operator workflow"
     },
     {
@@ -2432,7 +2432,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.smart_swarm_operator_workflow/markdown",
-      "content_hash": "7212465bc272d8462f584ec34e422407e92af4f8eddedf71f4b3ffa6d73cb569",
+      "content_hash": "35f93d0630e510d8018d87b2cf74c62ea026664765ac97a0c7c5ebfafb401217",
       "heading": "Automatic rejoin after leader-data loss",
       "id": "mds.smart_swarm_operator_workflow:014-01-automatic-rejoin-after-leader-data-loss",
       "links": [],
@@ -2447,7 +2447,7 @@
         "formation",
         "capture"
       ],
-      "text": "## Automatic rejoin after leader-data loss\n\nBy default, the follower requests protective Hold after 5 seconds without usable\nleader data. Automatic rejoin has a 15-second deadline measured from the last\nusable leader sample. Within that window, the follower needs fresh own\nnavigation, confirmed armed and airborne native Hold, and a continuous second\nof fresh, advancing leader position and heading before it can rejoin. A data\ngap resets the stability check. **Data restored · Holding** means data is back\nwhile the follower is still holding. Changes to the node timing settings take\neffect after a grounded companion restart. Verify the running values on the node.\n\nAt the deadline, automatic recovery ends and the follower releases Smart Swarm\ncontrol. Later leader updates alone cannot restart following. If an aircraft\nshows **Rejoin required**, include it in **To** and select **Rejoin**. The review\nnames the selected aircraft that will rejoin, the already-following selections\nthat stay in place, and the read-only leader references. Confirm after the\nnative checks pass to start a new operation for only the named Rejoin targets.\nYour **To** selection carries forward. If receipt is unconfirmed, check the\noriginal Rejoin command.\n\nThe action rail follows the selected aircraft. Takeoff is shown before flight;\nSwarm Return stays prominent while the selected flight is ongoing. Once the\nselected aircraft are already following, Start moves under **Other actions**.\nRejoin is offered for interrupted followers while their leader remains in an\nongoing flight context. Confirmed landing restores the normal Start action.\nMissing observations alone do not turn an ongoing flight into a ground setup.\nThe inspector still shows current observation availability. Pending command and\nReturn receipts stay accessible for checking, even if the current job is missing.\n\n**Hold all**, a newer local Hold/Land/Return, pilot takeover, disarm, landing or\na changed formation cancels automatic recovery. Open the follower details to\ncompare **Receiving updates** with **PX4 mode** and verify **Following** after\nrejoin.",
+      "text": "## Automatic rejoin after leader-data loss\n\nBy default, the follower requests protective Hold after 5 seconds without usable\nleader data. Automatic rejoin has a 15-second deadline measured from the last\nusable leader sample. Within that window, the follower needs fresh own\nnavigation, confirmed armed and airborne native Hold, and a continuous second\nof fresh, advancing leader position and heading before it can rejoin. A data\ngap resets the stability check. **Data restored · Holding** means data is back\nwhile the follower is still holding. Changes to the node timing settings take\neffect after a grounded companion restart. Verify the running values on the node.\n\nAt the deadline, automatic recovery ends and the follower releases Smart Swarm\ncontrol. Later leader updates alone cannot restart following. If an aircraft\nshows **Rejoin required**, include it in **To** and select **Rejoin**. The review\nnames the selected aircraft that will rejoin, the already-following selections\nthat stay in place, and the read-only leader references. Confirm after the\nnative checks pass to start a new operation for only the named Rejoin targets.\nYour **To** selection carries forward. If receipt is unconfirmed, check the\noriginal Rejoin command.\n\nThe main action changes from **Takeoff** to **Start Swarm** once the chosen\naircraft are airborne. **Return** appears when the formation is active.\nRejoin is offered for interrupted followers while their leader remains in an\nongoing flight context. Confirmed landing restores Takeoff.\nMissing observations alone do not turn an ongoing flight into a ground setup.\nThe inspector still shows current observation availability. Pending command and\nReturn receipts stay accessible for checking, even if the current job is missing.\n\n**Hold all**, a newer local Hold/Land/Return, pilot takeover, disarm, landing or\na changed formation cancels automatic recovery. Open the follower details to\ncompare **Receiving updates** with **PX4 mode** and verify **Following** after\nrejoin.",
       "title": "Smart Swarm operator workflow"
     },
     {
@@ -2498,7 +2498,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.smart_swarm_operator_workflow/markdown",
-      "content_hash": "729befc899d47e97e4db78742ecdf13872ee856d8f0ab11874935a0bce10afbb",
+      "content_hash": "49750eaa561e42b921c6368a24f591e43fe43033b784340ae38fbd662b4766e1",
       "heading": "Land in formation",
       "id": "mds.smart_swarm_operator_workflow:017-01-land-in-formation",
       "links": [],
@@ -2513,7 +2513,7 @@
         "formation",
         "capture"
       ],
-      "text": "### Land in formation\n\nUse independent aircraft only. PX4 controls each descent separately after\nLand. Vertical spacing and simultaneous touchdown are not guaranteed.\n\n1. On **Smart Swarm → Operate**, check **To**. Include the flying leader and\n every follower still tracking it. Leave grounded aircraft out. An omitted\n follower may keep following without receiving Land.\n2. Choose **Swarm Return**. Check **Leader home → Land in formation** and any\n **Review advisories**. Clear the whole formation’s path and landing area.\n The leader flies horizontally to its recorded launch point, keeping its\n current altitude and heading. Followers keep tracking their offsets.\n3. Choose **Start Swarm Return** and watch **Going home → Settling → Landing → Landed**.\n D1 holds over launch for two seconds of stable observations. If it has\n reached the pad but remains unsettled after five seconds, or if a follower\n is missing at settlement, a single 20-second countdown appears.\n4. Clear the current landing locations. Recovery can finish early.\n **Land now** ends the wait. **Hold all** cancels pending automatic landing\n and requests Hold for the cluster. Check the outcome for each aircraft.\n At zero, eligible aircraft land in place even if D1 remains unsettled\n or a follower is still in an owned Hold. Expect differences in spacing\n and touchdown times. Pilot control takes precedence.\n5. Check **Aircraft details** for ground and disarm confirmation. Missing\n authority or missing reports can leave aircraft unconfirmed. A failure\n does not request automatic RTL. **Cancel remaining** stops future steps.\n Commands already issued continue.",
+      "text": "### Land in formation\n\nUse independent aircraft only. PX4 controls each descent separately after\nLand. Vertical spacing and simultaneous touchdown are not guaranteed.\n\n1. On **Smart Swarm → Operate**, check **To**. Include the flying leader and\n every follower still tracking it. Leave grounded aircraft out. An omitted\n follower may keep following without receiving Land.\n2. Choose **Return**. Compare the estimated landing points with launch circles and check any\n **Review advisories**. Clear the whole formation’s path and landing area.\n The leader flies horizontally to its recorded launch point, keeping its\n current altitude and heading. Followers keep tracking their offsets.\n3. Choose **Start Swarm Return** and watch **Going home → Settling → Landing → Landed**.\n The leader holds over launch for two seconds of stable observations. If it has\n reached the pad but remains unsettled after five seconds, or if a follower\n is missing at settlement, a single 20-second countdown appears.\n4. Clear the current landing locations. Recovery can finish early.\n **Land now** ends the wait. **Hold all** cancels pending automatic landing\n and requests Hold for the cluster. Check the outcome for each aircraft.\n At zero, eligible aircraft land in place even if D1 remains unsettled\n or a follower is still in an owned Hold. Expect differences in spacing\n and touchdown times. Pilot control takes precedence.\n5. Check **Aircraft details** for ground and disarm confirmation. Missing\n authority or missing reports can leave aircraft unconfirmed. A failure\n does not request automatic RTL. **Cancel remaining** stops future steps.\n Commands already issued continue.",
       "title": "Smart Swarm operator workflow"
     },
     {
@@ -5828,9 +5828,9 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.dashboard_operator/markdown",
-      "content_hash": "d97d157bec32f626f71fff651734407173cc0a1940a64ea8d081dd834d6f196c",
-      "heading": "Check the aircraft",
-      "id": "mds.dashboard_operator:002-05-check-the-aircraft",
+      "content_hash": "98b66515cc8001a0b674d36efa57d34bcc97e79f2ebe0a53da991cbe5ea5f2bc",
+      "heading": "Fleet Map",
+      "id": "mds.dashboard_operator:003-01-fleet-map",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/dashboard-operator.md",
@@ -5842,7 +5842,27 @@
         "operations",
         "selection"
       ],
-      "text": "Fleet Map's 2D and 3D aircraft popups use the same transport labels and console\ntheme. **Details** reveals the configured IP, reported network/interface and last\ntelemetry time. Selecting another aircraft closes its previous action/jog review;\nit cannot inherit a reviewed target. Source coordinates and map positioning are\nnot changed by this presentation update. A single bounded inspector serves the\n2D map providers and 3D scene: right-side on desktop, bottom sheet on phones.\nExpanded details scroll inside it instead of clipping behind the map boundary.\n\n![Bounded aircraft inspector, using synthetic aircraft and an offline grid rather than a surveyed basemap](../assets/operator-overview/map-inspector-desktop-dark.png)\n\nOverview Map fits the first available positions. Pan or zoom freely as updates\narrive. **Fit aircraft** frames the current positions again. **3D / Globe**\nopens the existing view in a separate tab and keeps your Overview selections.",
+      "text": "## Fleet Map\n\nOverview Map fits the first available positions. **Fit aircraft** frames the\ncurrent positions again. **3D / Globe** opens Fleet Map in a separate tab. On\nopening, Fleet Map copies the latest Overview search, Show filter, grouping,\ncluster, spacing and recipient highlights for the same station, runtime and\noperator. The copy is display-only. Later changes stay in their own tab.\nIf the browser blocks storage, Fleet Map opens with all aircraft visible.\n\nFleet Map remembers the last view used. On first visit it opens **Map**\nwhen a Mapbox token is configured, or **Scene** for metre-scaled comparisons\nwithout a token. Each view keeps its camera. Select\na marker or a name in **Aircraft** to open details. Overlapping markers\noffer an aircraft chooser. The inspector follows the same hardware through\nslot changes. Review its direct parent, altitude, battery and update age.\nExpand **Details** for GNSS, network, identifiers and timestamps. **Software**\nand **Data & settings** report separate evidence. Escape closes the menu,\nthen the inspector. Inspecting, filtering and moving the camera leave **To**\nunchanged.\n\n**Locate** centers once. **Track** follows the aircraft until manual movement\nor lost position. Use **Fit** after panning away. A delayed marker briefly\nshows the last reported position. It stays out of fit. The roster keeps\naircraft with missing fixes inspectable. **Map** and **Top** retain horizontal\npositions when a common MSL height is unavailable. The other projections\nrequire MSL height. **Origin** marks the station's assigned coordinates when\navailable. The labeled reference plane and hollow footprints show relative\nheight in the scene. The plane does not measure ground clearance.\nClick **REL** beside the aircraft list to switch all its readings to **MSL**.\nClick again to switch back. A missing reading shows a dash. This changes\nonly the displayed numbers. The 3D reference and aircraft commands stay unchanged.",
+      "title": "Overview operator guide"
+    },
+    {
+      "audience": "operator",
+      "canonical_url": "/api/v1/simurgh/context/mds.dashboard_operator/markdown",
+      "content_hash": "0bf6a1dd4f64912b3b6116eb2cdf2f75782ea3b20e8bfa2809a271b5d3fe9edd",
+      "heading": "Fleet Map",
+      "id": "mds.dashboard_operator:003-02-fleet-map",
+      "links": [],
+      "mime_type": "text/markdown",
+      "path": "docs/guides/dashboard-operator.md",
+      "resource_id": "mds.dashboard_operator",
+      "route_hint": "/",
+      "summary": "Fleet inspection, explicit targets, general commands, alerts and mission navigation.",
+      "tags": [
+        "dashboard",
+        "operations",
+        "selection"
+      ],
+      "text": "In **Top**, north is up and east is right. **Front** looks north, with east\nto the right. **Side** looks west, with north to the right. **3D** restores\nthe last orbit. Drag or use the arrow keys to orbit and tilt in 3D. Hold\nShift to pan. A single drag pans in flat views. Two fingers pan and pinch.\nThe wheel and **+** / **−** change scale. **F** fits the displayed positions.",
       "title": "Overview operator guide"
     },
     {
@@ -5850,7 +5870,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.dashboard_operator/markdown",
       "content_hash": "da3536eac3ed47c9948399ed8ad75174e0f81d0d3a43a811590c97b457b8b404",
       "heading": "Select command targets",
-      "id": "mds.dashboard_operator:003-01-select-command-targets",
+      "id": "mds.dashboard_operator:004-01-select-command-targets",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/dashboard-operator.md",
@@ -5870,7 +5890,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.dashboard_operator/markdown",
       "content_hash": "3f1b6d8f34d272d34d03c93e7f368fc73bbf32b22267edee74b86e3a16603e20",
       "heading": "Select command targets",
-      "id": "mds.dashboard_operator:003-02-select-command-targets",
+      "id": "mds.dashboard_operator:004-02-select-command-targets",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/dashboard-operator.md",
@@ -5890,7 +5910,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.dashboard_operator/markdown",
       "content_hash": "8341d6c8cba41101d359e686b48ca726b5a536c6c1ae145ea6ce74972ba16c62",
       "heading": "Send a general command",
-      "id": "mds.dashboard_operator:004-01-send-a-general-command",
+      "id": "mds.dashboard_operator:005-01-send-a-general-command",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/dashboard-operator.md",
@@ -5910,7 +5930,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.dashboard_operator/markdown",
       "content_hash": "0b0989a5b0a9a13c3a87949d8055f3e8f6712a8c388249cbf55ca16429374c96",
       "heading": "Send a general command",
-      "id": "mds.dashboard_operator:004-02-send-a-general-command",
+      "id": "mds.dashboard_operator:005-02-send-a-general-command",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/dashboard-operator.md",
@@ -5928,9 +5948,9 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.dashboard_operator/markdown",
-      "content_hash": "84482ee31cd2d52ec0d623caf1cba02dcbfea1432a3f91a25b7995b7671a51f6",
+      "content_hash": "92dc30a37e037d12946187cb3183335601d7d828910901abc6af187475a8ad09",
       "heading": "Read command progress",
-      "id": "mds.dashboard_operator:005-01-read-command-progress",
+      "id": "mds.dashboard_operator:006-01-read-command-progress",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/dashboard-operator.md",
@@ -5942,7 +5962,7 @@
         "operations",
         "selection"
       ],
-      "text": "## Read command progress\n\nFor **Precision Move**, review the selected aircraft and choose a reference frame and step. In **Planned** mode, the arrows stage a move and **Send move** submits it. **Live Jog** sends one step on each click or tap. Height and turn controls are beside the direction pad. **Hold** is in the dialog header for immediate access. Open **Manual values** or **Tuning** for exact inputs.\n\n**Tuning** identifies verified aircraft defaults or unavailable aircraft readback. Verified defaults are included in the move request; explicit inputs take precedence. Unavailable readback keeps station defaults labelled as such and does not replay a command or disable Hold. Change the portable baseline under **Settings → Project preset → Aircraft preferences → Advanced → Precision Move**. Fleet Nodes shows the selected aircraft’s saved and running values separately; restart its service to activate saved changes.\n\nThe top strip follows you between pages. Open **Activity** for commands in\nprogress, results observed this session, affected aircraft and rejection reasons.\n**History** holds earlier and acknowledged results from the GCS. **Logs** shows\nthe transfer stage and measured progress. An unchanged reading shows how long\nit has held. Reopen saved copies from **Flight Logs → Log transfers**.\n**Memos** links to software or maintenance items for review.\n\nRequest acceptance is not completion. Check partial, rejected or unconfirmed\noutcomes before retrying. An unconfirmed submission retains its request identity;\nits **Check** control looks up the receipt without sending it again. An\nunconfirmed request does not disable unrelated Hold, Land or Return actions;\ntheir own target-bound reviews remain separate. Nothing automatically replays\nwhen the connection returns.\n\nClosing a review or monitor is not a command to stop an aircraft. Use the named\nflight/recovery controls on Overview or the owning mission page.",
+      "text": "## Read command progress\n\nFor **Precision Move**, review the selected aircraft and choose a reference frame and step. In **Planned** mode, the arrows stage a move and **Send move** submits it. **Live Jog** sends one step on each click or tap. Height and turn controls are beside the direction pad. Drag the Jog handle or dock the panel on either side. During movement you can prepare the next step. Send it with another tap after completion. **Hold** stays available in the header. Open **Manual values** or **Tuning** for exact inputs.\n\n**Tuning** identifies verified aircraft defaults or unavailable aircraft readback. Verified defaults are included in the move request; explicit inputs take precedence. Unavailable readback keeps station defaults labelled as such and does not replay a command or disable Hold. Change the portable baseline under **Settings → Project preset → Aircraft preferences → Advanced → Precision Move**. Fleet Nodes shows the selected aircraft’s saved and running values separately; restart its service to activate saved changes.\n\nThe top strip follows you between pages. Open **Activity** for commands in\nprogress, results observed this session, affected aircraft and rejection reasons.\n**History** holds earlier and acknowledged results from the GCS. **Logs** shows\nthe transfer stage and measured progress. An unchanged reading shows how long\nit has held. Reopen saved copies from **Flight Logs → Log transfers**.\n**Memos** links to software or maintenance items for review.\n\nRequest acceptance is not completion. Check partial, rejected or unconfirmed\noutcomes before retrying. An unconfirmed submission retains its request identity;\nits **Check** control looks up the receipt without sending it again. An\nunconfirmed request does not disable unrelated Hold, Land or Return actions;\ntheir own target-bound reviews remain separate. Nothing automatically replays\nwhen the connection returns.\n\nClosing a review or monitor is not a command to stop an aircraft. Use the named\nflight/recovery controls on Overview or the owning mission page.",
       "title": "Overview operator guide"
     },
     {
@@ -5950,7 +5970,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.dashboard_operator/markdown",
       "content_hash": "1234d58f65b230f5437f07690a51a4347248eb28e75ce3b2e7500c7009ab4826",
       "heading": "Read command progress",
-      "id": "mds.dashboard_operator:005-02-read-command-progress",
+      "id": "mds.dashboard_operator:006-02-read-command-progress",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/dashboard-operator.md",
@@ -5970,7 +5990,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.dashboard_operator/markdown",
       "content_hash": "b8ca3f076c263b1726615cb9a10efd6177122ed75cc469c560183ed29d959061",
       "heading": "Understand unavailable data",
-      "id": "mds.dashboard_operator:006-01-understand-unavailable-data",
+      "id": "mds.dashboard_operator:007-01-understand-unavailable-data",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/dashboard-operator.md",
@@ -5990,7 +6010,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.dashboard_operator/markdown",
       "content_hash": "0d8db7a9f880cce7922295e3b8dc25ec080f0271e23baa3fefe753eba183b2fb",
       "heading": "Tablet and phone",
-      "id": "mds.dashboard_operator:007-01-tablet-and-phone",
+      "id": "mds.dashboard_operator:008-01-tablet-and-phone",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/dashboard-operator.md",
@@ -6010,7 +6030,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.dashboard_operator/markdown",
       "content_hash": "08e9c172cd5d684cd1f08b4bc436b1d45d0b4456eb95d8db11556aca302be3ec",
       "heading": "Mission workspaces",
-      "id": "mds.dashboard_operator:008-01-mission-workspaces",
+      "id": "mds.dashboard_operator:009-01-mission-workspaces",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/dashboard-operator.md",
@@ -6030,7 +6050,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.dashboard_operator/markdown",
       "content_hash": "18d10ad28ededf8f9726127207c14be673e1ab2b03597ca5d89e4803e5d8eedd",
       "heading": "Related guides",
-      "id": "mds.dashboard_operator:009-01-related-guides",
+      "id": "mds.dashboard_operator:010-01-related-guides",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/dashboard-operator.md",
@@ -20170,7 +20190,7 @@
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.smart_swarm_operator_workflow/markdown",
       "chunk_count": 21,
-      "content_hash": "ea9e233396e1deceee9cb5eb263dbee59be2fca9e223d0e074ce6c50045513ff",
+      "content_hash": "8d2b763c909f42ec4817af7ada93a1a6d86ed3d410b5d1994c0a90cee1138e21",
       "id": "mds.smart_swarm_operator_workflow",
       "mime_type": "text/markdown",
       "path": "docs/guides/smart-swarm-field-workflow.md",
@@ -20301,8 +20321,8 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.dashboard_operator/markdown",
-      "chunk_count": 16,
-      "content_hash": "d0816d862300fca4befecfc0328fbdca284782fc52f9afb07d09f738e4119c35",
+      "chunk_count": 17,
+      "content_hash": "122f53895e7373766afe0f02dceef6ea1e58521c49094d112aac2541f4bb6d6d",
       "id": "mds.dashboard_operator",
       "mime_type": "text/markdown",
       "path": "docs/guides/dashboard-operator.md",

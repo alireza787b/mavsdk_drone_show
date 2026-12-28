@@ -1,3 +1,4 @@
+import { ActionButton } from './ui/ActionButton';
 import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { FaCheckCircle, FaExclamationTriangle, FaQuestionCircle, FaRegClock, FaSyncAlt } from 'react-icons/fa';
@@ -59,8 +60,9 @@ export default function DataSettingsPanel({ hwId, status, canResync = true, onRe
     {status.formation?.detail && <p>{status.formation.detail}</p>}
     {status.settings_override_keys?.length > 0 && <p>Local overrides: {status.settings_override_keys.join(', ')}</p>}
     {notice && <p role="status" className={notice.error ? 'data-settings-error' : ''}>{notice.message}</p>}
-    {canResync && status.can_resync !== false && <button type="button" className="operator-button operator-button--ghost" disabled={busy}
-      onClick={resync}><FaSyncAlt aria-hidden="true" /> {busy ? 'Checking…' : 'Resync data'}</button>}
+    {canResync && status.can_resync !== false && <ActionButton className="operator-button operator-button--ghost"
+      phase={busy ? 'checking' : notice?.error ? 'error' : 'idle'} retryLabel="Retry resync"
+      onClick={resync}><FaSyncAlt aria-hidden="true" /> Resync data</ActionButton>}
     <details><summary>Coverage</summary>
       <p>Assigned fleet, origin, portable aircraft preferences and mission files. Local overrides keep their own values.</p>
       <p><Link to="/settings">Settings</Link> · <Link to="/maintenance">Connectivity</Link> · <Link to="/px4-parameters">PX4 parameters</Link></p>

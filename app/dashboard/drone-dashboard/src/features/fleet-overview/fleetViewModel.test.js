@@ -162,7 +162,7 @@ describe('fleet presentation truth', () => {
   test('uses hardware identity, distinguishes duplicate callsigns, and never substitutes a slot', () => {
     const fleet = buildFleetViewModel([live('2', { callsign: 'Scout' }), live('1', { callsign: 'Scout' }), { pos_id: '3' }], { nowMs: NOW });
     expect(fleet.order).toEqual(['1', '2']);
-    expect(fleet.aircraft.map((item) => item.label)).toEqual(['Scout', 'Scout']);
+    expect(fleet.aircraft.map((item) => item.label)).toEqual(['Scout · H1', 'Scout · H2']);
     expect(fleet.aircraft.map((item) => item.identity.hwId)).toEqual(['1', '2']);
     expect(build({ pos_id: '1' })).toBeNull();
   });

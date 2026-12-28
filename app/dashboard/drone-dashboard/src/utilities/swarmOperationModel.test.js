@@ -16,11 +16,11 @@ test('takeoff retries explicitly select only grounded aircraft and never omit un
 });
 test('the spacing review rounds displayed measurements only', () => {
   const member = { follow: '1', frame: 'body', offset_x: -3.135501857800698, offset_y: -5.2712775048520895 };
-  expect(movementSummary(member)).toBe('→ Drone 1 · 3.14 m behind · 5.27 m left · same height');
+  expect(movementSummary(member)).toBe('→ H1 · 3.14 m behind · 5.27 m left · same height');
   expect(member.offset_x).toBe(-3.135501857800698);
 });
 test('positive vertical offset is above in both frames', () => {
-  expect(movementSummary({ follow: '1', frame: 'body', offset_x: -6, offset_z: 2 })).toBe('→ Drone 1 · 6 m behind · 2 m above');
+  expect(movementSummary({ follow: '1', frame: 'body', offset_x: -6, offset_z: 2 })).toBe('→ H1 · 6 m behind · 2 m above');
 });
 
 test('Hold labels require terminal facts and compatible live aircraft state', () => {

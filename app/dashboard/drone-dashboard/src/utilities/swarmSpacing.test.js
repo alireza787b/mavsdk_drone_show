@@ -25,3 +25,14 @@ test('missing heading, invalid offsets or delayed telemetry never produce invent
   expect(spacingObservations(relay, 25000, 20000).get('3').reason).toMatch(/position/);
   expect(spacingObservations([relay[0], { ...relay[1], offset_y: null }], 20000, 20000).get('2').reason).toMatch(/Spacing/);
 });
+
+test('signed errors use the measured direct parent and oldest input, never a home-relative height', () => {
+  const leader = { ...relay[0], position_alt: 105 };
+  const child = { ...relay[1], position_alt: 108, offset_z: 2 };
+  const comparison = spacingObservations([leader, child], 20100, 20000).get('2');
+  expect(comparison).toMatchObject({ ageMs: 200, alt: 107, upM: 1 });
+  expect(comparison.eastM).toBeCloseTo(1);
+  expect(comparison.northM).toBeCloseTo(0);
+  expect(spacingObservations([{ ...relay[0], relative_altitude_m: 10 }, child], 20100, 20000).get('2'))
+    .toMatchObject({ upM: null, alt: null });
+});

@@ -51,7 +51,7 @@ test('an accepted reduced Takeoff becomes the same To for the subsequent Start a
   const { unmount } = render(<SwarmOperations/>);
   await waitFor(()=>expect(screen.getByRole('button',{name:'Choose command aircraft'})).toHaveAttribute('data-recipient-count','3'), { timeout: 3000 });
   fireEvent.click(screen.getByRole('button',{name:'Takeoff'}));
-  fireEvent.click(within(screen.getByRole('dialog',{name:'Takeoff'})).getByRole('checkbox',{name:/Include .*3.*H3/}));
+  fireEvent.click(within(screen.getByRole('dialog',{name:'Takeoff'})).getByRole('checkbox',{name:/Include H3/}));
   await waitFor(()=>expect(screen.getByRole('button',{name:/^Arm & take off/})).toBeEnabled());
   fireEvent.click(screen.getByRole('button',{name:/^Arm & take off/}));
   await waitFor(()=>expect(screen.getByRole('button',{name:'Choose command aircraft'})).toHaveAttribute('data-recipient-count','2'));
@@ -72,7 +72,7 @@ test('cancelling a reduced Takeoff does not change the mission To',async()=>{
   previewMembers = members.map(m => ({ ...m, armed: false, landed_state: 1 }));
   await mount();fireEvent.click(screen.getByRole('button',{name:'Takeoff'}));
   const dialog=within(screen.getByRole('dialog',{name:'Takeoff'}));
-  fireEvent.click(dialog.getByRole('checkbox',{name:/Include .*3.*H3/}));
+  fireEvent.click(dialog.getByRole('checkbox',{name:/Include H3/}));
   fireEvent.click(dialog.getByRole('button',{name:'Cancel'}));
   expect(screen.getByRole('button',{name:'Choose command aircraft'})).toHaveAttribute('data-recipient-count','3');
   expect(submitCommandWithLifecycleFeedback).not.toHaveBeenCalled();
@@ -82,7 +82,7 @@ function choose(ids){
   fireEvent.click(screen.getByRole('button',{name:'Choose command aircraft'}));
   const picker=within(screen.getByRole('dialog',{name:'Command aircraft'}));
   fireEvent.click(picker.getByRole('button',{name:'Clear command aircraft'}));
-  ids.forEach(id=>fireEvent.click(picker.getByRole('checkbox',{name:`Include Drone ${id} (H${id})`})));
+  ids.forEach(id=>fireEvent.click(picker.getByRole('checkbox',{name:`Include H${id}`})));
   fireEvent.click(picker.getByRole('button',{name:`Use ${ids.length} aircraft`}));
 }
 test('one follower can be retried while its existing leader remains untouched',async()=>{
@@ -158,8 +158,8 @@ test.each([1,100])('%i aircraft default to the whole formation with recovery bel
   await waitFor(()=>expect(screen.getByRole('button',{name:'Choose command aircraft'})).toHaveAttribute('data-recipient-count',String(count)), { timeout: 3000 });
   expect(screen.queryByRole('combobox',{name:'Swarm formation'})).not.toBeInTheDocument();
   const diagram=screen.getByRole('list',{name:'Cluster aircraft'});
-  expect(within(diagram).getAllByRole('button', { name: /^Drone / })).toHaveLength(count);
-  expect(within(diagram).getAllByRole('button', { name: /^Actions for D/ })).toHaveLength(count);
+  expect(within(diagram).getAllByRole('button', { name: /^H[0-9]/ })).toHaveLength(count);
+  expect(within(diagram).getAllByRole('button', { name: /^Actions for H/ })).toHaveLength(count);
   expect(screen.getByRole('button',{name:'Hold all'}).compareDocumentPosition(diagram)&Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
 });
 
@@ -170,7 +170,7 @@ test('a deliberate cluster change selects only that cluster, not the entire flee
   await mount();choose(['2']);
   fireEvent.change(screen.getByRole('combobox',{name:'Swarm formation'}),{target:{value:'4'}});
   await waitFor(()=>expect(screen.getByRole('button',{name:'Choose command aircraft'})).toHaveAttribute('data-recipient-count','1'));
-  expect(screen.getByRole('button',{name:'Choose command aircraft'})).toHaveAttribute('title','Command recipients: Drone 4');
+  expect(screen.getByRole('button',{name:'Choose command aircraft'})).toHaveAttribute('title','Command recipients: H4');
   expect(submitCommandWithLifecycleFeedback).not.toHaveBeenCalled();
 });
 
@@ -204,8 +204,8 @@ function setRejoinEvidence() {
 test('Rejoin reviews only selected followers that require it and preserves the other selections', async () => {
   setRejoinEvidence();
   await mount();
-  expect(screen.getByRole('button', { name: 'Drone 2' })).toHaveAccessibleDescription(expect.stringContaining('Rejoin required'));
-  expect(screen.getByRole('button', { name: 'Drone 1' })).toHaveAccessibleDescription(expect.stringContaining('Unconfirmed'));
+  expect(screen.getByRole('button', { name: 'H2' })).toHaveAccessibleDescription(expect.stringContaining('Rejoin required'));
+  expect(screen.getByRole('button', { name: 'H1' })).toHaveAccessibleDescription(expect.stringContaining('Unconfirmed'));
   choose(['3']);
   expect(screen.queryByRole('button', { name: 'Rejoin' })).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Start Swarm' })).not.toBeInTheDocument();
@@ -216,9 +216,9 @@ test('Rejoin reviews only selected followers that require it and preserves the o
   choose(['2', '3']);
   fireEvent.click(screen.getByRole('button', { name: 'Rejoin' }));
   const dialog = within(screen.getByRole('dialog', { name: 'Rejoin' }));
-  expect(dialog.getByText('Rejoin · Drone 2')).toBeVisible();
-  expect(dialog.getByText('Unchanged · Drone 3')).toBeVisible();
-  expect(dialog.getByText(/Already following · Drone 1 · Drone 3/)).toBeVisible();
+  expect(dialog.getByText('Rejoin · H2')).toBeVisible();
+  expect(dialog.getByText('Unchanged · H3')).toBeVisible();
+  expect(dialog.getByText(/Already following · H1 · H3/)).toBeVisible();
   expect(dialog.queryByText('HEIGHT', { exact: true })).not.toBeInTheDocument();
   expect(dialog.queryByText('Spacing')).not.toBeInTheDocument();
   const confirm = dialog.getByRole('button', { name: 'Confirm Rejoin' });
@@ -346,6 +346,17 @@ test('released failures get follower-only retry on the existing leader', async (
   expect(command.smart_swarm_start.target_hw_ids).toEqual(['2', '3']);
 });
 
+test('the previous flight does not turn a verified new launch into an unconfirmed Swarm', async () => {
+  runtimeNodes = Object.fromEntries(members.map(m => [m.hw_id, {
+    command_id: 'takeoff', has_session: true, stale: true, report: null,
+  }]));
+  previewMembers = members.map(m => ({ ...m, smart_swarm_active: false, last_control_command_id: 'takeoff' }));
+  await mount();
+  expect(screen.getByRole('button', { name: 'H2' })).toHaveAccessibleDescription('Airborne');
+  expect(screen.queryByText('Unconfirmed')).toBeNull();
+  expect(screen.getByRole('button', { name: 'Start Swarm' })).toBeVisible();
+});
+
 test('after solo Jog, airborne aircraft with Swarm off offer Start, not formation Return', async () => {
   previewMembers = members.map(m => ({ ...m, smart_swarm_active: false, flight_mode: 0x03040000 }));
   await mount();
@@ -381,7 +392,7 @@ test('RTL retains the reduced launch roster while the Takeoff receipt is pending
   submitCommandWithLifecycleFeedback.mockImplementationOnce(() => new Promise(resolve => { receipt = resolve; }));
   await mount();
   fireEvent.click(screen.getByRole('button', { name: 'Takeoff' }));
-  fireEvent.click(screen.getByRole('checkbox', { name: /Include .*2.*H2/ }));
+  fireEvent.click(screen.getByRole('checkbox', { name: /Include H2/ }));
   const launch = screen.getByRole('button', { name: /^Arm & take off/ });
   await waitFor(() => expect(launch).toBeEnabled());
   fireEvent.click(launch);
@@ -395,4 +406,44 @@ test('RTL retains the reduced launch roster while the Takeoff receipt is pending
   expect(submitCommandWithLifecycleFeedback.mock.calls[1][0].target_drone_ids).toEqual(['1', '3']);
   await act(async () => receipt({ command_id: 'accepted', accepted_for_tracking: true }));
   expect(screen.getByRole('region', { name: 'Takeoff progress' })).toBeInTheDocument();
+});
+
+test.each([2, 3])('More reviews the remaining grounded aircraft separately with %i in To', async count => {
+  previewMembers = members.map(m => m.hw_id === '3' ? { ...m, armed: false, landed_state: 1 } : m);
+  await mount();
+  if (count === 2) choose(['1', '2']);
+  fireEvent.click(screen.getByRole('button', { name: 'Other actions' }));
+  fireEvent.click(screen.getByRole('button', { name: /Takeoff remaining · H3/ }));
+  const review = within(screen.getByRole('dialog', { name: 'Takeoff' }));
+  expect(review.getByRole('checkbox', { name: /Include H3/ })).toBeChecked();
+  expect(review.queryByRole('checkbox', { name: /Include H1/ })).toBeNull();
+  fireEvent.click(review.getByRole('button', { name: 'Cancel' }));
+  expect(screen.getByRole('button', { name: 'Choose command aircraft' })).toHaveAttribute('data-recipient-count', String(count));
+  expect(submitCommandWithLifecycleFeedback).not.toHaveBeenCalled();
+});
+
+test('an accepted follower opening its controller cannot be offered a second Start or Rejoin', async () => {
+  runtimeNodes = Object.fromEntries(members.map(({ hw_id }) => [hw_id, {
+    has_session: true, command_id: 'formation', stale: false,
+    starting: hw_id === '2', report: hw_id === '2' ? null : { phase: 'active', received_at_ms: Date.now() },
+  }]));
+  previewMembers = members.map(m => ({ ...m, smart_swarm_active: m.hw_id !== '2', last_control_command_id: 'formation' }));
+  await mount();
+  expect(screen.getByText('Joining formation')).toBeVisible();
+  expect(screen.queryByText('Independent')).toBeNull();
+  expect(screen.queryByRole('button', { name: /Rejoin|Start Swarm/ })).toBeNull();
+});
+
+test('one altitude column switches datum without changing the command selection or substituting missing data', async () => {
+  previewMembers = members.map(m => ({ ...m, relative_altitude_m: 7, position_alt: m.hw_id === '2' ? null : 161.74 }));
+  await mount();
+  const rel = screen.getByRole('button', { name: /REL · Show altitude/ });
+  expect(screen.getAllByLabelText('Relative altitude')[0]).toHaveTextContent('7.0 m');
+  fireEvent.click(rel);
+  expect(screen.getAllByLabelText('MSL altitude')[0]).toHaveTextContent('161.7 m');
+  expect(screen.getAllByLabelText('MSL altitude')[1]).toHaveTextContent('—');
+  expect(screen.getByRole('button', { name: 'Choose command aircraft' })).toHaveAttribute('data-recipient-count', '3');
+  fireEvent.click(screen.getByRole('button', { name: /MSL · Show height/ }));
+  expect(screen.getAllByLabelText('Relative altitude')[1]).toHaveTextContent('7.0 m');
+  expect(submitCommandWithLifecycleFeedback).not.toHaveBeenCalled();
 });

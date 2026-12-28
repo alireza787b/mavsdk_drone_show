@@ -3,24 +3,23 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import PropTypes from 'prop-types';
-import { FaCrosshairs, FaSatelliteDish } from 'react-icons/fa';
+import { FaCrosshairs } from 'react-icons/fa';
 import { useMapContext } from '../contexts/MapContext';
 import LeafletMapBase from './map/LeafletMapBase';
 import MapFallbackBanner from './map/MapFallbackBanner';
 import MapProviderToggle from './map/MapProviderToggle';
-import MapAircraftInspector from './MapAircraftInspector';
 import { useAircraftMenu } from './AircraftMenu';
-import { bindGlobeAircraftMarker } from './map/globeAircraftMenu';
-import { MAP_PROVIDERS } from '../config/mapConfig';
+import { bindGlobeAircraftMarker, markerHits } from './map/globeAircraftMenu';
+import { LEAFLET_DEFAULTS, MAP_PROVIDERS } from '../config/mapConfig';
 import { FIELD_NAMES } from '../constants/fieldMappings';
 import { Marker as LeafletMarker, useMap } from 'react-leaflet';
 import L from 'leaflet';
-import { globeAircraftLabel } from '../utilities/missionIdentityUtils';
+import { aircraftName } from '../utilities/aircraftName';
 import { getPlotThemeColors } from '../utilities/plotThemeColors';
 import '../styles/GlobeView.css';
 
 // Conditional Mapbox imports
-let MapboxMap, MapboxMarker, MapboxNavigationControl, MapboxFullscreenControl, MapboxScaleControl;
+let MapboxMap, MapboxMarker, MapboxNavigationControl, MapboxScaleControl;
 let mapboxAvailable = false;
 
 try {
@@ -28,7 +27,6 @@ try {
   MapboxMap = rgl.Map || rgl.default;
   MapboxMarker = rgl.Marker;
   MapboxNavigationControl = rgl.NavigationControl;
-  MapboxFullscreenControl = rgl.FullscreenControl;
   MapboxScaleControl = rgl.ScaleControl;
   require('mapbox-gl/dist/mapbox-gl.css');
   mapboxAvailable = Boolean(MapboxMap);
@@ -57,10 +55,10 @@ const createDroneIcon = (identityLabel, markerColor, selected = false, runtimeCl
   const ringWidth = selected ? 5 : 0;
   const label = document.createElement('div');
   label.textContent = identityLabel;
-  label.style.cssText = `min-width:${selected ? 32 : 24}px;height:${selected ? 32 : 24}px;padding:0 7px;background:${fillColor};border-radius:999px;border:${selected ? 3 : 2}px ${borderStyle} ${themeColors.paper};display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:600;white-space:nowrap;color:${themeColors.textInverse};opacity:${dimmed ? 0.42 : 1};filter:${dimmed ? 'grayscale(0.7)' : 'none'};box-shadow:0 0 0 ${ringWidth}px ${themeColors.surface},0 10px 22px ${themeColors.grid}`;
+  label.style.cssText = `width:max-content;margin-left:50%;transform:translateX(-50%);min-width:${selected ? 32 : 24}px;height:${selected ? 32 : 24}px;padding:0 7px;background:${fillColor};border-radius:999px;border:${selected ? 3 : 2}px ${borderStyle} ${themeColors.paper};display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:600;white-space:nowrap;color:${themeColors.textInverse};opacity:${dimmed ? 0.42 : 1};filter:${dimmed ? 'grayscale(0.7)' : 'none'};box-shadow:0 0 0 ${ringWidth}px ${themeColors.surface},0 10px 22px ${themeColors.grid}`;
   return L.divIcon({
     html: label,
-    className: '',
+    className: 'globe-leaflet-marker',
     iconSize: selected ? [58, 32] : [48, 24],
     iconAnchor: selected ? [29, 16] : [24, 12],
   });
@@ -88,52 +86,70 @@ const LeafletInvalidateSize = () => {
   return null;
 };
 
-function fitLeafletMapToFleet(map, validDrones = []) {
-  if (!map || validDrones.length === 0) {
-    return;
-  }
-
-  if (validDrones.length === 1) {
-    map.flyTo?.([validDrones[0].position[0], validDrones[0].position[1]], 17, { animate: true, duration: 0.6 });
-    return;
-  }
-
-  const bounds = L.latLngBounds(validDrones.map((drone) => [drone.position[0], drone.position[1]]));
-  if (bounds.isValid()) {
-    map.fitBounds(bounds, { padding: [72, 72], maxZoom: 17, animate: true, duration: 0.6 });
-  }
+function useMapCamera({ map, leaflet, valid, fitSignal, tracking, locate, active }) {
+  const fitted = useRef(null);
+  const handled = useRef(locate);
+  useEffect(() => {
+    if (!active || !map || !valid.length) return;
+    if (fitted.current?.map !== map || fitted.current.signal !== fitSignal) {
+      fitted.current = { map, signal: fitSignal };
+      if (leaflet) {
+        map.invalidateSize(false);
+        map.fitBounds(L.latLngBounds(valid.map(d => d.position.slice(0, 2))), { padding: [72, 72], maxZoom: LEAFLET_DEFAULTS.maxZoom, animate: false });
+      } else {
+        const lats = valid.map(d => d.position[0]), lons = valid.map(d => d.position[1]);
+        map.fitBounds?.([[Math.min(...lons), Math.min(...lats)], [Math.max(...lons), Math.max(...lats)]],
+          { padding: 72, maxZoom: LEAFLET_DEFAULTS.maxZoom, duration: 0 });
+      }
+    }
+    const requested = locate !== handled.current;
+    handled.current = locate;
+    const target = valid.find(d => d.hw_id === (requested ? locate?.id : tracking));
+    if (target) {
+      const [lat, lon] = target.position;
+      if (leaflet) map.panTo([lat, lon], { animate: false });
+      else map.jumpTo?.({ center: [lon, lat] });
+    }
+  }, [active, map, leaflet, valid, fitSignal, tracking, locate]);
 }
 
-const LeafletFleetFitBridge = ({ validDrones, fitSignal }) => {
+function LeafletCamera(props) {
   const map = useMap();
-  const validDronesRef = useRef(validDrones);
-
-  useEffect(() => {
-    validDronesRef.current = validDrones;
-  }, [validDrones]);
-
-  useEffect(() => {
-    const timeoutId = window.setTimeout(() => fitLeafletMapToFleet(map, validDronesRef.current), 250);
-    return () => window.clearTimeout(timeoutId);
-  }, [fitSignal, map, validDrones.length]);
-
+  useMapCamera({ ...props, map, leaflet: true });
   return null;
-};
+}
 
-LeafletFleetFitBridge.propTypes = {
-  validDrones: PropTypes.arrayOf(PropTypes.object).isRequired,
-  fitSignal: PropTypes.number.isRequired,
-};
+function inspectAt(menu, id, event, onSelect) {
+  const ids = markerHits(id, event);
+  if (ids.length > 1) menu.open(ids, event);
+  else onSelect(id);
+}
 
 const LeafletDroneMarker = ({ drone, selected, onSelect }) => {
   const menu = useAircraftMenu();
   const marker = useRef(null);
   const droneId = String(drone[FIELD_NAMES.HW_ID]);
-  const identityLabel = globeAircraftLabel(drone);
+  const identityLabel = (drone.displayName || aircraftName(drone)) + (drone.delayed ? ' · ' + drone.delayed : '');
   const themeColors = getPlotThemeColors();
   const icon = createDroneIcon(identityLabel, drone.marker_color, selected, drone.runtime_indicator_class, themeColors);
   const bindings = useRef();
-  bindings.current = bindGlobeAircraftMarker(menu, droneId);
+  const handlers = bindGlobeAircraftMarker(menu, droneId);
+  bindings.current = {
+    ...handlers,
+    onClickCapture: event => {
+      handlers.onClickCapture?.(event);
+      if (!event.defaultPrevented) inspectAt(menu, droneId, event, onSelect);
+      event.stopPropagation();
+    },
+    onKeyDown: event => {
+      handlers.onKeyDown?.(event);
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
+        event.stopPropagation();
+        onSelect(droneId);
+      }
+    },
+  };
 
   useEffect(() => {
     const element = marker.current?.getElement();
@@ -151,9 +167,7 @@ const LeafletDroneMarker = ({ drone, selected, onSelect }) => {
       ref={marker}
       position={[drone.position[0], drone.position[1]]}
       icon={icon}
-      eventHandlers={{
-        click: () => onSelect(droneId),
-      }}
+      zIndexOffset={selected ? 1000 : 0}
     />
   );
 };
@@ -164,87 +178,29 @@ LeafletDroneMarker.propTypes = {
   onSelect: PropTypes.func.isRequired,
 };
 
-const GlobeMapView = ({ drones, selectedDroneId, onSelectDrone }) => {
+const GlobeMapView = ({ drones, selectedDroneId = null, onSelectDrone = () => {}, locate, tracking, onTrack, origin, spacing, active = true }) => {
   const menu = useAircraftMenu();
   const { provider, isMapboxAvailable: ctxMapboxAvailable, mapboxToken } = useMapContext();
   const useLeaflet = provider === MAP_PROVIDERS.LEAFLET || !ctxMapboxAvailable || !mapboxAvailable || !mapboxToken;
-  const mapboxRef = useRef(null);
-  const [leafletFitSignal, setLeafletFitSignal] = useState(0);
+  const [mapbox, setMapbox] = useState(null);
+  const [fitSignal, setFitSignal] = useState(0);
   const themeColors = getPlotThemeColors();
-
-  // Compute center and valid drones from average drone position
-  const { center, validDrones } = useMemo(() => {
-    const valid = drones.filter(d => !d.noMapFix && (d.position[0] !== 0 || d.position[1] !== 0));
-    if (valid.length === 0) return { center: { lat: 0, lng: 0 }, validDrones: valid };
-    const avgLat = valid.reduce((sum, d) => sum + d.position[0], 0) / valid.length;
-    const avgLng = valid.reduce((sum, d) => sum + d.position[1], 0) / valid.length;
-    return { center: { lat: avgLat, lng: avgLng }, validDrones: valid };
-  }, [drones]);
-  const selectedDrone = useMemo(
-    () => drones.find((drone) => String(drone[FIELD_NAMES.HW_ID]) === String(selectedDroneId || '')) || null,
-    [drones, selectedDroneId]
-  );
-  const selectedDroneHasMapFix = selectedDrone
-    ? validDrones.some((drone) => String(drone[FIELD_NAMES.HW_ID]) === String(selectedDrone[FIELD_NAMES.HW_ID]))
-    : false;
-
-  const fitMapboxToFleet = useCallback(() => {
-    if (useLeaflet || !mapboxRef.current || validDrones.length === 0) {
-      return;
-    }
-
-    const map = mapboxRef.current?.getMap?.() || mapboxRef.current;
-    if (validDrones.length === 1) {
-      map.flyTo?.({
-        center: [validDrones[0].position[1], validDrones[0].position[0]],
-        zoom: 17,
-        duration: 600,
-      });
-      return;
-    }
-
-    const lats = validDrones.map((drone) => drone.position[0]);
-    const lngs = validDrones.map((drone) => drone.position[1]);
-    map.fitBounds?.(
-      [
-        [Math.min(...lngs), Math.min(...lats)],
-        [Math.max(...lngs), Math.max(...lats)],
-      ],
-      { padding: 72, maxZoom: 17, duration: 600 }
-    );
-  }, [useLeaflet, validDrones]);
-
-  const fitLeafletToFleet = useCallback(() => {
-    setLeafletFitSignal((current) => current + 1);
-  }, []);
-
+  const validDrones = useMemo(() => drones.filter(d => !d.noMapFix && d.position.slice(0, 2).every(Number.isFinite)), [drones]);
+  const [lat, lng] = validDrones[0]?.position || [0, 0];
+  const camera = { fitSignal, tracking, locate, active, valid: validDrones.filter(d => !d.delayed) };
+  useMapCamera({ ...camera, map: useLeaflet ? null : mapbox });
+  const expected = validDrones.map(d => ({ id: d.hw_id, ...spacing?.get(d.hw_id) })).filter(row => Number.isFinite(row.distanceM));
+  const overlays = [...(origin ? [{ ...origin, id: 'origin' }] : []), ...expected];
+  const interrupt = () => { if (tracking) onTrack(null); };
+  const mapSurface = useRef(null);
   useEffect(() => {
-    if (useLeaflet || !mapboxRef.current) {
-      return undefined;
-    }
+    if (!mapbox || useLeaflet || typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver(() => mapbox.resize?.());
+    observer.observe(mapSurface.current);
+    return () => observer.disconnect();
+  }, [mapbox, useLeaflet]);
 
-    const resize = () => {
-      mapboxRef.current?.resize?.();
-    };
-
-    const animationFrame = requestAnimationFrame(resize);
-    const timeoutId = window.setTimeout(resize, 150);
-
-    return () => {
-      cancelAnimationFrame(animationFrame);
-      window.clearTimeout(timeoutId);
-    };
-  }, [useLeaflet, center.lat, center.lng, validDrones.length]);
-
-  useEffect(() => {
-    if (!useLeaflet) {
-      const timeoutId = window.setTimeout(fitMapboxToFleet, 250);
-      return () => window.clearTimeout(timeoutId);
-    }
-    return undefined;
-  }, [fitMapboxToFleet, useLeaflet]);
-
-  const handleMapBackgroundPointerDown = useCallback((event) => {
+  const handleMapBackgroundClick = useCallback((event) => {
     if (!selectedDroneId) {
       return;
     }
@@ -264,22 +220,19 @@ const GlobeMapView = ({ drones, selectedDroneId, onSelectDrone }) => {
   return (
     <div
       className="globe-map-container"
-      onPointerDown={handleMapBackgroundPointerDown}
-      onPointerDownCapture={handleMapBackgroundPointerDown}
-      onTouchStartCapture={handleMapBackgroundPointerDown}
+      ref={mapSurface}
+      onClick={handleMapBackgroundClick}
+      onPointerDownCapture={interrupt} onWheelCapture={interrupt}
+      onKeyDownCapture={e => { if (e.key.startsWith('Arrow') || ['+', '-', '='].includes(e.key)) interrupt(); }}
     >
       {useLeaflet && <MapFallbackBanner />}
       <div className="globe-map-ops-bar">
-        <div className="globe-map-ops-bar__badge" aria-label="Live telemetry map">
-          <FaSatelliteDish aria-hidden="true" />
-          <span>{validDrones.length}</span>
-        </div>
         <MapProviderToggle />
         <button
           type="button"
           className="globe-map-ops-bar__button"
-          onClick={useLeaflet ? fitLeafletToFleet : fitMapboxToFleet}
-          disabled={validDrones.length === 0}
+          onClick={() => { interrupt(); setFitSignal(signal => signal + 1); }}
+          disabled={!camera.valid.length}
           aria-label="Fit map to live fleet"
           data-help="Fit map to live fleet"
         >
@@ -287,14 +240,14 @@ const GlobeMapView = ({ drones, selectedDroneId, onSelectDrone }) => {
           <span>Fit</span>
         </button>
       </div>
-      {selectedDrone && <MapAircraftInspector drone={selectedDrone} onClose={() => onSelectDrone(null)} noMapFix={!selectedDroneHasMapFix} />}
+
 
       {!useLeaflet && mapboxAvailable ? (
         <MapboxMap
-          ref={mapboxRef}
+          ref={setMapbox}
           initialViewState={{
-            latitude: center.lat,
-            longitude: center.lng,
+            latitude: lat,
+            longitude: lng,
             zoom: validDrones.length > 0 ? 15 : 3,
           }}
           mapboxAccessToken={mapboxToken}
@@ -303,12 +256,14 @@ const GlobeMapView = ({ drones, selectedDroneId, onSelectDrone }) => {
           cooperativeGestures={true}
         >
           {MapboxNavigationControl && <MapboxNavigationControl position="bottom-right" visualizePitch />}
-          {MapboxFullscreenControl && <MapboxFullscreenControl position="bottom-right" />}
           {MapboxScaleControl && <MapboxScaleControl position="bottom-left" />}
+          {overlays.map(point => <MapboxMarker key={`guide-${point.id}`} latitude={point.lat} longitude={point.lon} anchor="center">
+            {point.id === 'origin' ? <span className="globe-origin"><span>Origin</span></span> : <span className="globe-slot">◯</span>}
+          </MapboxMarker>)}
           {validDrones.map(drone => {
             const droneId = String(drone[FIELD_NAMES.HW_ID]);
             const selected = String(selectedDroneId || '') === droneId;
-            const identityLabel = globeAircraftLabel(drone);
+            const identityLabel = (drone.displayName || aircraftName(drone)) + (drone.delayed ? ' · ' + drone.delayed : '');
             return (
               <MapboxMarker
                 key={droneId}
@@ -327,7 +282,7 @@ const GlobeMapView = ({ drones, selectedDroneId, onSelectDrone }) => {
                     style={{ '--mds-drone-marker-color': resolveMarkerColor(drone.marker_color, themeColors.primary) }}
                     onClick={(event) => {
                       event.stopPropagation();
-                      onSelectDrone(droneId);
+                      inspectAt(menu, droneId, event, onSelectDrone);
                     }}
                     aria-label={`Open ${identityLabel} tactical card`}
                     aria-keyshortcuts="Shift+F10"
@@ -343,14 +298,18 @@ const GlobeMapView = ({ drones, selectedDroneId, onSelectDrone }) => {
         </MapboxMap>
       ) : (
         <LeafletMapBase
-          center={[center.lat || 0, center.lng || 0]}
+          center={[lat || 0, lng || 0]}
+          zoomSnap={.25}
           zoom={validDrones.length > 0 ? 15 : 3}
           defaultLayer="esriSatellite"
           showLayerControl={true}
           style={{ width: '100%', height: '100%' }}
         >
           <LeafletInvalidateSize />
-          <LeafletFleetFitBridge validDrones={validDrones} fitSignal={leafletFitSignal} />
+          <LeafletCamera {...camera} />
+          {overlays.map(point => <LeafletMarker key={`guide-${point.id}`} position={[point.lat, point.lon]} interactive={false} keyboard={false} zIndexOffset={-1000}
+            icon={L.divIcon({ className: point.id === 'origin' ? 'globe-origin' : 'globe-slot',
+              html: point.id === 'origin' ? '<span>Origin</span>' : '◯', iconSize: point.id === 'origin' ? [12, 12] : [24, 24] })} />)}
           {validDrones.map(drone => (
             <LeafletDroneMarker
               key={drone[FIELD_NAMES.HW_ID]}
@@ -377,11 +336,6 @@ GlobeMapView.propTypes = {
   })).isRequired,
   selectedDroneId: PropTypes.oneOfType([PropTypes.number, PropTypes.string]),
   onSelectDrone: PropTypes.func,
-};
-
-GlobeMapView.defaultProps = {
-  selectedDroneId: null,
-  onSelectDrone: () => {},
 };
 
 export default GlobeMapView;

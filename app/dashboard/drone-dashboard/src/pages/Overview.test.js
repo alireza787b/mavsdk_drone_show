@@ -37,8 +37,8 @@ const resources = (drones = [live('1'), live('2'), { hw_id: '3', pos_id: '3' }],
 const tree = (runtimeMode = 'sitl', operatorId = '') => <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
   <FleetAlertsProvider key={`${runtimeMode}:${operatorId}`}><Overview runtimeMode={runtimeMode} operatorId={operatorId} /></FleetAlertsProvider>
 </MemoryRouter>;
-const recipient = id => screen.queryByLabelText(`Command recipient: Aircraft ${id} · H${id}`);
-const inspect = (id) => screen.getByRole('button', { name: `Inspect Aircraft ${id} · H${id}` });
+const recipient = id => screen.queryByLabelText(`Command recipient: P${id} · H${id}`);
+const inspect = (id) => screen.getByRole('button', { name: `Inspect P${id} · H${id}` });
 const actionRail = () => screen.getByLabelText('Selected aircraft actions');
 const showAll = () => fireEvent.change(screen.getByRole('combobox', { name: 'Show aircraft' }), { target: { value: 'all' } });
 const selected = count => expect(within(actionRail()).getByRole('button',{name:'Choose command aircraft'})).toHaveAttribute('data-recipient-count',String(count));
@@ -47,7 +47,7 @@ const changeRecipients = ids => {
   openPicker();
   const picker = within(screen.getByRole('dialog', { name: 'Command aircraft' }));
   fireEvent.click(picker.getByRole('button',{name:'Clear command aircraft'}));
-  ids.forEach(id=>fireEvent.click(picker.getByRole('checkbox',{name:`Include Aircraft ${id} (H${id})`})));
+  ids.forEach(id=>fireEvent.click(picker.getByRole('checkbox',{name:`Include P${id} · H${id}`})));
   fireEvent.click(picker.getByRole('button',{name:`Use ${ids.length} aircraft`}));
 };
 const save = (ids, runtimeMode = 'sitl', operatorId = '') => {
@@ -107,7 +107,7 @@ describe('Overview explicit aircraft workflow', () => {
 
   test('card checkbox shares To without inspecting or dispatching, and locks during a flight review', () => {
     render(tree());
-    const box=screen.getByRole('checkbox',{name:'Include Aircraft 1 (H1)'});
+    const box=screen.getByRole('checkbox',{name:'Include P1 · H1'});
     selected(2);
     fireEvent.click(box);selected(1);
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
@@ -175,10 +175,10 @@ describe('Overview explicit aircraft workflow', () => {
     changeRecipients(['1','3']);
     selected(2);
     fireEvent.change(screen.getByRole('searchbox', { name: 'Find aircraft' }), { target: { value: 'hw 1' } });
-    expect(screen.getByRole('checkbox', { name: 'Include Aircraft 1 (H1)' })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'Include P1 · H1' })).toBeChecked();
     expect(screen.getByRole('button',{name:'Show 1 command aircraft outside this view'})).toBeInTheDocument();
     fireEvent.click(inspect('1'));
-    expect(screen.getByRole('dialog', { name: 'Aircraft 1' })).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'P1 · H1' })).toBeInTheDocument();
     selected(2);
     fireEvent.click(screen.getByRole('button', { name: 'Close aircraft details' }));
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: '' } });
@@ -201,8 +201,8 @@ describe('Overview explicit aircraft workflow', () => {
     fireEvent.change(screen.getByRole('combobox', { name: 'Focus cluster' }), { target: { value: '1' } });
     expect(within(screen.getByRole('region', { name: 'Aircraft' })).getAllByRole('article').map((tile) => tile.dataset.aircraftId))
       .toEqual(['1', '2', '4', '3']);
-    expect(screen.getByText('D1 ★ Leader')).toBeVisible();
-    expect(screen.getByText('D4 · Follows D2')).toBeVisible();
+    expect(screen.getByText('★ Leader')).toBeVisible();
+    expect(screen.getByText('Follows P2 · H2')).toBeVisible();
     selected(2);
     fireEvent.click(within(actionRail()).getByRole('button', { name: 'Takeoff' }));
     expect(JSON.parse(screen.getByTestId('takeoff-command').textContent).target_drone_ids).toEqual(['1', '5']);
@@ -220,7 +220,7 @@ describe('Overview explicit aircraft workflow', () => {
       <FleetAlertsProvider><Overview runtimeMode="sitl" /><Location /></FleetAlertsProvider>
     </MemoryRouter>);
     fireEvent.click(screen.getByRole('button', { name: 'List' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Actions for D2' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Actions for P2 · H2' }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Edit spacing…' }));
     expect(JSON.parse(screen.getByLabelText('Location').textContent)).toEqual({
       path: '/swarm-design', state: { aircraftIntent: { id: '2', action: 'edit' } },
@@ -293,7 +293,7 @@ describe('Overview explicit aircraft workflow', () => {
     expect(within(screen.getByRole('dialog')).getByText('20.0 m MSL')).toBeInTheDocument();
     useFleetResources.mockReturnValue(resources([live('1', { position_alt: 45, is_armed: true, landed_state: 2 })]));
     view.rerender(tree());
-    const dialog = screen.getByRole('dialog', { name: 'Aircraft 1' });
+    const dialog = screen.getByRole('dialog', { name: 'P1 · H1' });
     expect(within(dialog).getByText('45.0 m MSL')).toBeInTheDocument();
     expect(within(dialog).getByText('Airborne', { exact: true })).toBeInTheDocument();
     expect(within(dialog).queryByText('20.0 m MSL')).not.toBeInTheDocument();
@@ -356,8 +356,8 @@ describe('Overview explicit aircraft workflow', () => {
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: /More/ }));
     const panel = screen.getByRole('dialog', { name: 'More actions' });
     expect(panel).toHaveTextContent('1 aircraft');
-    expect(panel).toHaveTextContent('Aircraft 2 · H2');
-    expect(screen.queryByRole('dialog', { name: 'Aircraft 2' })).not.toBeInTheDocument();
+    expect(panel).toHaveTextContent('P2 · H2');
+    expect(screen.queryByRole('dialog', { name: 'P2 · H2' })).not.toBeInTheDocument();
     selected(2);
     fireEvent.click(within(panel).getByRole('button', { name: 'Close more actions' }));
     selected(2);

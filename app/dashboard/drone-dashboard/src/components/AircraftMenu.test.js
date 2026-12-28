@@ -32,7 +32,7 @@ test('overlapping aircraft require explicit disambiguation before an action', ()
   render(fixture(action, ['1', '2']));
   fireEvent.contextMenu(screen.getByText('Plot'), { clientX: 800, clientY: 430 });
   const menu = within(screen.getByRole('menu', { name: 'Choose aircraft' }));
-  fireEvent.click(menu.getByText('D2'));
+  fireEvent.click(menu.getByText('H2'));
   expect(action).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('menuitem', { name: 'Edit spacing…' }));
   expect(action).toHaveBeenCalledWith('edit', '2');
@@ -41,7 +41,7 @@ test('overlapping aircraft require explicit disambiguation before an action', ()
 test('an availability change cannot move another command under the pointer', () => {
   const action = jest.fn();
   const { rerender } = render(fixture(action));
-  fireEvent.click(screen.getByRole('button', { name: 'Actions for D2' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Actions for H2' }));
   rerender(fixture(action, '2', 'one', false));
   expect(screen.getByRole('menuitem', { name: 'Jog…' })).toHaveAttribute('aria-disabled', 'true');
   rerender(fixture(action, '2', 'two'));

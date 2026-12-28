@@ -143,6 +143,12 @@ Keep the action in place while its label changes from **Sending** to
 an explicit **Unconfirmed** state with a way to check the original request.
 Reserve retry wording for an actual retry and identify what is being retried.
 
+Use the shared `ActionButton` for an operation with a confirmed outcome. Its
+idle content reserves the control's width. Set `pending` during submission,
+`checking` during reconciliation and `success` after readback. An error
+action must say what it retries. Flight controls recover an uncertain request
+by identity. Never send another movement on a timer.
+
 ## Notification delivery
 
 The command monitor owns command feedback. Merge transitions by identity.

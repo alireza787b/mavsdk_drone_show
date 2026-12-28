@@ -276,7 +276,7 @@ const AppShell = () => {
                       <Route path="/drone-detail" element={<Navigate to="/" replace />} />
                       <Route path="/manage-drone-show" element={<DroneShowWorkspace runtimeMode={runtimeStatus.mode} />} />
                       <Route path="/custom-show" element={<CustomShowWorkspace runtimeMode={runtimeStatus.mode} />} />
-                      <Route path="/globe-view" element={<GlobeView />} />
+                      <Route path="/globe-view" element={<GlobeView runtimeMode={runtimeStatus.mode} operatorId={auth.user?.id || auth.user?.username || ''} />} />
                       <Route path="/swarm-trajectory" element={<SwarmTrajectory />} />
                       <Route path="/px4-parameters" element={<Px4ParametersPage runtimeMode={runtimeStatus.mode} operatorId={auth.user?.id || auth.user?.username || ''} />} />
 

@@ -19,14 +19,14 @@ const view = (revision, admin = true, pending = false) => <MemoryRouter future={
     <SwarmAircraftSync id="2" pending={pending} />
   </SwarmSyncProvider>
 </MemoryRouter>;
-const badge = label => screen.getByRole('button', { name: `D2 station settings · ${label}` });
+const badge = label => screen.getByRole('button', { name: `H2 station settings · ${label}` });
 
 test('saving a draft leaves station evidence intact, Apply invalidates the old receipt until matching readback', async () => {
   report();
   const utils = render(view('A'));
   expect(badge('Synced')).toBeVisible();
   utils.rerender(view('B'));
-  expect(screen.getByText('Settings synced · 0/1')).toBeVisible();
+  expect(screen.getByText('Settings pending · 0/1')).toBeVisible();
   fireEvent.click(badge('Pending'));
   expect(screen.getByText(/Draft changes are excluded/)).toBeVisible();
   resyncFleetConfigurationResponse.mockResolvedValue({ data: { results: [{ hw_id: '2', detail: 'Waiting for aircraft.' }] } });

@@ -1,5 +1,5 @@
 import { swarmReferenceIds } from './swarmCommandScope';
-import { worldToRelative } from './swarmFormationGeometry';
+import { relativeToWorld, worldToRelative } from './swarmFormationGeometry';
 
 const finite = (value, field, id) => {
   if (value === null || value === undefined || value === '' || !Number.isFinite(Number(value))) {
@@ -28,6 +28,48 @@ export function createSwarmCaptureRequest(model, assignments, revision, clusterI
   return { assignments: assignments.map(row => ({ ...row })), revision, clusters,
     ...(missing.length ? { error: `Selected aircraft ${missing.join(', ')} unavailable. Review To before Capture.` } : {}),
     clusterId: selected?.clusterId || (clusters.length === 1 ? clusters[0].clusterId : null) };
+}
+
+/** A leader change can reverse a link. Its endpoints still identify the same spacing. */
+export const captureLink = row => [String(row.hw_id), String(row.follow)].sort().join('/');
+
+function applyCaptureEdit(row, edit, headings) {
+  if (!edit) return row;
+  const direction = String(edit.follow) === String(row.follow) ? 1 : -1;
+  const next = { ...row };
+  if (edit.offset_x !== undefined) {
+    if (direction === 1 && edit.frame === row.frame) {
+      next.offset_x = edit.offset_x;
+      next.offset_y = edit.offset_y;
+    } else {
+      const world = relativeToWorld(edit, headings[edit.follow]);
+      const rotated = worldToRelative(world, row.frame, headings[row.follow]);
+      next.offset_x = direction * rotated.offset_x;
+      next.offset_y = direction * rotated.offset_y;
+    }
+  }
+  if (edit.offset_z !== undefined) next.offset_z = direction * edit.offset_z;
+  return next;
+}
+
+export function applyCaptureEdits(baseline, edits) {
+  if (!baseline?.assignments || !edits.length) return baseline;
+  const scope = new Set(baseline.hwIds);
+  const byLink = new Map(edits.map(edit => [captureLink(edit), edit]));
+  return { ...baseline, assignments: baseline.assignments.map(row =>
+    scope.has(String(row.hw_id)) && String(row.follow) !== '0'
+      ? applyCaptureEdit(row, byLink.get(captureLink(row)), baseline.headings) : row) };
+}
+
+export function updateCaptureEdits(edits, row, original, patch) {
+  const others = edits.filter(edit => captureLink(edit) !== captureLink(row));
+  const next = { ...row, ...patch };
+  const horizontal = next.offset_x !== original.offset_x || next.offset_y !== original.offset_y;
+  const vertical = next.offset_z !== original.offset_z;
+  if (!horizontal && !vertical) return others;
+  return [...others, { hw_id: row.hw_id, follow: row.follow, frame: row.frame,
+    ...(horizontal && { offset_x: next.offset_x, offset_y: next.offset_y }),
+    ...(vertical && { offset_z: next.offset_z }) }];
 }
 
 /** Reinterpret one frozen observation bundle. Never fetch telemetry or flatten relay links. */
@@ -61,6 +103,8 @@ export function deriveSwarmCaptureDraft(assignments, snapshot, { leaderId, frame
     child = parent;
     parent = next;
   }
+  const headings = Object.fromEntries(observationIds.filter(id => Number.isFinite(observations[id]?.heading_deg))
+    .map(id => [id, observations[id].heading_deg]));
   const candidate = assignments.map((entry) => {
     const id = String(entry.hw_id);
     if (!scope.has(id)) return { ...entry };
@@ -83,9 +127,7 @@ export function deriveSwarmCaptureDraft(assignments, snapshot, { leaderId, frame
     const heading = frame === 'body' ? finite(reference.heading_deg, 'heading', follow) : 0;
     return { ...entry, follow, frame, ...worldToRelative(delta, frame, heading) };
   });
-  return { assignments: candidate, clusterId: leader, hwIds: ids,
-    headings: Object.fromEntries(observationIds.filter((id) => Number.isFinite(observations[id]?.heading_deg))
-      .map((id) => [id, observations[id].heading_deg])) };
+  return { assignments: candidate, clusterId: leader, hwIds: ids, headings };
 }
 
 export function swarmCaptureError(error) {

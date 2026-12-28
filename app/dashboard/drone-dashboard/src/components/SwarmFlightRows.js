@@ -1,45 +1,69 @@
-import React, { useId } from 'react';
+import React, { useId, useState } from 'react';
+import { AltitudeToggle, AltitudeValue } from './ui/AltitudeToggle';
 import SwarmAircraftSync from './SwarmAircraftSync';
 import { AircraftActions, useAircraftMenu } from './AircraftMenu';
 import { swarmDiagramRows } from '../utilities/swarmDiagramModel';
-import { FaUnlink } from 'react-icons/fa';
+import { FaUnlink, FaChevronDown, FaChevronRight } from 'react-icons/fa';
 import useBriefLossGrace from '../hooks/useBriefLossGrace';
 import { memberLabel } from '../utilities/swarmOperationModel';
 
-function FlightRow({ revision, pending, member, status, link, selected, depth, relay, highlighted, onInspect }) {
+function FlightRow({ msl, label, parentName, expanded, toggle, revision, pending, member, status, link, selected, depth, relay, highlighted, onInspect }) {
   const description = useId();
   const menu = useAircraftMenu();
   const { value, retained } = useBriefLossGrace({ member, status }, member.available === false, member.hw_id);
-  const { available, relative_altitude_m: height, battery_remaining: battery } = value.member;
+  const { available, battery_remaining: battery, altitude_report: report } = value.member;
+  const source = report?.sources?.[msl ? 'absolute_msl' : 'relative_home'];
+  const height = report?.sources
+    ? source?.valid && source.fresh && !source.stale ? source.value_m : null
+    : msl ? value.member.position_alt : value.member.relative_altitude_m;
   const leader = String(member.follow) === '0';
   const linkIssue = !leader && ['delayed', 'missing'].includes(link?.state);
-  const altitude = available && Number.isFinite(height) ? Number(height.toFixed(1)).toFixed(1) : null;
-  return <li data-branch={highlighted} data-retained={retained}>
-    <button {...menu.bind(member.hw_id)} className="swarm-flight-row" type="button" aria-label={memberLabel(member)}
+  return <li data-depth={depth} data-branch={highlighted} data-retained={retained}>
+    {relay && <button className="swarm-tree-toggle" type="button" aria-expanded={expanded}
+      aria-label={`Followers of ${label}`} onClick={toggle}>
+      {expanded ? <FaChevronDown /> : <FaChevronRight />}
+    </button>}
+    <button {...menu.bind(member.hw_id)} className="swarm-flight-row" type="button" aria-label={label}
       aria-describedby={description} aria-pressed={selected} onClick={() => onInspect(member.hw_id)}>
-      <span className="swarm-flight-row__identity" style={{ paddingInlineStart: `${Math.min(depth, 3) * 8}px` }}>
-        <strong>{leader && <span aria-hidden="true">★ </span>}{member.callsign || `D${member.hw_id}`}</strong>
-        <small>{leader ? 'Leader' : `${relay ? 'Relay · ' : ''}Follows D${member.follow}`}</small>
+      <span className="swarm-flight-row__identity" style={{ '--indent': `${Math.min(depth, 3) * 12}px` }}>
+        <strong>{leader && <span aria-hidden="true">★ </span>}{label}</strong>
+        <small>{leader ? 'Leader' : <span aria-label={`Follows ${parentName}`} title={`Follows ${parentName}`}>
+          {relay ? 'Relay · ' : ''}↳ {parentName}
+        </span>}</small>
       </span>
       <span id={description} data-tone={retained ? 'neutral' : value.status.tone}>
         {linkIssue && <FaUnlink aria-label={`Link ${link.state}`} />} {retained ? `Last seen · ${value.status.label}` : value.status.label}
       </span>
-      <span aria-label="Relative altitude">{altitude === null ? '—' : `${altitude} m`}</span>
+      <AltitudeValue msl={msl} reading={available && value.member.global_position_valid !== false ? height : null} />
       <span aria-label="Battery">{available && Number.isFinite(battery) ? `${Math.round(battery)}%` : '—'}</span>
     </button>
-    <SwarmAircraftSync id={member.hw_id} revision={revision} pending={pending} />
+    <SwarmAircraftSync name={label} id={member.hw_id} revision={revision} pending={pending} />
     <AircraftActions id={member.hw_id} />
   </li>;
 }
 
 export default function SwarmFlightRows({ revision, nodes, members, statuses, links, inspected, branch, onInspect }) {
+  const [msl, setMsl] = useState(false);
+  const [collapsed, setCollapsed] = useState([]);
+  const labels = new Map(members.map(m => [String(m.hw_id), memberLabel(m, members)]));
+  const hidden = new Set();
+  const rows = swarmDiagramRows(members).filter(({ member }) => {
+    const parent = String(member.follow);
+    if (!collapsed.includes(parent) && !hidden.has(parent)) return true;
+    hidden.add(String(member.hw_id));
+    return false;
+  });
   const parents = new Set(members.map(m => String(m.follow)));
   return <div className="swarm-roster">
-    <div className="swarm-roster__head" aria-hidden="true">
-      <span>Aircraft</span><span>Status</span><span>Rel. alt</span><span>Battery</span><span className="swarm-roster__settings">Settings</span>
+    <div className="swarm-roster__head">
+      <span>Aircraft</span><span>Status</span><AltitudeToggle msl={msl} onChange={setMsl} /><span>Battery</span><span className="swarm-roster__settings">Settings</span>
     </div>
     <ul className="swarm-flight-rows" aria-label="Cluster aircraft">
-    {swarmDiagramRows(members).map(({ member, depth }) => <FlightRow depth={depth}
+    {rows.map(({ member, depth }) => <FlightRow msl={msl} depth={depth} label={labels.get(String(member.hw_id))}
+      parentName={labels.get(String(member.follow)) || `H${member.follow}`}
+      expanded={!collapsed.includes(member.hw_id)}
+      toggle={() => setCollapsed(previous => previous.includes(member.hw_id)
+        ? previous.filter(id => id !== member.hw_id) : [...previous, member.hw_id])}
       revision={revision} pending={nodes?.[member.hw_id]?.has_session && !nodes[member.hw_id].stale
         && nodes[member.hw_id].report && nodes[member.hw_id].report.applied_revision !== revision}
       relay={parents.has(member.hw_id)} highlighted={branch?.has(member.hw_id)} key={member.hw_id} member={member} selected={inspected === member.hw_id}
