@@ -248,3 +248,29 @@ async def test_native_airborne_check_uses_the_threshold_advertised_by_gcs(monkey
             await precision_move(context, invocation)
         reached_offboard.assert_awaited_once()
     assert not drone.offboard.started and not drone.offboard.commands
+
+
+@pytest.mark.asyncio
+async def test_managed_return_brakes_inside_pad_without_precise_altitude_or_yaw(monkeypatch):
+    from unittest.mock import AsyncMock
+    import importlib
+    runner = importlib.import_module("src.action_runners.precision_move")
+    snapshots = iter([
+        (LocalMoveSnapshot(0, 0, -7, 90, True, True, "HOLD"), (4, 0)),
+        (LocalMoveSnapshot(3.2, 0, -7.5, 107, True, True, "OFFBOARD"), (.8, 0)),
+    ])
+    monkeypatch.setattr(runner, "_launch_snapshot", lambda state, step: next(snapshots))
+    monkeypatch.setattr(runner, "_local_get_json", lambda route: {})
+    monkeypatch.setattr(runner, "verify_return_step", AsyncMock())
+    release = AsyncMock()
+    monkeypatch.setattr(runner, "_release_launch_move", release)
+    monkeypatch.setattr(runner, "_load_offboard_types",
+                        lambda: (_DummyOffboardError, _DummyPositionNedYaw, _DummyVelocityNedYaw))
+    drone = _DummyDrone()
+    context = ActionExecutionContext(drone=drone, hw_id="1", logger=MagicMock())
+    await precision_move(context, ActionInvocation(action="precision_move", request_payload={
+        "precision_move": {"frame": "launch", "translation_m": {}, "speed_m_s": 1.0, "position_tolerance_m": 1.0},
+        "swarm_return_step": {"hw_id": "1", "guard": {"formation_phase": "leader_home"}},
+    }))
+    release.assert_awaited_once()
+    assert all(v.north_m_s == v.east_m_s == v.down_m_s == 0 for _, v in drone.offboard.commands)

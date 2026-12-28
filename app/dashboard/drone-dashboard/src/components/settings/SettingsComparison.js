@@ -1,3 +1,4 @@
+import { ActionButton } from '../ui/ActionButton';
 import React, { useEffect, useRef, useState } from 'react';
 import { getFleetNodeEnvResponse, getModeSettingsPreset, getSettingsUpgrade } from '../../services/gcsApiService';
 import { listFleetCandidates } from '../../services/fleetEnrollmentApiService';
@@ -115,7 +116,8 @@ function CompareInputs({ registry }) {
       {kind === 'profiles' && ['First file','Second file'].map((label,index) => <label key={label}>{label} <input type="file" accept=".json,application/json" onChange={event => {
         reset(); setFiles(files.map((old,i) => i === index ? event.target.files[0] : old));
       }} /></label>)}
-      <button className="operator-button" type="button" disabled={!canCompare || busy} onClick={compare}>{busy ? 'Reading…' : 'Compare settings'}</button>
+      <ActionButton className="operator-button" disabled={!canCompare} onClick={compare}
+        phase={busy ? 'checking' : 'idle'} checkingLabel="Reading…">Compare settings</ActionButton>
     </div>
     {error && <p role="alert">{error}</p>}
     {result?.upgrade && <UpgradeResult review={result.upgrade} />}

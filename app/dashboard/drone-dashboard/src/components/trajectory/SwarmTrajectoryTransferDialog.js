@@ -1,3 +1,4 @@
+import { ActionButton } from '../ui/ActionButton';
 import React from 'react';
 import PropTypes from 'prop-types';
 import { Link } from 'react-router-dom';
@@ -327,13 +328,13 @@ const SwarmTrajectoryTransferDialog = ({
           <button type="button" onClick={onClose}>
             Close
           </button>
-          <button
+          <ActionButton phase={submitting ? 'pending' : 'idle'} pendingLabel="Uploading…"
             type="button"
             onClick={onSubmit}
             disabled={loading || submitting || !selectedLeaderId || !selectedCluster || !targetMatchesLock}
           >
-            {submitting ? 'Uploading...' : missionReadiness.posture.transferLabel}
-          </button>
+            {missionReadiness.posture.transferLabel}
+          </ActionButton>
         </div>
       </div>
     </div>

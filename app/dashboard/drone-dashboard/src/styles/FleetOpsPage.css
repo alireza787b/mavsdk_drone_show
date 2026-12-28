@@ -77,7 +77,7 @@
   font-size: var(--font-size-sm);
   font-variant-numeric: tabular-nums;
 }
-.fleet-operation-buttons { flex-wrap: wrap; }
+.fleet-operation-buttons { flex-wrap: wrap; min-width: 0; }
 .fleet-heading-with-hint { gap: var(--spacing-xs); }
 .fleet-console .info-hint__button,
 .fleet-console .info-hint__bubble {
@@ -122,6 +122,7 @@
 .fleet-workspace { display: grid; gap: var(--spacing-lg); align-items: start; }
 .fleet-workspace.with-detail { grid-template-columns: minmax(0, 2fr) minmax(16rem, 1fr); }
 .fleet-roster-list {
+  container: fleet-roster / inline-size;
   --fleet-columns: minmax(0, 1.25fr) minmax(0, .8fr) minmax(0, 1fr) minmax(0, 1fr) .75rem;
   --fleet-row-padding: .625rem;
   --fleet-selection-width: 0rem;
@@ -137,6 +138,7 @@
   padding-inline: var(--fleet-row-padding);
 }
 .fleet-roster-columns {
+  padding-inline-end: calc(var(--fleet-row-padding) + 44px);
   padding-inline-start: calc(var(--fleet-row-padding) + var(--fleet-selection-width));
   padding-block: var(--spacing-sm);
   border-bottom: 1px solid var(--color-border-primary);
@@ -316,4 +318,11 @@
 @container fleet-console (max-width: 20rem) {
   .fleet-roster-list.is-selecting .fleet-aircraft-mark { display: none; }
   .fleet-sync-targets li { align-items: start; }
+}
+
+.fleet-aircraft-identity strong { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.fleet-aircraft-detail h2 { overflow-wrap: anywhere; }
+@container fleet-roster (max-width: 39rem) {
+  .fleet-roster-columns, .fleet-aircraft-software, .fleet-aircraft-data { display: none; }
+  .fleet-aircraft-open { grid-template-columns: minmax(0, 1fr) auto .75rem; }
 }

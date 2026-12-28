@@ -68,14 +68,15 @@ def data_settings_summary(hw_id, heartbeat, presence, publication):
     if native.get("formation_observed") is not True:
         return result("pending", "checking", "formation_readback", "Waiting for formation readback.", **common)
     formation = native.get("active_formation")
-    if formation:
-        assignments = projection["payload"]["swarm"]
-        own = next((row for row in assignments if str(row["hw_id"]) == str(hw_id)), None)
-        revision = topology_revision(assignments)
-        if (not own or formation.get("applied_revision") != revision
-                or str(formation.get("follow")) != str(own["follow"])):
-            return result("pending", "activating", "formation_activation", "Waiting for the active formation to adopt this layout.", **common)
-    return result("current", "synced", "verified", "Assigned data and settings are active.", **common)
+    assignments = projection["payload"]["swarm"]
+    own = next((row for row in assignments if str(row["hw_id"]) == str(hw_id)), None)
+    revision = topology_revision(assignments) if own else None
+    if formation and (not own or formation.get("applied_revision") != revision
+                      or str(formation.get("follow")) != str(own["follow"])):
+        return result("pending", "activating", "formation_activation",
+                      "Waiting for the active formation to adopt this layout.", **common)
+    return result("current", "synced", "verified", "Assigned data and settings are active.",
+                  formation_revision=revision, **common)
 
 
 def publication_snapshot(deps):

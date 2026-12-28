@@ -1,10 +1,12 @@
 import React from 'react';
+import { ActionButton } from '../ui/ActionButton';
 import PropTypes from 'prop-types';
 import { FaMapMarkerAlt, FaSatelliteDish, FaSave } from 'react-icons/fa';
 
 export default function MissionConfigToolbar({
   headline,
   loading,
+  validating,
   onSave,
   onEnroll,
   searchValue,
@@ -29,14 +31,14 @@ export default function MissionConfigToolbar({
             placeholder="Find aircraft or slot" title={searchPlaceholder} aria-label="Search assignments by position, hardware ID, or callsign" />
         </label>
         <div className="mission-config-primary-bar__actions">
-          <button
-            type="button"
+          <ActionButton
+            phase={validating ? 'checking' : loading ? 'pending' : 'idle'} pendingLabel="Saving…"
             className="mission-config-primary-button mission-config-primary-button--save"
             onClick={onSave}
             disabled={loading}
           >
-            <FaSave aria-hidden="true" />{loading ? 'Saving…' : 'Save station changes'}
-          </button>
+            <FaSave aria-hidden="true" /> Save station changes
+          </ActionButton>
           <button
             type="button"
             className="mission-config-primary-button mission-config-primary-button--add"
@@ -69,6 +71,7 @@ export default function MissionConfigToolbar({
 MissionConfigToolbar.propTypes = {
   headline: PropTypes.string.isRequired,
   loading: PropTypes.bool.isRequired,
+  validating: PropTypes.bool,
   onSave: PropTypes.func.isRequired,
   onEnroll: PropTypes.func.isRequired,
   searchValue: PropTypes.string.isRequired,

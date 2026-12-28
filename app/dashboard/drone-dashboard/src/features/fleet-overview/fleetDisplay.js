@@ -29,3 +29,31 @@ export function groupFleetAircraft(aircraft, clusters, enabled) {
   if (remaining.size) result.push({ id: 'unassigned', label: 'Other aircraft', aircraft: [...remaining.values()] });
   return result;
 }
+
+export const DISPLAY_FILTERS = {
+  available: 'Available', all: 'All aircraft', selected: 'Command aircraft', attention: 'Needs attention',
+  unavailable: 'Unavailable', airborne: 'Airborne', unmapped: 'No current position',
+};
+
+// A presentation snapshot for a new tab (including noopener). Never read this
+// key when restoring command targets, or subscribe an open map to later edits.
+export function displaySnapshotKey(deployment, runtime, operator) {
+  return 'mds:fleet-display:v1:' + JSON.stringify([deployment, runtime, operator]);
+}
+
+export function publishDisplaySnapshot(key, display) {
+  try { localStorage.setItem(key, JSON.stringify(display)); } catch (_) { /* Private storage may be unavailable. */ }
+}
+
+export function readDisplaySnapshot(key) {
+  const fallback = { filter: 'all', query: '', grouped: false, clusterFocus: 'all', showSpacing: false, selectedIds: [] };
+  try {
+    const data = JSON.parse(localStorage.getItem(key));
+    if (!data || !Object.hasOwn(DISPLAY_FILTERS, data.filter)) return fallback;
+    return {
+      filter: data.filter, query: typeof data.query === 'string' ? data.query : '',
+      grouped: data.grouped === true, clusterFocus: typeof data.clusterFocus === 'string' ? data.clusterFocus : 'all',
+      showSpacing: data.showSpacing === true, selectedIds: Array.isArray(data.selectedIds) ? data.selectedIds.map(String) : [],
+    };
+  } catch (_) { return fallback; }
+}

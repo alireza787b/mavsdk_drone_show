@@ -1,3 +1,4 @@
+import { ActionButton } from '../components/ui/ActionButton';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
@@ -253,9 +254,9 @@ function EnvEntryDialog({ entry, configPath, readOnly, busy, onSave, onClose }) 
             {canEdit ? 'Cancel' : 'Close'}
           </button>
           {canEdit ? (
-            <button type="submit" className="operator-button operator-button--primary" disabled={busy}>
-              {busy ? 'Reviewing…' : 'Review changes'}
-            </button>
+            <ActionButton type="submit" className="operator-button operator-button--primary" phase={busy ? 'checking' : 'idle'} checkingLabel="Reviewing…">
+              Review changes
+            </ActionButton>
           ) : null}
         </footer>
       </form>
@@ -605,7 +606,9 @@ export default function EnvironmentsPage() {
     setEditingEntry({ target: getTarget(targetScope), entry, readOnly });
   };
 
+  const [restartPending, setRestartPending] = useState(false);
   const applyEnv = async () => {
+    setRestartPending(true);
     setBusy(true);
     try {
       const response = await applyGcsEnvResponse();
@@ -616,9 +619,10 @@ export default function EnvironmentsPage() {
         detail: data.scheduled ? `Restart scheduled in ${data.restart_delay_ms || 0} ms.` : 'No restart was scheduled.',
       });
     } catch (error) {
-      setNotice({ tone: 'danger', title: 'Apply failed', detail: normalizeError(error, 'Could not schedule the GCS restart.') });
+      setNotice({ tone: 'danger', title: 'Restart unconfirmed', detail: normalizeError(error, 'Check the station runtime before requesting another restart.') });
     } finally {
       setBusy(false);
+      setRestartPending(false);
     }
   };
 
@@ -724,7 +728,8 @@ export default function EnvironmentsPage() {
           </button>
         </div>
         {scope !== 'project' && <div className="environments-page__actions" role="group" aria-label="Settings actions">
-          <ActionIconButton icon={<FaSyncAlt />} label="Refresh environments" title="Refresh settings" onClick={() => {
+          <ActionIconButton icon={<FaSyncAlt />} label="Refresh environments" title="Refresh settings"
+            phase={loading || nodeEnvLoading ? 'checking' : 'idle'} checkingLabel="Reading settings…" onClick={() => {
             refresh();
             if (scope === 'nodes' && selectedNodeKey) loadNodeEnv(selectedNodeKey);
           }} disabled={busy || loading || nodeEnvLoading} />
@@ -732,7 +737,8 @@ export default function EnvironmentsPage() {
             <>
               <ActionIconButton icon={<FaUpload />} label="Import GCS env profile" onClick={() => importInputRef.current?.click()} disabled={busy || loading}>Import</ActionIconButton>
               <ActionIconButton icon={<FaDownload />} label="Export GCS env profile" onClick={exportGcsProfile} disabled={busy || loading || !values.length}>Export</ActionIconButton>
-              <ActionIconButton icon={<FaRedoAlt />} label="Apply GCS environment restart" tone="warning" onClick={applyEnv} disabled={busy || loading}>Restart GCS</ActionIconButton>
+              <ActionIconButton icon={<FaRedoAlt />} label="Apply GCS environment restart" tone="warning" phase={restartPending ? 'pending' : 'idle'}
+                pendingLabel="Scheduling…" onClick={applyEnv} disabled={busy || loading}>Restart GCS</ActionIconButton>
             </>
           ) : (
             <>

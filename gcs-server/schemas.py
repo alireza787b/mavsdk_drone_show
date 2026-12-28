@@ -790,6 +790,7 @@ class DataSettingsSummary(BaseModel):
     reason: str
     detail: str
     can_resync: bool = False
+    formation_revision: str | None = None
     expected: NativeConfigurationEvidence | None = None
     received: bool = False
     running: bool = False

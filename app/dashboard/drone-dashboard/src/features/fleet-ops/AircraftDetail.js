@@ -11,7 +11,11 @@ import AircraftRecoveryDialog from './AircraftRecoveryDialog';
 import AircraftConfigurationStatus, { configurationEvidenceFromHeartbeat } from './AircraftConfigurationStatus';
 import { telemetryPathLabel } from './telemetryConnection';
 
-export default function AircraftDetail({ row, heartbeat, heartbeatError, connectionMode, operatorId, allowCredentialChange,
+export function managesAircraft(hwId, mode) {
+  return ['real', 'sitl'].includes(mode) && /^[1-9]\d*$/.test(hwId);
+}
+
+export default function AircraftDetail({ row, inspection, heartbeat, heartbeatError, connectionMode, operatorId, allowCredentialChange,
   onConnectionsSaved, onClose }) {
   const [dialog, setDialog] = useState(null);
   const telemetry = useFetch(GCS_ROUTE_KEYS.fleetTelemetry);
@@ -22,7 +26,10 @@ export default function AircraftDetail({ row, heartbeat, heartbeatError, connect
   const configurationEvidence = configurationEvidenceFromHeartbeat(heartbeat);
   const dataSettings = row.dataSettings || { state: 'unknown', label: 'Unknown', tone: 'muted', detail: 'No data and settings evidence.' };
   const configurationCurrent = !heartbeatError && heartbeat?.presence?.heartbeat_recent === true;
-  const canManage = ['real', 'sitl'].includes(connectionMode) && /^[1-9]\d*$/.test(row.hwId);
+  const canManage = managesAircraft(row.hwId, connectionMode);
+  useEffect(() => {
+    if (canManage && inspection?.action === 'connections') setDialog('connections');
+  }, [canManage, inspection]);
   const closeButton = useRef(null);
   useEffect(() => {
     const previous = document.activeElement;
@@ -49,7 +56,7 @@ export default function AircraftDetail({ row, heartbeat, heartbeatError, connect
     onKeyDown={event => {
       if (event.key === 'Escape' && !dialog && !event.currentTarget.querySelector('[role="tooltip"]')) onClose();
     }}>
-    <header><h2>Aircraft {row.posId}</h2><button className="fleet-tool-icon" type="button" ref={closeButton} aria-label="Close aircraft details" title="Close details" onClick={onClose}><FaTimes /></button></header>
+    <header><h2>{row.callsign || 'Aircraft ' + row.posId}</h2><button className="fleet-tool-icon" type="button" ref={closeButton} aria-label="Close aircraft details" title="Close details" onClick={onClose}><FaTimes /></button></header>
     <dl>
       {facts.map(([name, value, detail, tone = '']) => <div key={name}>
         <dt>{name}{detail && <InfoHint hoverable placement="bottom" label={`About ${name.toLowerCase()}`} content={detail} />}</dt>
@@ -59,7 +66,7 @@ export default function AircraftDetail({ row, heartbeat, heartbeatError, connect
         </dd>
       </div>)}
     </dl>
-    <DataSettingsPanel key={row.hwId} hwId={row.hwId} status={dataSettings} canResync={canManage} onRefresh={onConnectionsSaved} />
+    <DataSettingsPanel key={row.hwId} hwId={row.hwId} expandRequest={inspection?.action === 'data' ? inspection : null} status={dataSettings} canResync={canManage} onRefresh={onConnectionsSaved} />
     {configurationEvidence && <AircraftConfigurationStatus evidence={configurationEvidence} current={configurationCurrent}
       onRecover={canManage ? () => setDialog('recovery') : undefined} />}
     {dialog === 'connections' && canManage && <AircraftConnectionsDialog hwId={row.hwId} runtimeMode={connectionMode}

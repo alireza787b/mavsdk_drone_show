@@ -98,6 +98,8 @@ runs:
           tests/test_installed_idle_handover.py \
           tests/test_idle_candidate_admission.py \
           tests/test_idle_command_admission.py \
+          tests/test_idle_formation_activation.py \
+          tests/test_api_probe_process_custody.py \
           tests/test_receiver_configuration*.py \
           tests/test_receiver_publication_worker.py \
           tests/test_fleet_data_settings.py \

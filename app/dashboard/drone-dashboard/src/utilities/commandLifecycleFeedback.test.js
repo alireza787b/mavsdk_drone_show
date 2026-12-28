@@ -124,22 +124,21 @@ describe('commandLifecycleFeedback', () => {
       executions: { expected: 0, succeeded: 0, failed: 0 },
     });
 
+    const onSubmissionTracked = jest.fn();
     await submitCommandWithLifecycleFeedback({
       mission_type: 10,
       trigger_time: 0,
       target_scope: 'all',
       uiMeta: { operatorLabel: 'Take Off' },
-    });
+    }, { onSubmissionTracked });
     await flushMicrotasks();
 
-    expect(toast.info).toHaveBeenCalledWith(
-      'Take Off accepted for tracking for 2 target drones. Monitoring preparation, dispatch, and execution now.'
-    );
+    expect(onSubmissionTracked.mock.calls[0][0]).toMatchObject({ commandId: 'cmd-preparing', acks: { accepted: 0 } });
     expect(getCommandStatus).toHaveBeenCalledWith('cmd-preparing');
     expect(toast.success).not.toHaveBeenCalled();
   });
 
-  it('emits progress toasts when a command moves from active execution into final completion', async () => {
+  it('updates one command through completion without progress toasts', async () => {
     sendDroneCommand.mockResolvedValue(commandReceipt({
       command_id: 'cmd-123',
       mission_type: 4,
@@ -204,6 +203,7 @@ describe('commandLifecycleFeedback', () => {
         },
       });
 
+    const onStatusUpdate = jest.fn();
     const response = await submitCommandWithLifecycleFeedback(
       {
         mission_type: 4,
@@ -211,31 +211,21 @@ describe('commandLifecycleFeedback', () => {
         target_scope: 'all',
         uiMeta: { operatorLabel: 'Swarm Trajectory' },
       },
-      { trackTimeoutMs: 10000 },
+      { trackTimeoutMs: 10000, onStatusUpdate },
     );
 
     expect(response.accepted_for_tracking).toBe(true);
 
     await flushMicrotasks();
 
-    expect(toast.info.mock.calls.map(([message]) => message)).toContain(
-      'Swarm Trajectory accepted for tracking for 3 target drones. Monitoring preparation, dispatch, and execution now.',
-    );
-    expect(toast.info.mock.calls.map(([message]) => message)).toContain(
-      'Swarm Trajectory started. Execution is active on 3 drone(s).',
-    );
-
+    expect(onStatusUpdate.mock.calls[0][0].progress.stage).toBe('executing');
     await advanceLifecyclePoll(1500);
-
-    expect(toast.info.mock.calls.map(([message]) => message)).toContain(
-      'Swarm Trajectory is still completing. 2/3 accepted drone(s) have reported completion. Waiting for 1 remaining drone(s).',
-    );
-
+    expect(onStatusUpdate.mock.calls[1][0].progress).toMatchObject({ stage: 'finishing', completed: 2 });
     await advanceLifecyclePoll(1500);
-
-    expect(toast.success.mock.calls.map(([message]) => message)).toContain(
-      'Swarm Trajectory completed successfully (3/3 succeeded).',
-    );
+    expect(onStatusUpdate.mock.calls[2][0]).toMatchObject({
+      commandId: 'cmd-123', outcome: 'completed', executions: { succeeded: 3 },
+    });
+    for (const notify of Object.values(toast)) expect(notify).not.toHaveBeenCalled();
   });
 
   it('keeps the submission receipt unclassified while acknowledgments are still arriving', async () => {
@@ -266,6 +256,7 @@ describe('commandLifecycleFeedback', () => {
       },
     });
 
+    const onSubmissionTracked = jest.fn();
     await submitCommandWithLifecycleFeedback(
       {
         mission_type: 10,
@@ -273,14 +264,12 @@ describe('commandLifecycleFeedback', () => {
         target_scope: 'all',
         uiMeta: { operatorLabel: 'Take Off' },
       },
-      { trackTimeoutMs: 10000 },
+      { trackTimeoutMs: 10000, onSubmissionTracked },
     );
 
     await flushMicrotasks();
 
-    expect(toast.info.mock.calls.map(([message]) => message)).toContain(
-      'Take Off accepted for tracking for 5 target drones. Monitoring preparation, dispatch, and execution now.',
-    );
+    expect(onSubmissionTracked.mock.calls[0][0].acks).toMatchObject({ expected: 5, accepted: 0, received: 0 });
   });
 
   it('replaces the bounded first-poll fallback with the authoritative tracker deadline', async () => {
@@ -313,20 +302,19 @@ describe('commandLifecycleFeedback', () => {
       },
     }));
 
+    const onTrackingUnavailable = jest.fn();
     await submitCommandWithLifecycleFeedback({
       mission_type: 104,
       trigger_time: 0,
       target_scope: 'all',
       uiMeta: { operatorLabel: 'Return RTL' },
-    }, { trackTimeoutMs: 500 });
+    }, { trackTimeoutMs: 500, onTrackingUnavailable });
 
     await flushMicrotasks();
     await advanceLifecyclePoll(1500);
     await advanceLifecyclePoll(1500);
 
-    expect(toast.warn).toHaveBeenCalledWith(
-      'Return RTL: Tracking did not close before the timeout. The final execution outcome is not confirmed. The last known state remains visible.',
-    );
+    expect(onTrackingUnavailable.mock.calls[0][0]).toMatchObject({ trackingIssue: 'timeout', commandId: 'cmd-456' });
   });
 
   it('reconciles late execution success after a delivery-unknown timeout without rewriting the timeout outcome', async () => {
@@ -408,9 +396,7 @@ describe('commandLifecycleFeedback', () => {
       }),
       expect.objectContaining({ outcome: 'timeout' }),
     );
-    expect(toast.info).toHaveBeenCalledWith(
-      'Take Off: 1 drone reported successful execution after tracking closed. The original tracker outcome remains timeout.',
-    );
+    expect(toast.info).not.toHaveBeenCalled();
     expect(onSubmissionTracked).toHaveBeenCalledWith(
       expect.objectContaining({
         commandId: 'cmd-late-success',
@@ -477,9 +463,7 @@ describe('commandLifecycleFeedback', () => {
     await flushMicrotasks();
     await advanceLifecyclePoll(1000);
 
-    expect(toast.error).toHaveBeenCalledWith(
-      'Land: 1 drone reported execution failure after tracking closed. The original tracker outcome remains timeout.',
-    );
+    expect(toast.error).not.toHaveBeenCalled();
     expect(onLateEvidence).toHaveBeenCalledWith(
       expect.objectContaining({
         outcome: 'timeout',
@@ -594,7 +578,7 @@ describe('commandLifecycleFeedback', () => {
     await flushMicrotasks();
 
     expect(getCommandStatus).toHaveBeenCalledWith('cmd-preflight-failed');
-    expect(toast.error).toHaveBeenCalledWith('Drone 2 battery reserve is below policy.');
+    expect(onTrackingComplete.mock.calls[0][0].errorSummary).toBe('Drone 2 battery reserve is below policy.');
     expect(onTrackingComplete).toHaveBeenCalledWith(
       expect.objectContaining({ commandId: 'cmd-preflight-failed', isTerminal: true }),
       expect.objectContaining({ outcome: 'failed' }),
@@ -608,12 +592,13 @@ describe('commandLifecycleFeedback', () => {
       acks: { expected: 1, received: 1, accepted: 1 },
       executions: { expected: 1, succeeded: 0, failed: 1 },
     });
+    const onTrackingComplete = jest.fn();
     await submitCommandWithLifecycleFeedback({
       mission_type: 102, trigger_time: 0, target_drone_ids: ['1'],
       uiMeta: { operatorLabel: 'Hold' },
-    });
+    }, { onTrackingComplete });
     await flushMicrotasks();
-    expect(toast.info).toHaveBeenCalledWith('Hold was replaced by a newer command.');
+    expect(onTrackingComplete.mock.calls[0][0]).toMatchObject({ outcome: 'superseded', isTerminal: true });
     expect(toast.warn).not.toHaveBeenCalled();
     expect(toast.error).not.toHaveBeenCalled();
   });
@@ -750,7 +735,7 @@ describe('commandLifecycleFeedback', () => {
     expect(snapshot.targetIssues).toEqual([]);
   });
 
-  it('keeps the strongest concrete issue per target and includes it in the terminal toast', async () => {
+  it('keeps the strongest concrete issue per target in the terminal snapshot', async () => {
     sendDroneCommand.mockResolvedValue(commandReceipt({
       command_id: 'cmd-concrete-target-reason',
       target_drones: ['1', '2'],
@@ -798,9 +783,7 @@ describe('commandLifecycleFeedback', () => {
     );
     await flushMicrotasks();
 
-    expect(toast.error).toHaveBeenCalledWith(
-      'Take Off failed (0/2 succeeded). Drone 2: Vertical position error 0.84 m exceeds the 0.50 m launch gate (E202).',
-    );
+    expect(toast.error).not.toHaveBeenCalled();
     expect(onTrackingComplete).toHaveBeenCalledWith(
       expect.objectContaining({
         targetIssueCount: 1,
@@ -818,21 +801,22 @@ describe('commandLifecycleFeedback', () => {
     sendDroneCommand.mockResolvedValue(commandReceipt({
       command_id: 'cmd-preparing-unavailable',
     }));
+    const onTrackingUnavailable = jest.fn();
     getCommandStatus.mockRejectedValue(new Error('network'));
-
     await submitCommandWithLifecycleFeedback(
       { mission_type: 10, trigger_time: 0, target_drone_ids: ['1'], uiMeta: { operatorLabel: 'Take Off' } },
-      { trackTimeoutMs: 10000 },
+      { trackTimeoutMs: 10000, onTrackingUnavailable },
     );
     await flushMicrotasks();
     await advanceLifecyclePoll();
     await advanceLifecyclePoll();
     await advanceLifecyclePoll();
 
-    expect(toast.warn).toHaveBeenCalledWith(
-      'Take Off: Live tracking updates are currently unavailable. Launch readiness, command delivery, and execution are not confirmed. The last known state remains visible.',
+    expect(onTrackingUnavailable).toHaveBeenCalledWith(
+      expect.objectContaining({ commandId: 'cmd-preparing-unavailable', trackingIssue: 'unavailable',
+        acks: expect.objectContaining({ accepted: 0 }) }), expect.any(Error),
     );
-    expect(toast.warn.mock.calls.flat().join(' ')).not.toMatch(/drone(?:s)? accepted/i);
+    expect(toast.warn).not.toHaveBeenCalled();
   });
 
   it('does not infer scheduled or accepted state from receipt timing metadata', async () => {

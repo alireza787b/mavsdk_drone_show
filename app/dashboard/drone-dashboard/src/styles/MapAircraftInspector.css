@@ -1,5 +1,57 @@
-.fleet-map-inspector { position:absolute; inset:64px 12px auto auto; z-index:var(--z-tooltip); width:min(320px,calc(100% - 24px)); max-height:calc(100% - 76px); overflow:auto; overscroll-behavior:contain; color:var(--color-text-primary); background:var(--color-bg-primary); border:1px solid var(--color-border-primary); border-radius:0; }
-.fleet-map-inspector .tactical-drone-card { width:100%; border:0; }
-.fleet-map-inspector .tactical-drone-card__header { position:sticky; top:0; background:var(--color-bg-primary); z-index:1; padding-block:.3rem; }
-.fleet-map-inspector__note { padding:.5rem .8rem; border-inline-start:3px solid var(--color-warning); color:var(--color-text-secondary); font-size:.75rem; }
-@media (max-width:600px) { .fleet-map-inspector { inset:auto 12px 12px; width:auto; max-height:60%; } }
+.fleet-map-inspector {
+  width: min(310px, 34%);
+  max-height: 100%;
+  overflow: auto;
+  overscroll-behavior: contain;
+  color: var(--color-text-primary);
+  background: var(--color-bg-primary);
+  border-inline-start: 1px solid var(--color-border-primary);
+  font-size: .82rem;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+  padding-inline: var(--spacing-md);
+}
+.fleet-map-inspector header, .fleet-map-inspector__camera {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-xs);
+  padding-block: .4rem;
+}
+.fleet-map-inspector header {
+  position: sticky;
+  top: 0;
+  background: var(--color-bg-primary);
+  z-index: var(--z-local-base);
+}
+.fleet-map-inspector header > div { flex: 1; }
+.fleet-map-inspector h2 { font-size: 1.15rem; margin: 0; }
+.fleet-map-inspector h3 { font-size: .85rem; margin-block: .5rem; }
+.fleet-map-inspector p { margin-block: .5rem; }
+.fleet-map-inspector__summary { display: flex; flex-wrap: wrap; gap: .3rem .6rem; }
+.fleet-map-inspector__summary strong { width: 100%; }
+.fleet-map-inspector header button, .fleet-map-inspector__camera button {
+  min-height: 44px;
+  min-width: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .4rem;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  color: inherit;
+}
+.fleet-map-inspector__camera button { flex: 1; background: var(--color-surface-inset); }
+.fleet-map-inspector button[aria-pressed=true], .fleet-map-inspector button:hover { color: var(--color-primary); }
+.fleet-map-inspector button:disabled { opacity: .5; cursor: default; }
+.fleet-map-inspector__note { border-inline-start: 3px solid var(--color-warning); padding-inline: .5rem; }
+.fleet-map-inspector dl:not(.data-settings-panel dl) {
+  display: grid; grid-template-columns: auto 1fr; gap: .55rem;
+}
+.fleet-map-inspector dt, .fleet-map-inspector small { color: var(--color-text-secondary); }
+.fleet-map-inspector dd { margin: 0; text-align: end; }
+.fleet-map-inspector summary { cursor: pointer; min-height: 44px; padding-block: .55rem; }
+.fleet-map-inspector details { border-top: 1px solid var(--color-border-primary); }
+@media (max-width: 730px) {
+  .fleet-map-inspector { width: 100%; max-height: 36%; border-inline-start: none; border-top: 1px solid var(--color-border-primary); }
+}

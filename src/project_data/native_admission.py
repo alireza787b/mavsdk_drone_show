@@ -11,6 +11,7 @@ class NativeWorkAdmission:
         self.lock = threading.Lock()
         self.active = 0
         self.fenced = False
+        self.formation_claim = None
         self.process_boot_id = process_boot_id
         self._pid = os.getpid()
         self.stop = None

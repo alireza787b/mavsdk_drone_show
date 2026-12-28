@@ -164,6 +164,16 @@ class FleetPlanProjection(_CachePairing):
     endpoint_policies: list[ControlPolicy] | None = None
     node_settings: PortableSettingsProfile | None = None
 
+    def formation_change_from(self, previous):
+        """Compare every field except the formation and its revision/audit metadata."""
+        def fixed_inputs(plan):
+            data = plan.model_dump(exclude={"revision", "digest", "source_catalog_digest"})
+            del data["payload"]["swarm"]
+            return canonical_bytes(data)
+
+        return (self.revision > previous.revision and self.digest != previous.digest
+                and fixed_inputs(self) == fixed_inputs(previous))
+
     @model_validator(mode='before')
     @classmethod
     def explicit_manifest(cls, value):
@@ -559,23 +569,33 @@ class NodeConfigCache:
             selected.mission_assets.verify_objects(self.assets)
         return selected
 
-    def record_running(self, revision: int, digest: str, *, boot_id: str, verified_consumers=()) -> dict:
+    def record_running(self, revision: int, digest: str, *, boot_id: str, verified_consumers=(),
+                       previous_formation=None) -> dict:
         """Retain the last native start independently of the desired selection."""
         revision_number(revision)
         validate_digest(digest)
         consumers = tuple(dict.fromkeys(identifier(consumer) for consumer in verified_consumers))
         with self._transaction():
-            self._context()
+            context = self._context()
             if boot_id != self.boot_id:
                 raise BootMismatch("Native start does not belong to the current node boot")
             selection = self._db.execute(
                 """SELECT selection_generation FROM cache_receipts
                    WHERE phase='selected' AND revision=? AND digest=?
                    ORDER BY receipt_id DESC LIMIT 1""", (revision, digest)).fetchone()
-            if selection is None or self._projection(revision).digest != digest:
+            target = self._projection(revision) if selection is not None else None
+            if target is None or target.digest != digest:
                 raise RevisionConflict("Native start does not name a verified selection")
             previous = self._last_running()
-            if previous is not None and previous["boot_generation"] == self._boot_generation:
+            if previous_formation is not None:
+                if (previous is None or previous["boot_generation"] != self._boot_generation
+                        or (previous["revision"], previous["digest"]) != previous_formation
+                        or revision != context["selected_revision"]
+                        or not target.formation_change_from(self._projection(previous["revision"]))
+                        or not {"fleet", "swarm"}.issubset(consumers)
+                        or (target.payload["origin"] is not None and "api-origin" not in consumers)):
+                    raise RevisionConflict("Formation readback no longer matches the running and selected configurations")
+            elif previous is not None and previous["boot_generation"] == self._boot_generation:
                 if (previous["revision"], previous["digest"]) != (revision, digest):
                     raise RevisionConflict("This boot already recorded another running revision")
                 return self._receipt(previous)

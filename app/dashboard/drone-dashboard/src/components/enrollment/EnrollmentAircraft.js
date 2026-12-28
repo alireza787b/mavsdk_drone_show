@@ -11,6 +11,7 @@ export function EnrollmentAircraftMark() {
 }
 
 export function EnrollmentPairing({ candidate, definition, stationRow, status, contact }) {
+  const callsign = candidate.callsign || definition?.callsign || stationRow?.callsign;
   const enrolled = candidate.registration_state === 'accepted';
   const enrolledSlot = enrolled && candidate.replacement_target_pos_id;
   const slot = stationRow?.pos_id || enrolledSlot || definition?.pos_id || candidate.reported_pos_id || candidate.detected_pos_id;
@@ -20,8 +21,8 @@ export function EnrollmentPairing({ candidate, definition, stationRow, status, c
     <div className="enrollment-pairing__diagram">
       <div className="enrollment-pairing__end">
         <EnrollmentAircraftMark />
-        <h2>{formatDroneLabel(candidate.hw_id || '—')}</h2>
-        <small>{definition?.callsign || candidate.hostname || 'Aircraft'}</small>
+        <h2>{callsign || formatDroneLabel(candidate.hw_id || '—')}</h2>
+        <small>{callsign ? formatDroneLabel(candidate.hw_id) : candidate.hostname || 'Aircraft'}</small>
       </div>
       <div className={'enrollment-pairing__line' + (enrolled ? ' is-enrolled' : '')} aria-hidden="true">
         {enrolled ? <FaCheck /> : <FaChevronRight />}

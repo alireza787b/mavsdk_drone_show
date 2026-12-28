@@ -9,7 +9,6 @@ import {
   getEnrollmentDecision,
   readAircraftConnections,
   readAircraftConfigurationRecovery,
-  ignoreFleetCandidate,
   recoverFleetCandidate,
   rejectFleetCandidate,
   replaceFleetCandidate,
@@ -89,6 +88,33 @@ describe('FleetEnrollmentPage', () => {
     });
   }
 
+  test('menus bind duplicate hardware to the chosen candidate and dismiss a changed review', () => {
+    const other = { ...interfaceCandidate, candidate_id: 'other', node_uuid: 'new-board', hostname: 'Second board' };
+    mockFetch({ candidates: [interfaceCandidate, other], config: [] });
+    const { rerender } = renderPage();
+    fireEvent.contextMenu(screen.getByText('Second board'));
+    expect(screen.getByRole('menuitem', { name: 'Enroll aircraft' })).toBeVisible();
+    expect(screen.queryByRole('menuitem', { name: 'Smart Swarm flight controls' })).toBeNull();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Reject candidate' }));
+    expect(screen.getByRole('dialog')).toHaveTextContent('other');
+    expect(rejectFleetCandidate).not.toHaveBeenCalled();
+    mockFetch({ candidates: [interfaceCandidate], config: [] });
+    rerender(pageAt());
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByText('Candidate changed')).toBeVisible();
+    expect(rejectFleetCandidate).not.toHaveBeenCalled();
+  });
+
+  test('keyboard review opens the matching recovery and retains the existing confirmation', () => {
+    mockFetch({ candidates: [interfaceCandidate], config: [{ hw_id: 101, callsign: 'Survey', pos_id: 12 }] });
+    renderPage();
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Actions for Survey' }), { key: 'ContextMenu' });
+    expect(screen.queryByRole('menuitem', { name: 'Replace existing slot' })).toBeNull();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Recover aircraft' }));
+    expect(screen.getByRole('dialog')).toHaveTextContent('Drone 101');
+    expect(recoverFleetCandidate).not.toHaveBeenCalled();
+  });
+
   test('REAL setup supplies a copyable public bootstrap command and excludes loopback addresses', () => {
     mockFetch({ candidates: [], config: [], runtimeMode: 'real' });
     renderPage();
@@ -118,14 +144,10 @@ describe('FleetEnrollmentPage', () => {
     const command = screen.getByRole('textbox', { name: 'Companion install command' });
     fireEvent.click(screen.getByRole('button', { name: 'Copy install command' }));
     await screen.findByText(message);
-    if (mode === 'modern') {
-      expect(writeText).toHaveBeenCalledWith(command.value);
-      expect(document.execCommand).not.toHaveBeenCalled();
-    } else {
-      expect(document.execCommand).toHaveBeenCalledWith('copy');
-      expect(command.selectionStart).toBe(0);
-      expect(command.selectionEnd).toBe(command.value.length);
-    }
+    expect(writeText.mock.calls).toEqual(mode === 'http' ? [] : [[command.value]]);
+    expect(document.execCommand.mock.calls).toEqual(mode === 'modern' ? [] : [['copy']]);
+    const selected = mode === 'modern' ? null : [command.selectionStart, command.selectionEnd];
+    expect(selected).toEqual(mode === 'modern' ? null : [0, command.value.length]);
     delete navigator.clipboard;
     delete document.execCommand;
   });
@@ -157,8 +179,8 @@ describe('FleetEnrollmentPage', () => {
     fireEvent.click(dialog.getByRole('button', { name: 'Enroll aircraft' }));
     await waitFor(() => expect(acceptFleetCandidate).toHaveBeenCalled());
     const payload = acceptFleetCandidate.mock.calls[0][1];
-    if (callsign) expect(payload.callsign).toBe(callsign);
-    else expect(payload).not.toHaveProperty('callsign');
+    expect(Object.hasOwn(payload, 'callsign')).toBe(Boolean(callsign));
+    expect(payload.callsign).toBe(callsign || undefined);
   });
 
   test.each([
@@ -197,19 +219,19 @@ describe('FleetEnrollmentPage', () => {
     expect(screen.getByRole('link', { name: 'Create simulator' })).toHaveAttribute('href', '/sitl-control');
   });
 
-  test.each(['saved', 'missing', 'unknown'])('interrupted decision survives reload (%s)', async outcome => {
+  async function checkInterruptedDecision(outcome) {
     const candidate = {...interfaceCandidate, endpoint_report: undefined, endpoint_observation_supported: false,
       primary_control_ip: '192.0.2.101'};
     mockFetch({ candidates: [candidate], config: [], replay: true });
     acceptFleetCandidate.mockRejectedValueOnce(new Error('Lost reply'));
-    const first = renderPage();
+    const { unmount } = renderPage();
     fireEvent.click(screen.getByRole('button', {name: 'Enroll aircraft'}));
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', {name: 'Enroll aircraft'}));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(acceptFleetCandidate).toHaveBeenCalledTimes(1);
     const [candidateId, payload, review] = acceptFleetCandidate.mock.calls[0];
     expect(payload.request_id).toMatch(/^[0-9a-f-]{36}$/);
-    first.unmount();
+    unmount();
     renderPage();
     const check = await screen.findByRole('button', {name:'Check save'});
     expect(acceptFleetCandidate).toHaveBeenCalledTimes(1);
@@ -222,19 +244,25 @@ describe('FleetEnrollmentPage', () => {
     }
     fireEvent.click(check);
     expect(getEnrollmentDecision).toHaveBeenCalledWith(candidateId, payload.request_id);
-    if (outcome === 'missing') {
-      const retry = await screen.findByRole('button', {name:'Retry save'});
-      expect(acceptFleetCandidate).toHaveBeenCalledTimes(1);
-      acceptFleetCandidate.mockResolvedValueOnce({data:{warnings:[],message:'Saved'}});
-      fireEvent.click(retry);
-      await waitFor(() => expect(retry).not.toBeInTheDocument());
-      expect(acceptFleetCandidate).toHaveBeenNthCalledWith(2, candidateId, payload, review);
-    } else {
-      await screen.findByText(outcome === 'saved' ? /Enrollment recorded/ : 'Candidate unavailable');
-      if (outcome === 'saved') expect(screen.getByText('1 item to review')).toBeVisible();
-      expect(screen.queryByRole('button', {name:'Retry save'})).not.toBeInTheDocument();
-      expect(acceptFleetCandidate).toHaveBeenCalledTimes(1);
-    }
+    return { candidateId, payload, review };
+  }
+
+  test('a missing receipt permits an explicit retry of the original decision after reload', async () => {
+    const { candidateId, payload, review } = await checkInterruptedDecision('missing');
+    const retry = await screen.findByRole('button', {name:'Retry save'});
+    expect(acceptFleetCandidate).toHaveBeenCalledTimes(1);
+    acceptFleetCandidate.mockResolvedValueOnce({data:{warnings:[],message:'Saved'}});
+    fireEvent.click(retry);
+    await waitFor(() => expect(retry).not.toBeInTheDocument());
+    expect(acceptFleetCandidate).toHaveBeenNthCalledWith(2, candidateId, payload, review);
+  });
+
+  test.each(['saved', 'unknown'])('interrupted decision survives reload without replay (%s)', async outcome => {
+    await checkInterruptedDecision(outcome);
+    await screen.findByText(outcome === 'saved' ? /Enrollment recorded/ : 'Candidate unavailable');
+    expect(screen.queryAllByText('1 item to review')).toHaveLength(outcome === 'saved' ? 1 : 0);
+    expect(screen.queryByRole('button', {name:'Retry save'})).not.toBeInTheDocument();
+    expect(acceptFleetCandidate).toHaveBeenCalledTimes(1);
   });
 
   test('filter choices stay visible in the collapsed summary and distinguish a filtered miss', () => {
@@ -246,7 +274,7 @@ describe('FleetEnrollmentPage', () => {
     expect(screen.getByText('No matching aircraft')).toBeVisible();
     fireEvent.click(filters);
     expect(filters).toHaveTextContent('Filters · Accepted');
-    expect(filters.closest('details')).not.toHaveAttribute('open');
+    expect(screen.getByLabelText('Filter')).not.toBeVisible();
   });
 
   test('shows recovery guidance when candidate hw_id already exists in fleet config', () => {
@@ -364,11 +392,13 @@ describe('FleetEnrollmentPage', () => {
     renderPage();
     fireEvent.click(screen.getByRole('button', { name: 'Enroll aircraft' }));
     const panel = screen.getByRole('dialog');
-    expect(panel.closest('.operator-console')).toBeInTheDocument();
+    const overlay = screen.getByRole('presentation');
+    expect(overlay).toHaveClass('operator-console');
+    expect(overlay).toContainElement(panel);
     const dialog = within(panel);
     const submit = dialog.getByRole('button', { name: 'Enroll aircraft' });
     expect(submit).toBeDisabled();
-    expect(dialog.getByRole('radio', { name: label }).closest('label').textContent).not.toContain(interfaceName);
+    expect(dialog.getByRole('group', { name: 'Aircraft address' })).not.toHaveTextContent(interfaceName);
     expect(dialog.queryByRole('radio', { name: 'Saved aircraft address' })).not.toBeInTheDocument();
     expect(dialog.queryByRole('radio', { name: 'Reported address' })).not.toBeInTheDocument();
     fireEvent.click(dialog.getByRole('radio', { name: label }));
@@ -404,9 +434,9 @@ describe('FleetEnrollmentPage', () => {
     const action = saved ? 'Link aircraft' : 'Enroll aircraft';
     fireEvent.click(screen.getByRole('button', { name: action }));
     const dialog = within(screen.getByRole('dialog'));
-    const change = dialog.getByText('Control address · Change');
-    expect(change.closest('summary')).toHaveTextContent('192.168.1.101');
-    expect(change.closest('details')).not.toHaveAttribute('open');
+    expect(dialog.getByText('Control address · Change')).toBeVisible();
+    expect(dialog.getByText('192.168.1.101', { selector: 'summary code' })).toBeVisible();
+    expect(dialog.getByRole('radio', { name: 'LAN · eth0 192.168.1.101', hidden: true })).not.toBeVisible();
     expect(acceptFleetCandidate).not.toHaveBeenCalled();
     fireEvent.click(dialog.getByRole('button', { name: action }));
     await waitFor(() => expect(acceptFleetCandidate).toHaveBeenCalledWith(candidate.candidate_id,
@@ -471,6 +501,7 @@ describe('FleetEnrollmentPage', () => {
     renderPage('/fleet-enrollment?aircraft=101');
     expect(screen.queryByRole('button', { name: 'Review address' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Manage addresses' }));
+    expect(await screen.findByText('Preferred address')).toBeVisible();
     expect(screen.queryByText('Backup off')).not.toBeInTheDocument();
     expect(readAircraftConnections).toHaveBeenCalledWith(candidate.candidate_id, expect.any(AbortSignal));
     expect(recoverFleetCandidate).not.toHaveBeenCalled();
@@ -510,8 +541,8 @@ describe('FleetEnrollmentPage', () => {
     renderPage();
     fireEvent.click(screen.getByRole('button', { name: /recover aircraft/i }));
     const dialog = within(screen.getByRole('dialog'));
-    const change = dialog.getByText('Control address · Change').closest('summary');
-    expect(change).toHaveTextContent('192.168.1.101');
+    const change = dialog.getByText('Control address · Change');
+    expect(dialog.getByText('192.168.1.101', { selector: 'summary code' })).toBeVisible();
     fireEvent.click(change);
     expect(dialog.getByRole('radio', { name: 'LAN · eth0 192.168.1.101' })).toBeChecked();
     fireEvent.click(dialog.getByRole('radio', { name: 'VPN · wt0 100.97.0.101' }));

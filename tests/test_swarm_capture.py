@@ -158,6 +158,10 @@ async def test_current_height_capability_is_native_and_mode_specific(monkeypatch
             records['2']['sample']['position_alt'] += index * 2
     deps, _, _ = _deps(monkeypatch, mutate=evidence)
     snapshot = await capture_preview(deps, _request(deps))
+    if grounded:
+        assert snapshot['current_heights_available']
+        assert (await capture_preview(deps, _request(deps, height_mode='current')))['height_mode'] == 'current'
+        return
     assert snapshot['current_heights_available'] is False
     assert snapshot['current_heights_reason']
     # A direct API client cannot bypass the disabled UI option.
@@ -188,7 +192,7 @@ async def test_capture_height_recommendation_never_guesses_for_uncertain_or_unst
     result = await capture_preview(deps, _request(deps, height_mode='level'))
     assert result['flight_state'] == expected_state
     assert result['recommended_height_mode'] is None
-    assert result['current_heights_available'] is False
+    assert result['current_heights_available'] == (scenario != 'unstable_airborne_height')
     assert result['height_mode'] == 'level'
     deps.save_swarm.assert_not_called()
     rpc.dispatch.assert_not_awaited()
@@ -203,7 +207,7 @@ async def test_grounded_recommendation_does_not_misclassify_armed_ground_as_airb
     result = await capture_preview(deps, _request(deps))
     assert result['flight_state'] == 'grounded'
     assert result['recommended_height_mode'] == 'level'
-    assert result['current_heights_available'] is False
+    assert result['current_heights_available'] is True
 
 
 @pytest.mark.asyncio
@@ -216,10 +220,7 @@ async def test_grounded_recommendation_does_not_misclassify_armed_ground_as_airb
     ('position_source', 'gps_raw', 'capture_position_invalid'),
     ('gps_fix_type', 2, 'capture_position_invalid'),
     ('position_alt', math.nan, 'capture_position_invalid'),
-    ('velocity_north', 2., 'capture_aircraft_moving'),
-    ('yaw_rate_deg_s', 10., 'capture_aircraft_turning'),
     ('hw_id', 99, 'capture_telemetry_unavailable'),
-    ('capture_activity', None, 'capture_activity_unavailable'),
 ])
 async def test_capture_rejects_unusable_sample_before_mutation(monkeypatch, field, value, code):
     deps, rpc, _ = _deps(monkeypatch, mutate=lambda records, _: records['2']['sample'].update({field: value}))
@@ -247,10 +248,26 @@ async def test_capture_rejects_unusable_sample_before_mutation(monkeypatch, fiel
 async def test_capture_uses_current_activity_not_saved_follow_mode(monkeypatch, change, code):
     deps, _, _ = _deps(monkeypatch,
         mutate=lambda records, _: records['2']['sample']['capture_activity'].update(change))
+    assert (await capture_preview(deps, _request(deps)))['commands_sent'] is False
+    native = _record('2')
+    native['sample']['capture_activity'].update(change)
     with pytest.raises(HTTPException) as error:
-        await capture_preview(deps, _request(deps))
+        validate_inactive_sample(native, '2')
     assert error.value.detail['code'] == code
     deps.save_swarm.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_measures_without_unused_heading_or_idle_state(monkeypatch):
+    def moving(records, index):
+        records['3']['sample'].update(yaw_deg=None, capture_activity=None, velocity_north=2.)
+        records['1']['sample'].update(yaw_rate_deg_s=12.)
+    deps, _, _ = _deps(monkeypatch, mutate=moving)
+    capture = await capture_preview(deps, _request(deps, frame='body'))
+    assert capture['flight_state'] == 'mixed'
+    assert capture['observations']['3']['quality'] == ['Moving 2.0 m/s']
+    assert capture['observations']['1']['quality'] == ['Turning']
+    assert not (await capture_preview(deps, _request(deps)))['observations']['1']['quality']
 
 
 @pytest.mark.asyncio
@@ -258,17 +275,15 @@ async def test_capture_checks_position_dwell_and_sample_coherence(monkeypatch):
     def skew(records, index):
         records['2']['received_monotonic'] -= 2.1
     deps, _, _ = _deps(monkeypatch, mutate=skew)
-    with pytest.raises(HTTPException) as error:
-        await capture_preview(deps, _request(deps))
-    assert error.value.detail['code'] == 'capture_samples_incoherent'
+    result = await capture_preview(deps, _request(deps))
+    assert result['observations']['2']['quality'][0].startswith('Sample spread')
 
     def drift(records, index):
         if index:
             records['2']['sample']['position_lat'] += .0001
     deps, _, _ = _deps(monkeypatch, mutate=drift)
-    with pytest.raises(HTTPException) as error:
-        await capture_preview(deps, _request(deps))
-    assert error.value.detail['code'] == 'capture_aircraft_moving'
+    result = await capture_preview(deps, _request(deps))
+    assert result['observations']['2']['quality'][0].startswith('Drift')
 
 
 @pytest.mark.asyncio
@@ -283,9 +298,8 @@ async def test_capture_rejects_repeated_position_and_turning_during_dwell(monkey
 
     deps, _, _ = _deps(monkeypatch,
         mutate=lambda records, index: records['2']['sample'].update(yaw_deg=90 + index * 10))
-    with pytest.raises(HTTPException) as error:
-        await capture_preview(deps, _request(deps, frame='body'))
-    assert error.value.detail['code'] == 'capture_aircraft_turning'
+    result = await capture_preview(deps, _request(deps, frame='body'))
+    assert 'Heading changed' in result['observations']['2']['quality']
 
 
 @pytest.mark.asyncio
@@ -343,12 +357,11 @@ async def test_capture_rechecks_revision_after_sampling(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_pending_start_prevents_capture_without_native_reads(monkeypatch):
+async def test_pending_start_allows_read_only_capture(monkeypatch):
     deps, rpc, _ = _deps(monkeypatch, commands=[{'mission_type': 2, 'target_drones': ['1', '2']}])
-    with pytest.raises(HTTPException) as error:
-        await capture_preview(deps, _request(deps))
-    assert error.value.detail['code'] == 'capture_swarm_active'
-    rpc.read_swarm_samples.assert_not_awaited()
+    assert not (await capture_preview(deps, _request(deps)))['saved']
+    rpc.read_swarm_samples.assert_awaited()
+    rpc.dispatch.assert_not_awaited()
 
 
 def test_frozen_geometry_rederive_does_not_resample_or_change_other_clusters():

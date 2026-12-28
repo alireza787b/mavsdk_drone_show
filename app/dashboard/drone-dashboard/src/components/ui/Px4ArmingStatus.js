@@ -1,3 +1,4 @@
+import { ActionButton } from './ActionButton';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { FaCheckCircle, FaChevronRight, FaClipboardList, FaRegClock, FaRedo, FaStopCircle } from 'react-icons/fa';
 import { useObservationResource } from '../../contexts/ObservationContext';
@@ -66,10 +67,10 @@ export function Px4ArmingBadge({ verdict }) {
 }
 
 function RecheckPx4({ refresh }) {
-  return <button type="button" className="operator-button operator-button--ghost px4-arming-recheck"
+  return <ActionButton iconOnly pendingLabel="Rechecking PX4 report" type="button" className="operator-button operator-button--ghost px4-arming-recheck"
     aria-label="Recheck PX4 report" title="Recheck PX4 report" onClick={refresh}>
     <FaRedo aria-hidden="true" />
-  </button>;
+  </ActionButton>;
 }
 
 export function Px4ArmingDetails({ hwId, verdict: report, observation, takeoff, refresh }) {
@@ -79,9 +80,27 @@ export function Px4ArmingDetails({ hwId, verdict: report, observation, takeoff, 
   const revision = retained ? null : verdict?.revision;
   const mode = retained ? null : verdict?.mode;
   const [unavailable, setUnavailable] = useState(null);
+  const [detailRetry, setDetailRetry] = useState(0);
   const requestKey = JSON.stringify([hwId, revision, recheck]);
   const saved = details?.hwId === hwId ? details : null;
-  const isCurrent = Boolean(saved && saved.revision === revision);
+  const isCurrent = Boolean(saved && saved.revision === revision && saved.recheck === recheck);
+  const retryKey = useRef(null);
+  const refreshRef = useRef(refresh);
+  refreshRef.current = refresh;
+  // A refresh may race cache expiry. Recheck the shared source once, without
+  // polling arming data for aircraft that are already flying.
+  const retryScope = JSON.stringify([hwId, takeoff, recheck, observation?.boot_id]);
+  const needsRefresh = !revision || unavailable === requestKey;
+  const airborne = observation?.is_armed || [2, 3, 4].includes(observation?.landed_state);
+  useEffect(() => {
+    if (airborne || !needsRefresh || !hwId || retryKey.current === retryScope) return undefined;
+    const timer = setTimeout(() => {
+      retryKey.current = retryScope;
+      refreshRef.current?.();
+      if (revision) setDetailRetry(value => value + 1);
+    }, 1500);
+    return () => clearTimeout(timer);
+  }, [airborne, needsRefresh, retryScope, hwId, revision]);
   useEffect(() => {
     if (!revision || !hwId || isCurrent) return undefined;
     let active = true;
@@ -90,11 +109,12 @@ export function Px4ArmingDetails({ hwId, verdict: report, observation, takeoff, 
       { params: { revision }, signal: controller.signal, timeout: 5000 }).then(({ data }) => {
       if (!active) return;
       if (data?.revision === revision && Array.isArray(data.mode_problems)) {
-        setDetails({ hwId, mode, revision, mode_problems: data.mode_problems });
+        setUnavailable(null);
+        setDetails({ hwId, mode, revision, recheck, mode_problems: data.mode_problems });
       } else setUnavailable(requestKey);
     }).catch(() => { if (active) setUnavailable(requestKey); });
     return () => { active = false; controller.abort(); };
-  }, [hwId, revision, mode, isCurrent, requestKey]);
+  }, [hwId, revision, mode, isCurrent, requestKey, recheck, detailRetry]);
   const reasons = saved?.mode_problems;
   const refreshDetails = () => {
     refresh();
@@ -113,6 +133,7 @@ export function Px4ArmingDetails({ hwId, verdict: report, observation, takeoff, 
     {verdict && !retained && !isCurrent && <p className="px4-arming-evidence" role="status">
       {unavailable === requestKey ? 'PX4 reasons unavailable' : 'Loading PX4 reasons…'}
     </p>}
+    {isCurrent && reasons.length === 0 && <span className="px4-arming-evidence">No reported issues</span>}
     {reasons?.length > 0 && <div className="px4-arming-evidence">
       {isCurrent ? 'PX4 reasons' : `Last reported · ${saved.mode}`}
     </div>}

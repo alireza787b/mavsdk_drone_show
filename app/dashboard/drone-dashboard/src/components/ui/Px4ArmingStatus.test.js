@@ -12,9 +12,8 @@ test('an unavailable report retains expanded historical reasons without refetchi
     mode_problems: [{ message: 'No valid position estimate', description: 'Details from PX4' }],
   } });
   const { rerender } = render(<Px4ArmingDetails hwId="3" verdict={verdict} />);
-  const row = (await screen.findByText('No valid position estimate')).closest('details');
-  fireEvent.click(row.querySelector('summary'));
-  expect(row).toHaveAttribute('open');
+  fireEvent.click(await screen.findByText('No valid position estimate'));
+  expect(screen.getByText('Details from PX4')).toBeVisible();
 
   rerender(<Px4ArmingDetails hwId="3" verdict={null} />);
   expect(screen.getByText('PX4 report unavailable')).toBeVisible();
@@ -45,4 +44,15 @@ test('unavailable cached reasons can be retried without losing the current verdi
   expect(refresh).toHaveBeenCalledTimes(1);
   expect(await screen.findByText('No valid position estimate')).toBeVisible();
   expect(screen.queryByText('PX4 reasons unavailable')).not.toBeInTheDocument();
+});
+
+test('one automatic retry reads reasons again even if the report revision is unchanged', async () => {
+  const verdict = { label: 'PX4 can arm', mode: 'Hold', revision: 'same' };
+  const refresh = jest.fn();
+  fetchGcsResource.mockClear().mockRejectedValueOnce(new Error('Timeout'))
+    .mockResolvedValueOnce({ data: { revision: 'same', mode_problems: [] } });
+  render(<Px4ArmingDetails hwId="3" verdict={verdict} refresh={refresh} />);
+  expect(await screen.findByText('No reported issues', {}, { timeout: 3500 })).toBeVisible();
+  expect(refresh).toHaveBeenCalledTimes(1);
+  expect(fetchGcsResource).toHaveBeenCalledTimes(2);
 });

@@ -606,3 +606,27 @@ it('saves a station-show capture through the reviewed project revision and reope
   fireEvent.click(screen.getByText('Source · Aircraft MSL'));
   expect(within(screen.getByRole('dialog')).getByText('1770000000000')).toBeVisible();
 });
+
+it('opens identity and dependency reviews from the named row and locks navigation while editing', async () => {
+  editor();
+  const opener = await screen.findByRole('button', { name: 'Actions for Alpha' });
+  fireEvent.click(opener);
+  expect(screen.getByRole('menuitem', { name: 'Enrollment' })).toHaveAttribute('href', '/fleet-enrollment?aircraft=1');
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Change hardware ID' }));
+  expect(screen.getByRole('dialog', { name: 'Change hardware ID · H1' })).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+  fireEvent.click(opener);
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Remove aircraft' }));
+  expect(screen.getByRole('dialog', { name: 'Remove H1?' })).toHaveTextContent(/Reassign the aircraft/);
+  fireEvent.click(screen.getByRole('button', { name: 'Close', exact: true }));
+  fireEvent.contextMenu(screen.getByRole('button', { name: 'Details for aircraft 2' }));
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Edit aircraft' }));
+  fireEvent.change(screen.getByLabelText('Callsign'), { target: { value: 'Delta' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Actions for Delta' }));
+  for (const name of ['Change hardware ID', 'Enrollment', 'Remove aircraft', 'Smart Swarm flight controls']) {
+    const item = screen.getByRole('menuitem', { name });
+    expect(item).toHaveAttribute('aria-disabled', 'true');
+    expect(item).not.toHaveAttribute('href');
+  }
+  expect(saveProjectConfiguration).not.toHaveBeenCalled();
+});

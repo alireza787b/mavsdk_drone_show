@@ -26,6 +26,17 @@ def resolve(evidence):
     return data_settings_summary("1", *evidence)
 
 
+def test_formation_receipt_binds_verified_roles_and_offsets_to_station_revision(evidence):
+    layout = evidence[2]["assignments"]["1"]["projection"]["payload"]["swarm"]
+    layout.append({**layout[0], "hw_id": "2", "follow": "1", "offset_x": 5})
+    receipt = resolve(evidence)
+    assert receipt.formation_revision == topology_revision(layout)
+    layout[1]["offset_x"] = 6
+    assert receipt.formation_revision != topology_revision(layout)
+    evidence[2]["current"] = False
+    assert resolve(evidence).formation_revision is None
+
+
 def test_current_requires_station_not_old_desired_running(evidence):
     assert resolve(evidence).state == "current"
     evidence[2]["assignments"]["1"]["projection"].update(revision=4, digest="b" * 64)

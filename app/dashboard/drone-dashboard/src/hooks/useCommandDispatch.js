@@ -22,20 +22,19 @@ function read(store) {
     return { pending, error: '' };
   } catch (_) { return { pending: {}, error: 'Saved command recovery data is unavailable. Restore session storage before sending.' }; }
 }
-function forget(store, action, command) {
+function forget(store, command) {
   resolved.add(resolvedKey(store, command));
   if (resolved.size > 128) resolved.delete(resolved.values().next().value);
   // A storage cleanup error cannot undo an authoritative receipt/rejection.
   try {
     const next = read(store).pending;
-    delete next[action];
     sessionStorage.setItem(store, JSON.stringify(next));
   } catch (_) { /* Read-only lookup remains safe after a later reload. */ }
 }
 
 // One transaction boundary for mission workspaces and immediate aircraft moves.
 // Receipt recovery is GET-only; reconnect/re-render never executes commands.
-export default function useCommandDispatch(namespace, runtimeMode, operatorId = '') {
+export default function useCommandDispatch(namespace, runtimeMode, operatorId = '', { awaitExecution = false } = {}) {
   const { commandLifecycleCallbacks } = useCommandActivity();
   const store = `mds.command-intents.v1:${buildGcsUrl('/api/v1/commands')}:${runtimeMode}:${operatorId}:${namespace}`;
   const scope = useRef({ store, epoch: 0 });
@@ -49,7 +48,7 @@ export default function useCommandDispatch(namespace, runtimeMode, operatorId = 
   const journal = read(store);
   const isCurrent = () => mounted.current && scope.current.store === store && scope.current.epoch === epoch;
   const update = next => { if (isCurrent()) setStatus({ epoch, ...next }); };
-  const run = async (action, command, recovering) => {
+  const run = async (action, command, recovering, interrupts) => {
     if (!isCurrent() || inFlight.current || !['real', 'sitl'].includes(runtimeMode)) return false;
     const saved = read(store);
     if (saved.error) { update({ busy: false, error: saved.error }); return false; }
@@ -78,6 +77,7 @@ export default function useCommandDispatch(namespace, runtimeMode, operatorId = 
           || Object.prototype.hasOwnProperty.call(snapshot, 'target_scope')) throw new Error('Review exact aircraft before sending.');
         request = { command: serializeCommandSubmission({ ...snapshot,
           idempotency_key: snapshot.idempotency_key || createCommandIdempotencyKey() }) };
+        if (interrupts) request.interrupts = interrupts;
         const serialized = JSON.stringify({ ...saved.pending, [action]: request });
         try {
           sessionStorage.setItem(store, serialized);
@@ -92,8 +92,26 @@ export default function useCommandDispatch(namespace, runtimeMode, operatorId = 
       if (receipt?.accepted_for_tracking !== true || !receipt.command_id) {
         throw Object.assign(new Error('Receipt unconfirmed'), { code: 'COMMAND_RECEIPT_UNCONFIRMED' });
       }
+      const ids = request.command.target_drone_ids;
+      if ((request.commandId && receipt.command_id !== request.commandId)
+          || (receipt.idempotency_key != null && receipt.idempotency_key !== request.command.idempotency_key)
+          || (receipt.mission_type != null && receipt.mission_type !== request.command.mission_type)
+          || (receipt.target_drones != null && (!Array.isArray(receipt.target_drones)
+            || receipt.target_drones.length !== ids.length || !ids.every(id => receipt.target_drones.includes(id))))) {
+        throw Object.assign(new Error('Receipt identity changed. Check Activity.'), { code: 'COMMAND_RECEIPT_UNCONFIRMED' });
+      }
       accepted = true;
-      forget(store, action, request.command);
+      if (awaitExecution) {
+        // Keep the original request until its matching terminal report. Even if
+        // the panel closed during POST, a later lookup must never post it again.
+        const next = read(store).pending;
+        if (next[action]?.command.idempotency_key === request.command.idempotency_key) {
+          next[action].commandId = receipt.command_id;
+          sessionStorage.setItem(store, JSON.stringify(next));
+        }
+      } else {
+        forget(store, request.command);
+      }
       if (isCurrent()) {
         const callbacks = Object.fromEntries(Object.entries(commandLifecycleCallbacks || {}).map(([key, callback]) =>
           [key, (...args) => { if (isCurrent()) callback(...args); }]));
@@ -106,7 +124,8 @@ export default function useCommandDispatch(namespace, runtimeMode, operatorId = 
         update({ busy: false, error: 'Command accepted. Check command history for live tracking.' });
         return isCurrent();
       }
-      if (request && !recovering && (!posted || !isAmbiguousSubmissionTransportFailure(exc))) forget(store, action, request.command);
+      const uncertain = isAmbiguousSubmissionTransportFailure(exc) || (awaitExecution && !exc.response);
+      if (request && !recovering && (!posted || !uncertain)) forget(store, request.command);
       update({ busy: false, error: exc.response?.status === 404
         ? 'Receipt not found. No command was resent. Check aircraft and command history; the original request remains saved.'
         : typeof exc.response?.data?.detail === 'string' ? exc.response.data.detail
@@ -126,8 +145,14 @@ export default function useCommandDispatch(namespace, runtimeMode, operatorId = 
     checkingAction: status.epoch === epoch ? status.checkingAction : null,
     error: journal.error || (status.epoch === epoch ? status.error : ''),
     enabled: ['real', 'sitl'].includes(runtimeMode) && !journal.error,
+    settle: (action, key) => {
+      const current = read(store).pending[action];
+      if (!isCurrent() || !key || current?.command.idempotency_key !== key) return;
+      forget(store, current.command);
+      update({ busy: false, error: '' });
+    },
     clearError: () => update({ busy: false, error: '' }),
-    submit: (action, command) => run(action, command, false),
+    submit: (action, command, interrupts) => run(action, command, false, interrupts),
     recover: action => run(action, null, true),
   };
 }

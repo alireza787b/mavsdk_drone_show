@@ -1,3 +1,4 @@
+import { ActionButton } from './ui/ActionButton';
 import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import {
@@ -237,14 +238,14 @@ const MissionReadinessCard = ({
               {readyClusters} ready • {processingCount} pending process • {missingCount} missing upload
             </div>
           </div>
-          <button
+          <ActionButton iconOnly pendingLabel="Refreshing…"
             className="refresh-btn"
             onClick={handleRefresh}
             title="Refresh status"
             aria-label="Refresh mission readiness"
           >
             <MdRefresh aria-hidden="true" />
-          </button>
+          </ActionButton>
         </div>
       </div>
 

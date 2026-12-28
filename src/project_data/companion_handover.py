@@ -1,4 +1,4 @@
-"""Transfer the installation lock across one verified idle companion exec."""
+"""Activate an idle formation or transfer the installation lock across a verified exec."""
 from __future__ import annotations
 
 import asyncio
@@ -7,11 +7,14 @@ from pathlib import Path
 import sys
 import time
 
+from mds_logging import get_logger
+from .native_context import SelectedNativeContext
 from .pull_owner_lock import INHERITED_PULL_OWNER_FD_ENV, inherited_pull_owner_fd
-from .companion_software_sync import SoftwareCandidate, apply_software
+from .companion_software_sync import SoftwareCandidate, apply_software, grounded_for_update
 
 
 _ATTEMPT = "_MDS_HANDOVER_RECEIPT"
+logger = get_logger("companion")
 
 
 def receive_handover():
@@ -39,10 +42,17 @@ class IdleHandover:
         if self.candidate is not None or stop.is_set() or now < self._next_check:
             return
         self._next_check = now + 1
-        if scheduler.controller_spawn_attempted:
+        if scheduler.controller_spawn_attempted and (scheduler.running_processes
+                or not grounded_for_update(scheduler.drone_config, time.time_ns() // 1_000_000)):
             return
         candidate = runtime.pending_candidate()
         if candidate is None:
+            return
+        formation = (isinstance(candidate, SelectedNativeContext)
+                     and candidate.formation_change_from(scheduler.drone_config.native_context))
+        if formation and not grounded_for_update(scheduler.drone_config, time.time_ns() // 1_000_000):
+            return
+        if not formation and scheduler.controller_spawn_attempted:
             return
         if isinstance(candidate, SoftwareCandidate):
             self._next_check = now + 30
@@ -50,6 +60,16 @@ class IdleHandover:
         if lock_fd is None:
             return
         try:
+            if formation:
+                if not await scheduler.try_fence_idle_commands(stop, candidate=candidate, formation_only=True):
+                    return
+                try:
+                    await asyncio.shield(asyncio.to_thread(
+                        runtime.activate_idle_formation, scheduler._api_server, stop, candidate))
+                except Exception:
+                    logger.exception("Could not verify idle formation revision %s", candidate.revision)
+                    self._next_check = time.monotonic() + 5
+                return
             if not await scheduler.try_fence_idle_commands(stop, candidate=candidate):
                 return
             self.candidate, self.lock_fd = candidate, lock_fd

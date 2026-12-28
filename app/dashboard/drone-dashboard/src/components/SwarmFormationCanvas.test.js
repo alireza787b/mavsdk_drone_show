@@ -1,6 +1,7 @@
 import React from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import SwarmFormationCanvas from './SwarmFormationCanvas';
+import { AircraftMenuProvider } from './AircraftMenu';
 
 const assignments = [
   { hw_id: '1', follow: '0', offset_x: 0, offset_y: 0, offset_z: 0, frame: 'ned' },
@@ -100,4 +101,40 @@ test('Single to Four views fits the smaller pane once without changing offsets',
     expect(y).toBeGreaterThan(0); expect(y).toBeLessThan(220);
     expect(change).not.toHaveBeenCalled();
   } finally { global.ResizeObserver = previous; }
+});
+
+
+test('a touch hold on overlapping aircraft opens a chooser without beginning a spacing edit', () => {
+  const originalPointerEvent = window.PointerEvent;
+  window.PointerEvent = class extends MouseEvent {
+    constructor(type, options = {}) {
+      super(type, options);
+      Object.assign(this, { pointerType: options.pointerType, pointerId: options.pointerId, isPrimary: true });
+    }
+  };
+  jest.useFakeTimers();
+  try {
+    const coincident = assignments.map((row) => ({ ...row, offset_x: 0, offset_y: 0 }));
+    const onAssignmentChange = jest.fn(), onEditBegin = jest.fn(), onAction = jest.fn();
+    render(<AircraftMenuProvider members={coincident} scope="design" onAction={onAction} design>
+      <SwarmFormationCanvas assignments={coincident} clusterId="1" selectedId="2"
+        onAssignmentChange={onAssignmentChange} onEditBegin={onEditBegin} />
+    </AircraftMenuProvider>);
+    const svg = screen.getByRole('group', { name: 'Editable swarm top view' });
+    svg.getScreenCTM = () => ({ inverse: () => ({}) });
+    svg.createSVGPoint = () => ({ x: 0, y: 0, matrixTransform() { return this; } });
+    const follower = screen.getByRole('button', { name: 'Drone 2, formation position' });
+    fireEvent.pointerDown(follower, { button: 0, pointerType: 'touch', pointerId: 7, clientX: 380, clientY: 240 });
+    fireEvent.pointerMove(follower, { pointerType: 'touch', pointerId: 7, clientX: 382, clientY: 241 });
+    act(() => jest.advanceTimersByTime(550));
+    const chooser = screen.getByRole('menu', { name: 'Choose aircraft' });
+    expect(chooser).toBeVisible();
+    expect(screen.getAllByRole('menuitem')).toHaveLength(2);
+    expect(onEditBegin).not.toHaveBeenCalled();
+    expect(onAssignmentChange).not.toHaveBeenCalled();
+    expect(onAction).not.toHaveBeenCalled();
+  } finally {
+    jest.useRealTimers();
+    window.PointerEvent = originalPointerEvent;
+  }
 });

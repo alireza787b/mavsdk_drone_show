@@ -1,225 +1,29 @@
-/* src/styles/GlobeControlBox.css */
-@import './DesignTokens.css';
-
-.globe-control-box {
-    position: absolute;
-    top: 60px;
-    right: 15px;
-    background: var(--color-bg-primary);
-    padding: 16px;
-    border-radius: 0;
-    border: 1px solid var(--color-border-primary);
-    box-shadow: none;
-    transition: transform 0.3s ease, opacity 0.3s ease;
-    opacity: 0;
-    pointer-events: none;
-    transform: translateY(-20px);
-    visibility: hidden;
-    max-width: 320px;
-    width: 100%;
-    z-index: calc(var(--z-tooltip) + 12);
+.globe-roster {
+  display: flex;
+  gap: var(--spacing-sm);
+  align-items: center;
+  overflow-x: auto;
+  font-size: .82rem;
+  padding-block: .2rem;
+  scrollbar-width: thin;
 }
-
-.globe-control-box.show {
-    opacity: 1;
-    pointer-events: auto;
-    transform: translateY(0);
-    visibility: visible;
+.globe-roster > div { display: flex; align-items: center; flex-shrink: 0; border-right: 1px solid var(--color-border-primary); }
+.globe-roster strong { white-space: nowrap; padding-inline: .5rem; }
+.globe-roster > div > button:first-child {
+  min-height: 44px;
+  max-width: 16rem;
+  background: var(--color-surface-inset);
+  color: var(--color-text-primary);
+  border: 1px solid var(--color-border-primary);
+  border-radius: var(--border-radius-sm);
+  padding: .3rem .6rem;
+  text-align: start;
+  overflow-wrap: anywhere;
+  cursor: pointer;
 }
+.globe-roster > div > button[aria-pressed=true] { border-color: var(--color-primary); color: var(--color-primary); }
+.globe-roster small { display: block; color: var(--color-text-secondary); }
+.globe-roster__recipient { color: var(--color-primary); margin-right: .4rem; }
 
-.globe-control-box.hide {
-    opacity: 0;
-    pointer-events: none;
-    transform: translateY(-20px);
-    visibility: hidden;
-}
-
-.globe-control-box__header {
-    display: flex;
-    justify-content: space-between;
-    align-items: flex-start;
-    gap: 12px;
-    margin-bottom: 12px;
-}
-
-.globe-control-box__eyebrow {
-    margin: 0 0 4px;
-    color: var(--color-text-secondary);
-    font-size: 10px;
-    letter-spacing: 0.12em;
-    font-weight: 700;
-    text-transform: uppercase;
-}
-
-.globe-control-box h4 {
-    margin: 0;
-    color: var(--color-text-primary);
-    font-size: 16px;
-}
-
-.globe-control-box__close {
-    align-items: center;
-    background: var(--color-bg-tertiary);
-    border: 1px solid var(--color-border-secondary);
-    border-radius: 999px;
-    color: var(--color-text-secondary);
-    cursor: pointer;
-    display: inline-flex;
-    height: 30px;
-    justify-content: center;
-    width: 30px;
-}
-
-.globe-control-box__close:hover,
-.globe-control-box__close:focus-visible {
-    border-color: var(--color-primary-border);
-    color: var(--color-text-primary);
-}
-
-.globe-control-box .control-section {
-    margin-bottom: 12px;
-}
-
-.globe-control-box .control-label {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    color: var(--color-text-primary);
-    font-size: 14px;
-    font-weight: 600;
-}
-
-.control-label input[type="checkbox"] {
-    margin-right: 8px;
-    transform: scale(1.2);
-}
-
-.globe-control-box .number-input {
-    margin-left: auto;
-    padding: 6px 8px;
-    border: 1px solid var(--color-border-primary);
-    border-radius: 6px;
-    width: 80px;
-    background: var(--color-bg-primary);
-    color: var(--color-text-primary);
-}
-
-.get-terrain-button {
-    background-color: var(--color-bg-primary);
-    color: var(--color-text-primary);
-    padding: 8px 12px;
-    font-size: 14px;
-    border-radius: 5px;
-    cursor: pointer;
-    border: 1px solid var(--color-border-primary);
-    box-shadow: var(--shadow-sm);
-    transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
-    margin-top: 10px;
-    width: 100%;
-}
-
-.get-terrain-button:hover {
-    transform: translateY(-1px);
-    border-color: var(--color-primary-border);
-    box-shadow: var(--shadow-md);
-}
-
-.drone-toggles {
-    max-height: min(34vh, 240px);
-    overflow-y: auto;
-    padding-top: 4px;
-}
-
-.drone-toggle-group {
-    display: grid;
-    gap: 6px;
-}
-
-.drone-toggle-group + .drone-toggle-group {
-    margin-top: 10px;
-    padding-top: 10px;
-    border-top: 1px solid var(--color-border-secondary);
-}
-
-.drone-toggle-group__title {
-    color: var(--color-text-secondary);
-    font-size: 11px;
-    font-weight: 700;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-}
-
-.drone-toggle {
-    align-items: center;
-    border: 1px solid transparent;
-    border-radius: 10px;
-    display: grid;
-    gap: 8px;
-    grid-template-columns: 1fr auto;
-    margin-bottom: 6px;
-    padding: 4px 6px;
-}
-
-.drone-toggle.selected {
-    background: color-mix(in srgb, var(--color-primary) 12%, transparent);
-    border-color: var(--color-primary-border);
-}
-
-.drone-toggle label {
-    font-size: 13px;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    color: var(--color-text-primary);
-}
-
-.drone-toggle__select {
-    background: var(--color-bg-tertiary);
-    border: 1px solid var(--color-border-secondary);
-    border-radius: 999px;
-    color: var(--color-text-secondary);
-    cursor: pointer;
-    font-size: 10px;
-    font-weight: 800;
-    padding: 4px 8px;
-    text-transform: uppercase;
-}
-
-.drone-toggle__select:hover,
-.drone-toggle__select:focus-visible {
-    border-color: var(--color-primary-border);
-    color: var(--color-text-primary);
-}
-
-.drone-toggles h5 {
-    margin: 0 0 10px;
-    font-size: 12px;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    color: var(--color-text-secondary);
-}
-
-@media (max-width: 700px) {
-    .globe-control-box {
-        left: 12px;
-        max-height: min(70vh, 620px);
-        max-width: none;
-        overflow: auto;
-        right: 12px;
-        top: 72px;
-        width: auto;
-    }
-
-    .control-section {
-        margin-bottom: 10px;
-    }
-
-    .control-label {
-        font-size: 13px;
-    }
-
-    .drone-toggles {
-        max-height: min(30vh, 260px);
-    }
-}
+.globe-roster .altitude-toggle { flex-shrink: 0; }
+.globe-roster .altitude-value { display: inline-block; min-width: 4.25rem; text-align: right; }

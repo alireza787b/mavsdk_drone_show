@@ -31,6 +31,11 @@ class SwarmSessionRuntime:
         self.capability = context.get("capability")
         snapshot = context.get("session")
         self.snapshot = SmartSwarmSession.model_validate(snapshot) if snapshot else None
+        self.return_observed_until = 0.0
+        self.return_rejoin_until = 0.0
+        self.return_id = None
+        self.return_hold_until = 0.0
+        self._return_report_sent = -1.0
         self.sequence = 0
         self.phase = "ready"
         self.detail = ""
@@ -53,9 +58,33 @@ class SwarmSessionRuntime:
             self.publish_owned_mode(None, None, None, 0)
             self._reentry_file.close()
 
+    def observe_return(self, result, sent):
+        # Charge the entire round trip to the remaining window. An old response
+        # can never extend a countdown already observed by this process.
+        if sent <= self._return_report_sent:
+            return
+        self._return_report_sent = sent
+        key = result.get("return_id")
+        remaining = result.get("return_rejoin_ms")
+        if (self.phase != "holding" or not key or not result.get("engage")
+                or result.get("abort") or type(remaining) is not int or not 0 <= remaining <= 20000):
+            # Revoke movement immediately. Preserve the fixed deadline and the
+            # brief passive Hold handoff so native Land can still verify ownership.
+            self.return_observed_until = 0.0
+            return
+        self.return_observed_until = sent + 4.0
+        self.return_hold_until = sent + 8.0
+        if key != self.return_id:
+            self.return_id = key
+            self.return_rejoin_until = 0.0
+        if remaining:
+            until = sent + remaining / 1000
+            self.return_rejoin_until = min(self.return_rejoin_until or until, until)
+
     async def report(self, hw_id, follow, revision, *, applied_revision=None):
         if self.snapshot is None:
             return {"engage": True, "abort": False}  # legacy/manual diagnostic runner
+        sent = time.monotonic()
         self.sequence += 1
         payload = {"command_id": self.command_id, "hw_id": str(hw_id),
                    "runtime_id": self.runtime_id,
@@ -71,6 +100,7 @@ class SwarmSessionRuntime:
                 async with client.post(url, json=payload, headers=headers) as response:
                     response.raise_for_status()
                     result = await response.json()
+            self.observe_return(result, sent)
             if self.last_report_error:
                 self.logger.info("Swarm session reporting recovered")
             self.last_report_error = None

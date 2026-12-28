@@ -1,188 +1,63 @@
-// src/components/GlobeControlBox.js
-import React from 'react';
-import { FaTimes } from 'react-icons/fa';
-import { FIELD_NAMES } from '../constants/fieldMappings';
-import { formatCompactDroneIdentity } from '../utilities/missionIdentityUtils';
+import React, { useId, useState } from 'react';
+import { AltitudeToggle, AltitudeValue } from './ui/AltitudeToggle';
+import { FaLayerGroup, FaList, FaPaperPlane } from 'react-icons/fa';
+import { DISPLAY_FILTERS } from '../features/fleet-overview/fleetDisplay';
+import { ALL_CLUSTERS } from '../features/fleet-overview/fleetFormation';
+import FlightStateIndicator from './ui/FlightStateIndicator';
+import { AircraftActions, useAircraftMenu } from './AircraftMenu';
 import '../styles/GlobeControlBox.css';
 
-function buildDroneClusterGroups(drones = []) {
-  const droneMap = new Map(
-    drones
-      .filter((drone) => drone?.[FIELD_NAMES.HW_ID] !== undefined && drone?.[FIELD_NAMES.HW_ID] !== null)
-      .map((drone) => [String(drone[FIELD_NAMES.HW_ID]), drone]),
-  );
-
-  const resolveRootId = (droneId, seen = new Set()) => {
-    const normalizedId = String(droneId || '');
-    const drone = droneMap.get(normalizedId);
-    if (!drone) {
-      return normalizedId;
-    }
-
-    const followId = String(drone.follow_mode ?? '0');
-    if (!followId || followId === '0' || followId === normalizedId || seen.has(normalizedId)) {
-      return normalizedId;
-    }
-
-    seen.add(normalizedId);
-    return resolveRootId(followId, seen);
-  };
-
-  const groups = new Map();
-  drones.forEach((drone) => {
-    const droneId = String(drone?.[FIELD_NAMES.HW_ID] ?? '');
-    if (!droneId) {
-      return;
-    }
-
-    const rootId = resolveRootId(droneId);
-    const rootDrone = droneMap.get(rootId) || drone;
-    const rootLabel = formatCompactDroneIdentity(
-      rootDrone?.[FIELD_NAMES.POS_ID],
-      rootId,
-      `H${rootId}`,
-    );
-    const group = groups.get(rootId) || {
-      id: rootId,
-      label: `${rootLabel} cluster`,
-      drones: [],
-    };
-
-    group.drones.push({
-      id: droneId,
-      label: formatCompactDroneIdentity(
-        drone?.[FIELD_NAMES.POS_ID],
-        droneId,
-        `H${droneId}`,
-      ),
-      leader: droneId === rootId,
-    });
-    groups.set(rootId, group);
-  });
-
-  return Array.from(groups.values())
-    .map((group) => ({
-      ...group,
-      drones: group.drones.sort((left, right) => {
-        if (left.leader !== right.leader) {
-          return left.leader ? -1 : 1;
-        }
-        return left.label.localeCompare(right.label, undefined, { numeric: true });
-      }),
-    }))
-    .sort((left, right) => left.label.localeCompare(right.label, undefined, { numeric: true }));
+export function GlobeDisplayControls({ display, onDisplay, clusters, focused, expanded, onExpand }) {
+  const { query, filter, grouped, clusterFocus, showSpacing } = display;
+  return <>
+    <input type="search" aria-label="Find aircraft" placeholder="Find aircraft" value={query} onChange={event => onDisplay({ query: event.target.value })} />
+    <select aria-label="Show aircraft" value={filter} onChange={event => onDisplay({ filter: event.target.value })}>
+      {Object.entries(DISPLAY_FILTERS).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+    </select>
+    {(clusters.length > 0 || clusterFocus !== ALL_CLUSTERS) && <select aria-label="Focus cluster" value={clusterFocus}
+      onChange={event => onDisplay({ clusterFocus: event.target.value, showSpacing: false })}>
+      <option value={ALL_CLUSTERS}>All clusters</option>
+      {clusters.map(group => <option key={group.id} value={group.id}>{group.label}</option>)}
+      {!focused && clusterFocus !== ALL_CLUSTERS && <option value={clusterFocus}>H{clusterFocus} unavailable</option>}
+    </select>}
+    {clusters.length > 1 && !focused && <button type="button" aria-label="Group by cluster" title="Group by cluster"
+      aria-pressed={grouped} onClick={() => onDisplay({ grouped: !grouped })}><FaLayerGroup /></button>}
+    {focused && <button type="button" aria-pressed={showSpacing} onClick={() => onDisplay({ showSpacing: !showSpacing })}>
+      {showSpacing ? 'Hide spacing' : 'Show spacing'}
+    </button>}
+    <button type="button" aria-expanded={expanded} onClick={onExpand}><FaList aria-hidden="true" /> Aircraft</button>
+  </>;
 }
 
-function GlobeControlBox({ 
-  drones = [],
-  setShowGround, 
-  showGround, 
-  setGroundLevel, 
-  groundLevel, 
-  toggleDroneVisibility, 
-  droneVisibility, 
-  isToolboxOpen,
-  showGrid, 
-  setShowGrid, 
-  handleGetTerrainClick,
-  selectedDroneId = null,
-  onSelectDrone = () => {},
-  onClose = () => {},
-}) {
-  const groupedDrones = React.useMemo(() => buildDroneClusterGroups(drones), [drones]);
-
-  return (
-    <div className={`globe-control-box ${isToolboxOpen ? 'show' : 'hide'}`}>
-      <div className="globe-control-box__header">
-        <div>
-          <p className="globe-control-box__eyebrow">3D view</p>
-          <h4>View Filters</h4>
-        </div>
-        <button
-          type="button"
-          className="globe-control-box__close"
-          onClick={onClose}
-          aria-label="Close 3D view filters"
-        >
-          <FaTimes aria-hidden="true" />
-        </button>
-      </div>
-      <div className="control-section">
-        <label className="control-label">
-          <input
-            type="checkbox"
-            checked={showGround}
-            onChange={(e) => setShowGround(e.target.checked)}
-          />
-          Ground
-        </label>
-      </div>
-      <div className="control-section">
-        <label className="control-label">
-          Ground level
-          <input 
-            type="number" 
-            min={-2000} 
-            max={15000} 
-            step="1" 
-            value={groundLevel} 
-            onChange={(e) => setGroundLevel(Number(e.target.value))}
-            className="number-input"
-          />
-        </label>
-        <button 
-          onClick={handleGetTerrainClick} 
-          className="get-terrain-button"
-        >
-          Load Terrain
-        </button>
-      </div>
-      <div className="control-section">
-        <label className="control-label">
-          <input
-            type="checkbox"
-            checked={showGrid}
-            onChange={() => setShowGrid(!showGrid)}
-          />
-          Local metric grid
-        </label>
-        <p className="globe-control-box__hint">North/east reference for field spacing and offsets.</p>
-      </div>
-      <div className="control-section drone-toggles">
-        <h5>Visible Drones</h5>
-        {groupedDrones.map((group) => (
-          <div key={group.id} className="drone-toggle-group">
-            {groupedDrones.length > 1 && (
-              <div className="drone-toggle-group__title">{group.label}</div>
-            )}
-            {group.drones.map((drone) => (
-              <div
-                key={drone.id}
-                className={`drone-toggle ${String(selectedDroneId || '') === String(drone.id) ? 'selected' : ''}`}
-              >
-                <label>
-                  <input
-                    type="checkbox"
-                    checked={Boolean(droneVisibility[drone.id])}
-                    onChange={() => toggleDroneVisibility(drone.id)}
-                  />
-                  <span>{drone.label}</span>
-                </label>
-                <button
-                  type="button"
-                  className="drone-toggle__select"
-                  onClick={() => onSelectDrone(String(selectedDroneId || '') === String(drone.id) ? null : drone.id)}
-                  aria-label={`Open ${drone.label} tactical card`}
-                >
-                  Inspect
-                </button>
-              </div>
-            ))}
-          </div>
-        ))}
-      </div>
-    </div>
-  );
+export default function GlobeControlBox({ groups, byId, selected, onSelect, heightRequired }) {
+  const menu = useAircraftMenu();
+  const rosterId = useId();
+  const [msl, setMsl] = useState(false);
+  return <section className="globe-roster" aria-label="Aircraft roster">
+    <AltitudeToggle msl={msl} onChange={setMsl} />
+    {groups.map(group => <React.Fragment key={group.id}>
+      {group.label && <strong>{group.label}</strong>}
+      {group.aircraft.map(item => {
+        const drone = byId.get(item.id);
+        if (!drone) return null;
+        const sample = item.altitudeSources?.[msl ? 'absolute_msl' : 'relative_home'];
+        const reading = sample ? !sample.stale && sample.value : msl ? drone.position[2] : item.raw?.relative_altitude_m;
+        const parent = byId.get(String(drone.follow));
+        const formationRole = String(drone.follow) === '0' ? 'Leader' : parent ? `Follows ${parent.displayName}` : '';
+        const reason = drone.noMapFix ? item.position.reason || 'No current position'
+          : heightRequired && !Number.isFinite(drone.position[2]) ? 'MSL unavailable' : null;
+        return <div key={item.id}>
+          <button type="button" aria-label={`Select ${drone.displayName} on the active view`}
+            aria-describedby={`${rosterId}-phase-${item.id}`} aria-pressed={selected === item.id} data-recipient={drone.recipient} {...menu.bind(item.id)}
+            onClick={() => onSelect(selected === item.id ? null : item.id)}>
+            {drone.recipient && <FaPaperPlane className="globe-roster__recipient" title="Overview recipient" aria-label="Overview recipient" />}
+            <span id={`${rosterId}-phase-${item.id}`} hidden>{item.flightState}</span>
+            <FlightStateIndicator phase={item.flightState} /> {drone.displayName} <AltitudeValue msl={msl} reading={item.current ? reading : null} />
+            {reason ? <small>{reason} · {drone.ageText}</small> : formationRole && <small>{formationRole}</small>}
+          </button>
+          <AircraftActions id={item.id} />
+        </div>;
+      })}
+    </React.Fragment>)}
+  </section>;
 }
-
-export default GlobeControlBox;

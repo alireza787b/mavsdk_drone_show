@@ -4,11 +4,11 @@ import '../../styles/AircraftChoiceRow.css';
 
 /** Controlled identity choice only. No discovery, dispatch or shared selection. */
 export default function AircraftChoiceRow({ id, name, detail = '', checked, disabled = false, onChange,
-  status = null, className = '', label = `Include ${name} (H${id})` }) {
+  status = null, className = '', label = name.endsWith(`H${id}`) ? `Include ${name}` : `Include ${name} (H${id})` }) {
   return <label className={`aircraft-choice-row ${checked ? 'is-included' : ''} ${className}`.trim()}>
     <input type="checkbox" checked={checked} disabled={disabled} aria-label={label}
       onChange={event => onChange(event.target.checked)} />
-    <strong>{name}{detail && <small>{detail}</small>}</strong>
+    <strong>{name}{detail && !name.endsWith(`H${id}`) && <small>{detail}</small>}</strong>
     {status && <span className="aircraft-choice-row__status">{status}</span>}
   </label>;
 }

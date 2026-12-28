@@ -1,16 +1,20 @@
 import React from 'react';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 
 import GlobeView from './GlobeView';
 import {
+  fetchGcsResource,
   getFleetConfigResponse,
   getFleetTelemetryResponse,
   unwrapFleetTelemetryPayload,
+  GCS_ROUTE_KEYS,
 } from '../services/gcsApiService';
-import {
-  buildGlobeDroneViewModels,
-} from '../utilities/globeTelemetryViewModel';
+import { getBackendURL } from '../config/apiConfig';
+import { displaySnapshotKey, publishDisplaySnapshot, readDisplaySnapshot } from '../features/fleet-overview/fleetDisplay';
 import { GIT_BRANCH, GIT_REPO } from '../version';
+
+jest.mock('../config/mapConfig', () => ({ ...jest.requireActual('../config/mapConfig'), MAPBOX_TOKEN: '' }));
 
 jest.mock('../components/Globe', () => ({
   __esModule: true,
@@ -19,7 +23,7 @@ jest.mock('../components/Globe', () => ({
 
 jest.mock('../components/GlobeMapView', () => ({
   __esModule: true,
-  default: ({ drones }) => <div data-testid="globe-map">{drones.length} drones on map</div>,
+  default: ({ drones, selectedDroneId }) => <div data-testid="globe-map">{drones.length} drones on map, inspecting {selectedDroneId}</div>,
 }));
 
 jest.mock('../components/IdentityDoctrineStrip', () => ({
@@ -34,13 +38,18 @@ jest.mock('../services/gcsApiService', () => {
     buildTelemetryWebSocketUrl: jest.fn(() => 'ws://localhost/ws/telemetry'),
     getFleetConfigResponse: jest.fn(),
     getFleetTelemetryResponse: jest.fn(),
+    fetchGcsResource: jest.fn(),
     unwrapFleetTelemetryPayload: jest.fn((payload) => payload),
   };
 });
 
-jest.mock('../utilities/globeTelemetryViewModel', () => ({
-  buildGlobeDroneViewModels: jest.fn(),
-}));
+jest.mock('../components/AircraftSoftwareStatus', () => () => 'Software');
+
+function renderGlobe(children) {
+  return render(<MemoryRouter initialEntries={['/globe-view']} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+    <GlobeView />{children}
+  </MemoryRouter>);
+}
 
 describe('GlobeView', () => {
   const originalWebSocket = window.WebSocket;
@@ -49,9 +58,11 @@ describe('GlobeView', () => {
     jest.clearAllMocks();
     window.WebSocket = undefined;
     getFleetConfigResponse.mockResolvedValue({ data: [] });
-    getFleetTelemetryResponse.mockResolvedValue({ data: { drones: [] } });
+    getFleetTelemetryResponse.mockResolvedValue({ data: {} });
+    fetchGcsResource.mockResolvedValue({ data: {} });
     unwrapFleetTelemetryPayload.mockImplementation((payload) => payload);
-    buildGlobeDroneViewModels.mockReturnValue([]);
+    localStorage.clear();
+    localStorage.setItem('mds:globe-view', 'map');
   });
 
   afterAll(() => {
@@ -61,7 +72,7 @@ describe('GlobeView', () => {
   test('uses the operator shell and compact loading state while telemetry connects', () => {
     getFleetTelemetryResponse.mockReturnValue(new Promise(() => {}));
 
-    render(<GlobeView />);
+    renderGlobe();
 
     expect(screen.getByRole('heading', { name: /fleet map/i })).toBeInTheDocument();
     expect(screen.getByText(/loading telemetry/i)).toBeInTheDocument();
@@ -71,26 +82,87 @@ describe('GlobeView', () => {
   });
 
   test('shows a compact no-targets state for empty telemetry', async () => {
-    render(<GlobeView />);
+    renderGlobe();
 
     expect(await screen.findByText(/no telemetry targets/i)).toBeInTheDocument();
     expect(screen.getByText(/no configured or live drones/i)).toBeInTheDocument();
   });
 
-  test('renders 3D scene and selection chips for live drones', async () => {
-    buildGlobeDroneViewModels.mockReturnValue([
-      {
-        hw_id: '1',
-        pos_id: 1,
-        marker_color: '#ffaa00',
-        runtime_indicator_class: 'ready',
-      },
-    ]);
+  test('first visit without a Mapbox token starts in the metric scene', async () => {
+    localStorage.removeItem('mds:globe-view');
+    getFleetConfigResponse.mockResolvedValue({ data: [{ hw_id: '1' }] });
+    renderGlobe();
+    expect(await screen.findByTestId('globe-scene')).toBeVisible();
+    expect(screen.queryByTestId('globe-map')).toBeNull();
+  });
 
-    render(<GlobeView />);
+  test('restores Map with no inspector and keeps hardware selected when switching to Scene', async () => {
+    getFleetConfigResponse.mockResolvedValue({ data: [{ hw_id: '1', pos_id: 7 }] });
+    renderGlobe();
+    expect(await screen.findByTestId('globe-map')).toHaveTextContent('1 drones on map');
+    expect(screen.queryByLabelText('Aircraft inspector')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /Select P7 · H1/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Scene' }));
+    expect(screen.getByTestId('globe-scene')).toHaveTextContent('1 drones in 3D scene');
+    expect(screen.getByLabelText('Aircraft inspector')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Close aircraft details' }));
+    expect(screen.queryByLabelText('Aircraft inspector')).toBeNull();
+  });
 
-    expect(await screen.findByTestId('globe-scene')).toHaveTextContent('1 drones in 3D scene');
-    expect(screen.getByRole('button', { name: /select.*h1/i })).toBeInTheDocument();
-    expect(screen.getByText('1 aircraft')).toBeInTheDocument();
+  test('roster height toggling and exiting fullscreen leave inspection closed', async () => {
+    getFleetConfigResponse.mockResolvedValue({ data: [{ hw_id: '1', pos_id: 7 }] });
+    renderGlobe();
+    fireEvent.click(await screen.findByRole('button', { name: /REL · Show altitude/ }));
+    expect(screen.getByLabelText('MSL altitude')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Fullscreen' }));
+    expect(screen.getByRole('button', { name: 'Exit fullscreen' })).toBeVisible();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.getByRole('button', { name: 'Fullscreen' })).toBeVisible();
+    expect(screen.queryByLabelText('Aircraft inspector')).toBeNull();
+  });
+
+  test('copies the display once, including explicit recipient IDs, without writing command choices', async () => {
+    getFleetConfigResponse.mockResolvedValue({ data: [{ hw_id: '1', pos_id: 7 }, { hw_id: '2', pos_id: 1 }] });
+    const key = displaySnapshotKey(getBackendURL(), 'unknown', '');
+    publishDisplaySnapshot(key, { filter: 'selected', selectedIds: ['2'], query: '2', grouped: true });
+    const targets = 'mds:fleet-targets:v1:test';
+    localStorage.setItem(targets, 'reviewed');
+    renderGlobe();
+    expect(await screen.findByRole('button', { name: /Select P1 · H2/ })).toBeVisible();
+    expect(screen.queryByRole('button', { name: /Select P7 · H1/ })).toBeNull();
+    expect(screen.getByLabelText('Find aircraft')).toHaveValue('2');
+    publishDisplaySnapshot(key, { filter: 'all', selectedIds: ['1'] });
+    fireEvent.change(screen.getByLabelText('Find aircraft'), { target: { value: '' } });
+    expect(screen.getByLabelText('Show aircraft')).toHaveValue('selected');
+    fireEvent.change(screen.getByLabelText('Show aircraft'), { target: { value: 'unavailable' } });
+    expect(readDisplaySnapshot(key)).toMatchObject({ filter: 'all', selectedIds: ['1'] });
+    expect(localStorage.getItem(targets)).toBe('reviewed');
+  });
+
+  test('uses the Globe inspector for any aircraft and opens Swarm intents only for saved members', async () => {
+    fetchGcsResource.mockImplementation((route) => Promise.resolve({ data: route === GCS_ROUTE_KEYS.swarmConfig
+      ? { assignments: [{ hw_id: 2, follow: 1 }] } : {} }));
+    getFleetConfigResponse.mockResolvedValue({ data: [{ hw_id: '1' }, { hw_id: '2' }] });
+    const now = Math.floor(Date.now() / 1000);
+    getFleetTelemetryResponse.mockResolvedValue({ data: {
+      1: { hw_id: '1', update_time: now, landed_state: 2 },
+      2: { hw_id: '2', update_time: now, landed_state: 2 },
+    } });
+    function Location() {
+      const location = useLocation();
+      return <output aria-label="Location">{JSON.stringify({ path: location.pathname, state: location.state })}</output>;
+    }
+    renderGlobe(<Location />);
+    await screen.findByRole('button', { name: /select.*h1/i });
+    fireEvent.contextMenu(screen.getByRole('button', { name: /select.*h1/i }));
+    expect(screen.getAllByRole('menuitem')).toHaveLength(1);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Aircraft details' }));
+    expect(screen.getByTestId('globe-map')).toHaveTextContent('inspecting 1');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Actions for H2' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Jog…' }));
+    expect(JSON.parse(screen.getByLabelText('Location').textContent)).toEqual({
+      path: '/swarm-design', state: { aircraftIntent: { id: '2', action: 'jog' } },
+    });
   });
 });

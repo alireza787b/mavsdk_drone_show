@@ -1010,7 +1010,7 @@ class TestCommandTracker:
         first = await tracker.create_command(mission_type=10, target_drones=['1'])
         second = await tracker.create_command(mission_type=10, target_drones=['2'])
 
-        with pytest.raises(CommandTrackerCapacityError, match="occupied by active commands"):
+        with pytest.raises(CommandTrackerCapacityError, match="occupied by active or unreleased commands"):
             await tracker.create_command(mission_type=10, target_drones=['3'])
 
         assert await tracker.get_status(first) is not None

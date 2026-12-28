@@ -1,3 +1,4 @@
+import { ActionButton } from '../ui/ActionButton';
 // src/components/sar/MissionPlanSidebar.js
 /**
  * Plan mode sidebar: drone selection, survey config, compute/launch buttons.
@@ -595,13 +596,13 @@ const MissionPlanSidebar = ({
 
         {/* Action Buttons */}
         <div className="qs-sidebar-actions">
-          <button
+          <ActionButton phase={computing ? 'pending' : 'idle'} pendingLabel="Planning..."
             className="qs-btn qs-btn-primary qs-btn-full"
             onClick={onComputePlan}
             disabled={!canCompute}
           >
-            {computing ? 'Planning...' : planNeedsRecompute ? 'Recompute Plan' : 'Compute Plan'}
-          </button>
+            {planNeedsRecompute ? 'Recompute Plan' : 'Compute Plan'}
+          </ActionButton>
 
           {coveragePlan && (
             <div className="qs-launch-summary">
@@ -613,13 +614,13 @@ const MissionPlanSidebar = ({
             </div>
           )}
 
-          <button
+          <ActionButton phase={launching ? 'pending' : 'idle'} pendingLabel="Launching..."
             className="qs-btn qs-btn-success qs-btn-full"
             onClick={onLaunchMission}
             disabled={!canLaunch}
           >
-            {launching ? 'Launching...' : 'START MISSION'}
-          </button>
+            START MISSION
+          </ActionButton>
         </div>
       </div>
     </div>

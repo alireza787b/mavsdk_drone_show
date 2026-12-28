@@ -52,7 +52,7 @@ jest.mock('./hooks/useGcsRuntimeStatus', () => ({
 jest.mock('./pages/SwarmDesign', () => ({ __esModule: true, default: () => {
   const { PageShell } = jest.requireActual('./components/ui');
   return <PageShell title="Smart Swarm" docsRoute="/swarm-design"
-    docsOptions={{ repoUrl: 'git@github.com:demo/station.git', branch: 'release/v6' }} />;
+    docsOptions={{ repoUrl: 'git@github.com:demo/station.git', branch: 'release/v6' }}><div data-testid="smart-swarm" /></PageShell>;
 } }));
 jest.mock('./pages/DroneShowWorkspace', () => ({ __esModule: true, default: () => <div data-testid="drone-show-workspace" /> }));
 jest.mock('./pages/CustomShowWorkspace', () => ({ __esModule: true, default: () => <div data-testid="custom-show" /> }));
@@ -73,6 +73,10 @@ jest.mock('./services/gcsApiService', () => {
   const actual = jest.requireActual('./services/gcsApiService');
   return {
     ...actual,
+    getFleetConfigResponse: async () => ({ data: [] }),
+    getFleetTelemetryResponse: async () => ({ data: { telemetry: {} } }),
+    getUnifiedGitStatusResponse: async () => ({ data: { needs_sync_count: 0 } }),
+    fetchGcsResource: async () => ({ data: {} }),
     getAuthStatusResponse: jest.fn(),
     loginResponse: jest.fn(),
     logoutResponse: jest.fn().mockResolvedValue({ data: { authenticated: false } }),
@@ -138,9 +142,9 @@ describe('App', () => {
       'href',
       expect.stringContaining('/docs/guides/dashboard-operator.md')
     );
-    expect(screen.getByRole('link', { name: /dashboard guide/i }).closest('.shell-operations-strip')).toContainElement(
-      screen.getByTestId('command-activity')
-    );
+    const strip = screen.getByRole('group', { name: 'Operations and notifications' });
+    expect(strip).toContainElement(screen.getByRole('link', { name: /dashboard guide/i }));
+    expect(strip).toContainElement(screen.getByTestId('command-activity'));
   });
 
   test('one shell guide uses the page repository and branch without a second header action', async () => {
@@ -148,7 +152,7 @@ describe('App', () => {
     render(<App />);
     await screen.findByRole('heading', { name: 'Smart Swarm' });
     const guide = screen.getByRole('link', { name: 'Smart swarm guide' });
-    expect(guide.closest('.shell-operations-strip')).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'Operations and notifications' })).toContainElement(guide);
     expect(guide).toHaveAttribute('href', 'https://github.com/demo/station/blob/release/v6/docs/features/smart-swarm.md');
   });
 
@@ -218,8 +222,10 @@ describe('App', () => {
     fireEvent.click(screen.getByLabelText('Open navigation menu'));
     const backdrop = screen.getByLabelText('Close navigation overlay');
     expect(backdrop).toBeInTheDocument();
-    expect(backdrop.closest('.mobile-shell-controls')).toBeNull();
-    expect(screen.getByLabelText('Close navigation menu').closest('.mobile-shell-controls')).toHaveClass('is-open');
+    const controls = screen.getByRole('group', { name: 'Mobile navigation' });
+    expect(controls).not.toContainElement(backdrop);
+    expect(controls).toContainElement(screen.getByLabelText('Close navigation menu'));
+    expect(controls).toHaveClass('is-open');
     expect(screen.queryByLabelText('Open GCS Runtime')).not.toBeInTheDocument();
     expect(sidebar).toHaveAttribute('data-open', 'true');
     expect(await screen.findByTestId('overview')).toBeInTheDocument();

@@ -1,3 +1,4 @@
+import { ActionButton } from '../ui/ActionButton';
 import React, { useEffect, useRef, useState } from 'react';
 import { FaDownload, FaFileImport, FaUndo } from 'react-icons/fa';
 import { downloadProjectBundle, getCurrentProject, importProjectCopy, previewProjectBackup, PROJECT_TRANSFER_LIMIT_MIB } from '../../services/gcsApiService';
@@ -162,7 +163,7 @@ export default function ProjectImport({
               ? 'Backup'
               : 'Restore backup'
       }
-      busy={Boolean(busy)}
+      busy={Boolean(busy)} busyLabel={busy}
       allowDismissWhileBusy={!reviewing}
       cancelLabel={reviewing ? 'Cancel' : 'Close'}
       confirmLabel="Restore"
@@ -236,18 +237,18 @@ export default function ProjectImport({
           ) : (
             <div className="project-backup-actions">
               {workspace.project && (
-                <button type="button" className="project-backup-action" disabled={!station || busy} onClick={download}>
+                <ActionButton pendingLabel="Exporting backup…" type="button" className="project-backup-action" disabled={!station || busy} onClick={download}>
                   <FaDownload aria-hidden="true" /> Export backup
-                </button>
+                </ActionButton>
               )}
-              <button
+              <ActionButton phase={busy === 'Checking backup…' ? 'checking' : 'idle'}
                 type="button"
                 className="project-backup-action"
                 disabled={!station || busy}
                 onClick={() => picker.current?.click()}
               >
                 <FaFileImport aria-hidden="true" /> Choose backup ZIP
-              </button>
+              </ActionButton>
               {station?.previous && (
                 <button type="button" className="project-backup-action" disabled={busy} onClick={() => { setMessage(''); setPrevious(true); }}>
                   <FaUndo aria-hidden="true" /> Restore previous setup
@@ -260,7 +261,6 @@ export default function ProjectImport({
               )}
             </div>
           )}
-          {busy && <p role="status">{busy}</p>}
           {message === browserSizeLimit ? (
             <>
               <p role="status">Backup exceeds the {PROJECT_TRANSFER_LIMIT_MIB} MiB browser limit.</p>

@@ -221,6 +221,8 @@ def make_service(tmp_path, monkeypatch, *, transfer=False):
 
     monkeypatch.setattr(module, "submit_tracked_command", dispatch)
     monkeypatch.setattr(module, "POLL_SEC", 0.005)
+    monkeypatch.setattr(module, "SETTLE_SECONDS", .001)
+    monkeypatch.setattr(module, "REJOIN_SECONDS", .03)
     service = deps.swarm_return_service = SwarmReturnService(deps)
     return service, calls, rows, ids, freshen
 
@@ -593,8 +595,6 @@ async def test_inline_long_return_declined_before_motion(tmp_path, monkeypatch):
 )
 async def test_no_later_steps_or_fabricated_completion(tmp_path, monkeypatch, event):
     service, calls, rows, ids, freshen = make_service(tmp_path, monkeypatch)
-    # Isolate normal return failures from the conditional RTL path tested below.
-    monkeypatch.setattr(service, "_fallback", AsyncMock())
     req = await request(service, ids)
     original = module.submit_tracked_command
     tracker = service.deps.get_command_tracker()
@@ -610,7 +610,7 @@ async def test_no_later_steps_or_fabricated_completion(tmp_path, monkeypatch, ev
         if event == "missing_receipt":
             raise TimeoutError("Lost return receipt")
         if event == "rejected":
-            tracker.get_recovery_progress.return_value = ({}, {})
+            tracker.get_recovery_progress.return_value = ({"phase": "terminal", "status": "failed"}, {})
             tracker.get_recovery_progress.side_effect = None
         if event == "partial_land":
             tracker.get_return_results.side_effect = lambda entries: {"1": "landed"}
@@ -668,7 +668,7 @@ async def test_cancel_remaining_never_resumes_or_retargets(tmp_path, monkeypatch
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("event", ["pilot", "replacement", "flight", "land", "failsafe"])
-async def test_fallback_once_for_owned_aircraft_only(tmp_path, monkeypatch, event):
+async def test_interrupted_move_never_splits_group_into_individual_rtl(tmp_path, monkeypatch, event):
     service, calls, rows, ids, freshen = make_service(tmp_path, monkeypatch)
     for row in rows.values():
         row["system_status"] = 4
@@ -690,10 +690,6 @@ async def test_fallback_once_for_owned_aircraft_only(tmp_path, monkeypatch, even
                 rows["2"]["flight_mode"] = "LAND"
             if event == "failsafe":
                 rows["2"].update(system_status=5, flight_mode="RETURN")
-        elif command.mission_type == 104:
-            for hw in command.target_drone_ids:
-                rows[hw]["flight_mode"] = "RETURN"
-            freshen()
         return result
 
     monkeypatch.setattr(module, "submit_tracked_command", dispatch)
@@ -704,43 +700,60 @@ async def test_fallback_once_for_owned_aircraft_only(tmp_path, monkeypatch, even
     await service.task
     final = service.latest()
     assert final["state"] == "stopped"
-    assert [(c.mission_type, c.target_drone_ids) for c in calls] == [(112, ["1"]), (104, ["1", "3"])]
-    assert final["fallback_results"] == {"1": "confirmed", "2": "skipped", "3": "confirmed"}
+    assert [(c.mission_type, c.target_drone_ids) for c in calls] == [(112, ["1"])]
+    assert final["fallback_results"] == {}
     await service.start(req)
-    assert len(calls) == 2
+    assert len(calls) == 1
 
 
 @pytest.mark.asyncio
-async def test_fallback_offboard_requires_this_aircraft_execution_start(tmp_path, monkeypatch):
-    from command_tracker import CommandTracker
-
+@pytest.mark.parametrize("event", ["timeout", "land", "recover", "hold", "takeover"])
+async def test_fixed_rejoin_window_and_override(tmp_path, monkeypatch, event):
     service, calls, rows, ids, freshen = make_service(tmp_path, monkeypatch)
-    plan = await service._plan(ids)
-    tracker = CommandTracker()
-    cid = await tracker.create_command(mission_type=112, target_drones=ids)
-    await tracker.mark_submitted(cid)
-    for hw in ids:
-        await tracker.record_ack(cid, hw, category="accepted")
-        rows[hw].update(last_control_command_id=cid, flight_mode="OFFBOARD", smart_swarm_active=False)
-    capabilities = await tracker.get_callback_capabilities(cid)
-    await tracker.record_execution_start(cid, "2", callback_capability=capabilities["2"])
-    progress, _ = await tracker.get_recovery_progress(cid)
-    stub = service.deps.get_command_tracker()
-    previous = stub.get_recovery_progress.side_effect
-    stub.get_recovery_progress.side_effect = lambda key, **kw: (
-        (progress, {}) if key == cid else previous(key, **kw)
-    )
-    job = dict(
-        return_id="attempt",
-        aircraft_states=dict.fromkeys(ids, "returning"),
-        fallback_results={},
-        landed_hw_ids=[],
-        commands=[dict(command_id=cid, idempotency_key="move", mission_type=112, target_drone_ids=ids)],
-    )
-    freshen()
-    await service._fallback(job, plan, "Abort")
-    assert [c.target_drone_ids for c in calls] == [["2"]]
-    assert set(progress["execution_starts"]) == {"2"}
+    monkeypatch.setattr(module, "REJOIN_SECONDS", .15)
+    rows["3"]["flight_mode"] = "HOLD"
+    job = await service.start(await request(service, ids))
+    rid = job["return_id"]
+    async with asyncio.timeout(2):
+        while service.latest()["state"] != "rejoining":
+            freshen()
+            await asyncio.sleep(.002)
+        first = service.latest()
+        assert first["waiting_hw_ids"] == ["3"]
+        observed = await service.observe(first)
+        assert observed["aircraft_states"] == {"1": "holding", "2": "following", "3": "holding"}
+        assert first["aircraft_states"]["3"] == "following"
+        assert [c.mission_type for c in calls] == [112]
+        report = SimpleNamespace(hw_id="3", role="follower", runtime_id="child", command_id="session",
+                                 phase="holding", follow="1", revision=job["revision"])
+        assert 0 < service.recovery_hint(report)["return_rejoin_ms"] <= 150
+        report.runtime_id = "new-child"
+        assert not service.recovery_hint(report)
+        report.runtime_id = "child"
+        report.command_id = "other"
+        assert not service.recovery_hint(report)
+        if event == "land":
+            await asyncio.gather(service.land_now(rid), service.land_now(rid))
+        if event == "hold":
+            await service.supersede(ids)
+            with pytest.raises(HTTPException):
+                await service.land_now(rid)
+        if event == "takeover":
+            rows["3"]["flight_mode"] = "RETURN"
+        if event == "recover":
+            rows["3"]["flight_mode"] = "OFFBOARD"
+        while not service.task.done():
+            freshen()
+            await asyncio.sleep(.002)
+    assert service.latest()["rejoin_until_ms"] == first["rejoin_until_ms"]
+    if event in {"hold", "takeover"}:
+        assert len(calls) == 1
+        assert service.latest()["state"] in {"cancelled", "stopped"}
+    else:
+        assert [c.mission_type for c in calls] == [112, 101]
+        assert calls[-1].target_drone_ids == ids
+        assert service.latest()["state"] == "completed"
+        assert (module.now_ms() >= first["rejoin_until_ms"]) == (event == "timeout")
 
 
 @pytest.mark.asyncio
@@ -854,7 +867,7 @@ async def test_stale_wait_is_bounded_by_last_fix_not_first_failed_poll(tmp_path,
     await asyncio.wait_for(service.task, 0.6)
     assert 0.09 <= time.monotonic() - start < 0.6
     assert service.latest()["state"] == "stopped"
-    assert [(c.mission_type, c.target_drone_ids) for c in calls] == [(112, ["1"]), (104, ["2", "3"])]
+    assert [(c.mission_type, c.target_drone_ids) for c in calls] == [(112, ["1"])]
 
 
 @pytest.mark.asyncio
@@ -877,7 +890,7 @@ async def test_gap_resets_settle_dwell(tmp_path, monkeypatch):
     service, calls, rows, ids, freshen = make_service(tmp_path, monkeypatch)
     plan = await service._plan(ids)
     rows["1"]["position_lat"] = 47.0
-    service.params.PRECISION_MOVE_DEFAULT_SETTLE_TIME_SEC = 0.035
+    monkeypatch.setattr(module, "SETTLE_SECONDS", .035)
     task = asyncio.create_task(service._settle({"state": "returning"}, plan, arrival=True))
     await asyncio.sleep(0.01)
     rows["1"]["global_position_timestamp_ms"] -= 2000
@@ -908,7 +921,8 @@ async def test_rejected_return_retains_reason_and_selected_evidence(tmp_path, mo
     event = records[0].mds_extra
     assert event["event"] == "plan_rejected"
     assert event["stage"] == stage and event["target_drone_ids"] == ids
-    assert event["reason"] == rejection.value.detail and event["exception_type"] == "ValueError"
+    assert event["reason"] == rejection.value.detail and event["exception_type"] == "ReturnProblem"
+    assert event["reason_code"] == "control_changed"
     assert event["observed_at_ms"] >= rows["2"]["global_position_timestamp_ms"]
     assert event["aircraft"]["2"]["flight_mode"] == "POSITION"
     assert event["aircraft"]["2"]["last_control_command_id"] == "session"
@@ -1024,7 +1038,6 @@ async def test_land_guard_uses_current_native_owner_not_a_station_mode(tmp_path,
     from tests.test_swarm_return_formation_guard import native_follower_record
 
     service, calls, rows, ids, freshen = make_service(tmp_path, monkeypatch)
-    monkeypatch.setattr(service, "_fallback", AsyncMock())
     original = module.submit_tracked_command
     session = service.deps.get_command_tracker().get_control_relevant_commands.return_value[0]
     reports = session["swarm_runtime"]["nodes"]
@@ -1116,4 +1129,120 @@ async def test_return_marks_unconfirmed_followers_only(tmp_path, monkeypatch, mo
         session["swarm_runtime"]["nodes"][hw]["phase"] = phase
     review = await service.preview(["1", "2"])
     assert [a["hw_ids"] for a in review["advisories"] if a["code"] == "follower_data"] == [["2"]]
+    assert not calls
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("event", ["expiry", "hold", "takeover", "recover"])
+async def test_unsettled_leader_uses_one_warning_deadline_after_verified_arrival(tmp_path, monkeypatch, event):
+    service, calls, rows, ids, freshen = make_service(tmp_path, monkeypatch)
+    monkeypatch.setattr(module, "SETTLE_WARNING_SECONDS", .02)
+    monkeypatch.setattr(module, "REJOIN_SECONDS", .12)
+    rows["1"].update(position_lat=47.0, velocity_north=.18)
+    job = await service.start(await request(service, ids))
+    async with asyncio.timeout(2):
+        while service.latest()["state"] != "rejoining":
+            freshen()
+            await asyncio.sleep(.002)
+        warning = service.latest()
+        assert warning["waiting_for_settle"] and not warning["waiting_hw_ids"] and not calls
+        if event == "hold":
+            await service.supersede(ids)
+        elif event == "takeover":
+            rows["1"]["flight_mode"] = "RETURN"
+        elif event == "recover":
+            rows["1"]["velocity_north"] = 0
+        else:
+            rows["3"]["flight_mode"] = "HOLD"
+        while not service.task.done():
+            freshen()
+            await asyncio.sleep(.002)
+    final = service.get(job["return_id"])
+    assert final["rejoin_until_ms"] == warning["rejoin_until_ms"]
+    if event in {"hold", "takeover"}:
+        assert not calls and final["state"] in {"cancelled", "stopped"}
+        if event == "takeover":
+            rows["1"]["flight_mode"] = "HOLD"
+            assert (await service.observe(final))["aircraft_states"]["1"] == "takeover"
+    else:
+        assert (module.now_ms() >= warning["rejoin_until_ms"]) == (event == "expiry")
+        assert [(cmd.mission_type, cmd.target_drone_ids) for cmd in calls] == [(101, ids)]
+
+
+async def test_override_at_countdown_expiry_preempts_land(tmp_path, monkeypatch):
+    service, calls, rows, ids, freshen = make_service(tmp_path, monkeypatch)
+    rows["3"]["flight_mode"] = "HOLD"
+    check_followers = service._waiting_followers
+    expiry = asyncio.Event()
+
+    async def final_check(plan):
+        waiting = await check_followers(plan)
+        if "rejoin_until" in plan and time.monotonic() >= plan["rejoin_until"]:
+            expiry.set()
+            await asyncio.Future()  # Hold supersedes the pending final status lookup.
+        return waiting
+
+    monkeypatch.setattr(service, "_waiting_followers", final_check)
+    await service.start(await request(service, ids))
+    async with asyncio.timeout(2):
+        while not expiry.is_set():
+            freshen()
+            await asyncio.sleep(.001)
+        await service.supersede(ids)
+        await asyncio.gather(service.task, return_exceptions=True)
+    assert service.latest()["state"] == "cancelled"
+    assert [cmd.mission_type for cmd in calls] == [112]
+
+
+@pytest.mark.parametrize("stage", ["preview", "start"])
+async def test_return_after_takeoff_and_jog_has_no_swarm_to_return(tmp_path, monkeypatch, stage):
+    service, calls, rows, ids, _ = make_service(tmp_path, monkeypatch)
+    app = FastAPI()
+    app.include_router(create_swarm_runtime_router(service.deps))
+    path = "/api/v1/swarm/runtime/swarm-return"
+    payload = (await request(service, ids)).model_dump() if stage == "start" else {"target_drone_ids": ids}
+    for hw, row in rows.items():
+        row.update(smart_swarm_active=False, flight_mode="HOLD",
+                   last_control_command_id="jog" if hw == "1" else "takeoff")
+    service.deps.get_command_tracker().get_control_relevant_commands.return_value = [
+        dict(command_id="jog", mission_type=112, target_drones=["1"], status="completed",
+             phase="terminal", completed_at=rows["1"]["heartbeat_timestamp_ms"] - 10),
+    ]
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.post(path if stage == "start" else path + "/preview", json=payload)
+    assert response.status_code == 409
+    body = response.json()
+    assert isinstance(body["detail"], str)
+    assert body["recovery"] == dict(code="swarm_inactive", message="Swarm is off.", hw_ids=["1"],
+                                    actions=["start", "rtl", "land", "holdAll"])
+    assert not calls and not service.jobs
+
+
+@pytest.mark.parametrize("change,code", [
+    ({"smart_swarm_active": None}, "session_unknown"),
+    ({"smart_swarm_active": False, "heartbeat_timestamp_ms": 1}, "telemetry_delayed"),
+    ({"smart_swarm_active": False, "flight_mode": "RETURN"}, "mode_changed"),
+    ({"launch_reference": None}, "launch_unavailable"),
+    ({"follow_mode": 2}, "configuration_changed"),
+    ({"velocity_north": float("nan")}, "telemetry_delayed"),
+])
+async def test_return_reasons_distinguish_inactive_from_unknown_or_overridden(tmp_path, monkeypatch, change, code):
+    service, calls, rows, ids, _ = make_service(tmp_path, monkeypatch)
+    rows["1"].update(change)
+    with pytest.raises(module.ReturnConflict) as rejection:
+        await service.preview(ids)
+    assert rejection.value.problem.code == code
+    assert rejection.value.problem.hw_ids == ["1"]
+    assert not calls
+
+
+async def test_return_progress_does_not_infer_follower_tracking_from_the_plan(tmp_path, monkeypatch):
+    service, calls, rows, ids, _ = make_service(tmp_path, monkeypatch)
+    job = dict(state="approaching", commands=[], leader_hw_id="1", target_drone_ids=ids,
+               aircraft_states={"1": "returning", "2": "following", "3": "following"})
+    rows["2"].update(flight_mode="HOLD")
+    rows["3"].update(telemetry_available=False)
+    observed = await service.observe(job)
+    assert observed["aircraft_states"] == {"1": "approaching", "2": "holding", "3": "unconfirmed"}
+    assert job["aircraft_states"]["2"] == "following"
     assert not calls

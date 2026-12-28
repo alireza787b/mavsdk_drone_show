@@ -1,5 +1,5 @@
 artifact: simurgh_openapi_tool_candidates
-candidate_count: 306
+candidate_count: 307
 candidates:
 - callable: false
   classification:
@@ -10568,6 +10568,46 @@ candidates:
     - mission_state
     recommended_registry_exposure: candidate_exclude_or_guard_after_review
     review_reasons:
+    - keyword:land
+    - non_get_method
+  has_request_body: false
+  id: candidate.gcs.post.api.v1.swarm.runtime.swarm.return.by.return.id.land.now
+  parameters:
+  - description: ''
+    in: path
+    name: return_id
+    required: true
+    schema:
+      title: Return Id
+      type: string
+  promotion_contract:
+    loaded_by_default_registry: false
+    requires_docs: true
+    requires_human_review: true
+    requires_policy_review: true
+    requires_tests: true
+  registry_candidate:
+    default_callable: false
+    default_exposure: exclude
+    reviewed_registry_entry_required: true
+  response_schema: {}
+  review_status: needs_review
+  source:
+    method: POST
+    operation_id: land_now_api_v1_swarm_runtime_swarm_return__return_id__land_now_post
+    path: /api/v1/swarm/runtime/swarm-return/{return_id}/land-now
+    summary: Land Now
+    tags:
+    - Smart Swarm
+- callable: false
+  classification:
+    default_registry_exposure: exclude
+    eligible_read_only_mcp_candidate: false
+    inferred_risk_class: operate
+    inferred_sensitivity:
+    - mission_state
+    recommended_registry_exposure: candidate_exclude_or_guard_after_review
+    review_reasons:
     - non_get_method
     - request_body_present
   has_request_body: true
@@ -12423,9 +12463,9 @@ policy:
 schema_version: 1
 source:
   openapi: 3.1.0
-  openapi_sha256: 15b8218687774d622e1117eeb97b8f55bd51556c813b555e4983d6d87207ff1c
+  openapi_sha256: e75c4301310d27f7fd84fb18ccc2ea5605ff163dcec5c928ee9abef4ba846892
   title: GCS Server API
-  version: '6.4'
+  version: '6.6'
 summary:
   registry_coverage:
     eligible_read_only_candidate_count: 85
