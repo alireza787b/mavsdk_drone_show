@@ -362,11 +362,11 @@ describe('EnvironmentsPage', () => {
       fireEvent.click(await screen.findByRole('button', { name: 'Fleet nodes' }));
       await screen.findByText('Board-local overrides');
       const summary = await screen.findByText('Unregistered keys (1)');
-      expect(summary.closest('details')).not.toHaveAttribute('open');
+      expect(screen.getByText('CUSTOM_EXTERNAL_KEY')).not.toBeVisible();
       expect(screen.getByText('Configuration binding needs repair.')).toBeVisible();
       expect(screen.queryByText('Node local.env contains unregistered keys.')).not.toBeInTheDocument();
       fireEvent.click(summary);
-      expect(screen.getByText('CUSTOM_EXTERNAL_KEY')).toBeInTheDocument();
+      expect(screen.getByText('CUSTOM_EXTERNAL_KEY')).toBeVisible();
     });
   });
 
@@ -1092,7 +1092,7 @@ describe('EnvironmentsPage', () => {
       await importProfile({ ...paths, MDS_ULOG_PROXY_TIMEOUT_SEC: 45 });
       const review = await screen.findByRole('dialog', { name: 'Review ground station settings' });
       const group = within(review).getByText('Credential paths · Keep all 4');
-      expect(group.parentElement).not.toHaveAttribute('open');
+      expect(within(review).getByLabelText(`Include ${pathKeys[0]}`)).not.toBeVisible();
       fireEvent.click(group);
       for (const name of pathKeys) {
         expect(within(review).getByRole('checkbox', { name: `Include ${name}` })).not.toBeChecked();
