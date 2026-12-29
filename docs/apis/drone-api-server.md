@@ -71,6 +71,23 @@ Use [api-modernization-blueprint.md](./api-modernization-blueprint.md) only for
 migration history; this document and the generated OpenAPI schema describe the
 current node contract.
 
+### Precision Move admission
+
+The companion accepts one Precision Move (112) at a time. A distinct move
+during a pending or running move receives a rejected acknowledgement with
+`E203`. The current controller keeps ownership. A Smart Swarm leader may keep
+publishing while moving, but another vehicle controller on that leader must
+finish first. Repeating a command ID with the same payload retrieves its
+existing result, including a rejection. Send a new move only after reviewing
+the outcome. Hold, Land and direct RTL retain their normal preemption paths.
+
+Dashboard manual moves supply `expected_move_owner`, the aircraft's observed
+`last_control_command_id` or an empty string when there was no owner. A
+confirmed preceding move can supply its ID while telemetry catches up.
+The companion rejects a mismatch at installation, including a delayed Move
+that arrives after Hold. Existing callers can omit this field. Managed Return
+uses its own guards.
+
 ### Managed Return landing admission
 
 Follower Land in Managed Return keeps the original wire payload and idempotency

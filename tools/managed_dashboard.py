@@ -4,6 +4,7 @@
 import argparse
 import fcntl
 import hashlib
+from http.client import HTTPConnection
 from html.parser import HTMLParser
 import json
 import os
@@ -24,6 +25,7 @@ else:
 
 APP = Path("app/dashboard/drone-dashboard")
 CONFIG_PATH = "/mds-runtime-config.js"
+MAX_SERVED_ASSET_BYTES = 32 * 1024 * 1024
 
 
 class _Scripts(HTMLParser):
@@ -65,7 +67,8 @@ def bound_runtime_script(build=None):
 
 
 def _git(repo, *args):
-    return subprocess.check_output(["git", "-C", repo, *args], text=True, stderr=subprocess.DEVNULL).strip()
+    return subprocess.check_output(["git", "-C", repo, *args], text=True,
+                                   stderr=subprocess.DEVNULL, timeout=5).strip()
 
 
 def _prebuilt(repo):
@@ -212,6 +215,35 @@ def select_build(repo, command, *, require_prebuilt=False, force=False):
         return found or _build(repo, cache, files, metadata, fingerprint)
 
 
+def verify_served_build(repo, port):
+    """Compare the local HTTP entry points with the current verified build."""
+    if isinstance(port, bool) or not isinstance(port, int) or not 1 <= port <= 65535:
+        raise ValueError("Invalid dashboard port")
+    build = select_build(Path(repo), "locate")
+    expected_index = (build / "index.html").read_bytes()
+    scripts = _Scripts()
+    scripts.feed(expected_index.decode("utf-8"))
+    paths = [script["src"] for script in scripts.scripts
+             if re.fullmatch(r"/static/js/[^/]+\.js", script["src"] or "")]
+    expected = {"/index.html": expected_index, CONFIG_PATH: bound_runtime_script(build),
+                **{path: (build / path[1:]).read_bytes() for path in paths}}
+    hashes = {}
+    for path, content in expected.items():
+        if len(content) > MAX_SERVED_ASSET_BYTES:
+            raise ValueError("Dashboard entry point exceeds the verification limit")
+        connection = HTTPConnection("127.0.0.1", port, timeout=2)
+        try:
+            connection.request("GET", path, headers={"Accept-Encoding": "identity", "Cache-Control": "no-cache"})
+            response = connection.getresponse()
+            received = response.read(len(content) + 1)
+            if response.status != 200 or received != content:
+                raise ValueError("Served dashboard differs from the verified build or public settings")
+            hashes[path] = hashlib.sha256(received).hexdigest()
+        finally:
+            connection.close()
+    return {"index_sha256": hashes["/index.html"], "runtime_config_sha256": hashes[CONFIG_PATH]}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -220,16 +252,27 @@ def main():
     options.add_argument("--require-prebuilt", action="store_true")
     commands.add_parser("locate")
     commands.add_parser("check-config")
+    verify = commands.add_parser("verify-served")
+    verify.add_argument("--port", type=int, required=True)
+    verify.add_argument("--commit", required=True)
     args = parser.parse_args()
     try:
-        if args.command == "check-config":
+        if args.command == "verify-served":
+            repo = Path(__file__).resolve().parents[1]
+            if not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", args.commit) or _git(repo, "rev-parse", "HEAD") != args.commit:
+                raise ValueError("Dashboard source changed after worker startup")
+            hashes = verify_served_build(repo, args.port)
+            if _git(repo, "rev-parse", "HEAD") != args.commit:
+                raise ValueError("Dashboard source changed during verification")
+            print(json.dumps(hashes))
+        elif args.command == "check-config":
             bound_runtime_script()
         else:
             print(select_build(Path(__file__).resolve().parents[1], args.command,
                                require_prebuilt=getattr(args, "require_prebuilt", False),
                                force=getattr(args, "force", False)))
         return 0
-    except (OSError, ValueError, subprocess.CalledProcessError) as exc:
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
         print(f"Dashboard: {exc}", file=sys.stderr)
         return 1
 

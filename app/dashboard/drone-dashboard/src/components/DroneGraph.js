@@ -1,12 +1,16 @@
 import React, { useEffect, useMemo, useRef } from 'react';
 import CytoscapeComponent from 'react-cytoscapejs';
+import { useAircraftMenu } from './AircraftMenu';
 import { formatCompactDroneIdentity } from '../utilities/missionIdentityUtils';
 import { getPlotThemeColors } from '../utilities/plotThemeColors';
 import '../styles/DroneGraph.css';
 import '../styles/SwarmFormation3D.css';
 
-function buildGraphElements(drones, aircraftLabels = {}) {
+function buildGraphElements(drones, aircraftLabels = {}, selectedId, relationships) {
+  const branch = (id) => relationships?.upstream.has(id) ? 'is-upstream'
+    : relationships?.downstream.has(id) ? 'is-downstream' : '';
   const nodes = drones.map((drone) => ({
+    classes: drone.hw_id === selectedId ? 'is-selected' : branch(drone.hw_id),
     data: (() => {
       const compactIdentity = formatCompactDroneIdentity(drone.pos_id, drone.hw_id, `H${drone.hw_id}`);
       const primaryLabel = String(drone.alias || drone.callsign || '').trim();
@@ -16,7 +20,7 @@ function buildGraphElements(drones, aircraftLabels = {}) {
 
       return {
         id: String(drone.hw_id),
-        label,
+        label: drone.role === 'topLeader' ? `★\n${label}` : label,
         role: drone.role,
         warningState: drone.hasWarnings ? 'attention' : 'clear',
         roleSwapState: drone.isRoleSwap ? 'swap' : 'native',
@@ -27,6 +31,7 @@ function buildGraphElements(drones, aircraftLabels = {}) {
   const edges = drones
     .filter((drone) => drone.follow !== '0' && drone.followTargetExists && drone.follow !== drone.hw_id)
     .map((drone) => ({
+      classes: drone.hw_id === selectedId ? 'is-upstream' : branch(drone.hw_id),
       data: {
         id: `${drone.follow}-${drone.hw_id}`,
         source: drone.follow,
@@ -38,31 +43,17 @@ function buildGraphElements(drones, aircraftLabels = {}) {
   return [...nodes, ...edges];
 }
 
-function applySelectionClasses(cy, selectedDroneId) {
-  cy.nodes().removeClass('is-selected is-upstream is-downstream');
-  cy.edges().removeClass('is-upstream is-downstream');
-
-  if (!selectedDroneId) {
-    return;
-  }
-
-  const node = cy.getElementById(String(selectedDroneId));
-  if (!node || node.length === 0) {
-    return;
-  }
-
-  node.addClass('is-selected');
-  node.predecessors().addClass('is-upstream');
-  node.successors().addClass('is-downstream');
-}
-
-function DroneGraph({ swarmData, selectedDroneId, onSelectDrone, active = true, aircraftLabels }) {
+function DroneGraph({ swarmData, selectedDroneId, onSelectDrone, active = true, aircraftLabels, relationships }) {
+  const menu = useAircraftMenu();
   const cyRef = useRef(null);
-  const membershipRef = useRef('');
+  const topologyRef = useRef('');
   const themeColors = getPlotThemeColors();
 
-  const graphElements = useMemo(() => buildGraphElements(swarmData, aircraftLabels), [swarmData, aircraftLabels]);
-  const membership = swarmData.map((drone) => String(drone.hw_id)).sort().join(',');
+  const graphElements = useMemo(
+    () => buildGraphElements(swarmData, aircraftLabels, String(selectedDroneId), relationships),
+    [swarmData, aircraftLabels, selectedDroneId, relationships],
+  );
+  const topology = swarmData.map((drone) => `${drone.hw_id}:${drone.follow}`).sort().join(',');
 
   useEffect(() => {
     if (!active) return undefined;
@@ -72,17 +63,13 @@ function DroneGraph({ swarmData, selectedDroneId, onSelectDrone, active = true, 
 
   useEffect(() => {
     const cy = cyRef.current;
-    if (!cy) {
-      return undefined;
-    }
+    // The relationship layout changes when a branch changes. Geometry edits
+    // and label toggles retain the operator's zoom and camera position.
+    if (!cy || !active || topologyRef.current === topology) return undefined;
+    topologyRef.current = topology;
     const topLeaderIds = swarmData
       .filter((drone) => drone.role === 'topLeader')
       .map((drone) => drone.hw_id);
-
-    // react-cytoscapejs diffs elements. Do not destroy node positions, zoom or
-    // selection for an offset/label change in another linked view.
-    if (membershipRef.current === membership) return undefined;
-    membershipRef.current = membership;
     cy.layout({
       name: 'breadthfirst',
       directed: true,
@@ -96,34 +83,28 @@ function DroneGraph({ swarmData, selectedDroneId, onSelectDrone, active = true, 
     cy.fit(undefined, 36);
 
     return undefined;
-  }, [membership, swarmData]);
+  }, [active, topology, swarmData]);
 
   useEffect(() => {
     const cy = cyRef.current;
-    if (!cy) {
-      return undefined;
-    }
-
-    applySelectionClasses(cy, selectedDroneId);
-    return undefined;
-  }, [selectedDroneId, graphElements]);
-
-  useEffect(() => {
-    const cy = cyRef.current;
-    if (!cy) {
-      return undefined;
-    }
-
-    const handleTap = (event) => {
-      onSelectDrone(event.target.id());
+    if (!cy || !active) return undefined;
+    const handleTap = (event) => { if (!menu.active) onSelectDrone(event.target.id()); };
+    const handleContextMenu = (event) => {
+      const originalEvent = event.originalEvent;
+      if (!originalEvent) return;
+      const touch = originalEvent.changedTouches?.[0];
+      if (event.type === 'taphold' && !touch) return;
+      menu.open(event.target.id(), touch ? {
+        clientX: touch.clientX, clientY: touch.clientY, target: originalEvent.target,
+      } : originalEvent);
     };
-
     cy.on('tap', 'node', handleTap);
-
+    cy.on('cxttap taphold', 'node', handleContextMenu);
     return () => {
       cy.removeListener('tap', 'node', handleTap);
+      cy.removeListener('cxttap taphold', 'node', handleContextMenu);
     };
-  }, [onSelectDrone]);
+  }, [active, menu, onSelectDrone]);
 
   const stylesheet = [
     {
@@ -210,23 +191,34 @@ function DroneGraph({ swarmData, selectedDroneId, onSelectDrone, active = true, 
       },
     },
     {
-      selector: 'node.is-upstream, edge.is-upstream',
+      selector: 'node.is-upstream',
       style: {
-        'background-color': themeColors.primary,
-        'border-color': themeColors.primaryHover,
-        'line-color': themeColors.primary,
-        'target-arrow-color': themeColors.primary,
-        'opacity': 1,
+        'border-color': themeColors.primary,
+        'border-width': 4,
       },
     },
     {
-      selector: 'node.is-downstream, edge.is-downstream',
+      selector: 'edge.is-upstream',
       style: {
-        'background-color': themeColors.primaryHover,
-        'border-color': themeColors.primaryHover,
-        'line-color': themeColors.primaryHover,
-        'target-arrow-color': themeColors.primaryHover,
-        'opacity': 1,
+        'line-color': themeColors.primary,
+        'target-arrow-color': themeColors.primary,
+        'width': 5,
+      },
+    },
+    {
+      selector: 'node.is-downstream',
+      style: {
+        'border-color': themeColors.accent,
+        'border-width': 4,
+      },
+    },
+    {
+      selector: 'edge.is-downstream',
+      style: {
+        'line-color': themeColors.accent,
+        'target-arrow-color': themeColors.accent,
+        'width': 5,
+        'line-style': 'dashed',
       },
     },
     {
@@ -257,6 +249,7 @@ function DroneGraph({ swarmData, selectedDroneId, onSelectDrone, active = true, 
         layout={{ name: 'preset' }}
         stylesheet={stylesheet}
         style={{ width: '100%', height: '420px' }}
+        autoungrabify={true}
         minZoom={0.3}
         maxZoom={2.4}
       />

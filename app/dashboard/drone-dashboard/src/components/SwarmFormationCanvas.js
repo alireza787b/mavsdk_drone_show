@@ -1,10 +1,13 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useAircraftMenu } from './AircraftMenu';
 import { AircraftSilhouette } from './SwarmAircraftSymbol';
 import { formationViewLabels, moveAssignmentInPlane, projectFormationPoint, resolveFormationPositions } from '../utilities/swarmFormationGeometry';
 import '../styles/SwarmFormationCanvas.css';
 
 const WIDTH = 760, HEIGHT = 480;
 const EMPTY = {};
+const AIRCRAFT_HIT_RADIUS = 23;
+const TOUCH_DRAG_DISTANCE = 8;
 const clampScale = (value) => Math.max(0.02, Math.min(500, value));
 function fitCamera(points, width = WIDTH, height = HEIGHT) {
   const xs = points.map((p) => p.x), ys = points.map((p) => p.y);
@@ -13,7 +16,8 @@ function fitCamera(points, width = WIDTH, height = HEIGHT) {
   return { x: (minX + maxX) / 2, y: (minY + maxY) / 2, scale: clampScale(Math.min(Math.max(80, width - 120) / (maxX - minX), Math.max(80, height - 120) / (maxY - minY))) };
 }
 
-export default function SwarmFormationCanvas({ assignments, configData = [], clusterId, selectedId, onSelect, onAssignmentChange, previewHeadings = EMPTY, plane = 'top', onEditBegin, onEditEnd, viewFrame = 'ned', viewHeading = 0, aircraftLabels = EMPTY, compact = false, linkedViews = false, viewportCommand = null, onViewportCommand, readOnly = false, overlayPositions = [], showFormation = true, labelPolicy = 'all' }) {
+export default function SwarmFormationCanvas({ assignments, configData = [], clusterId, selectedId, onSelect, onAssignmentChange, previewHeadings = EMPTY, plane = 'top', onEditBegin, onEditEnd, viewFrame = 'ned', viewHeading = 0, aircraftLabels = EMPTY, compact = false, sharedViewportControls = false, linkedViews = false, viewportCommand = null, onViewportCommand, readOnly = false, overlayPositions = [], showFormation = true, labelPolicy = 'all', relationships }) {
+  const menu = useAircraftMenu();
   const svgRef = useRef(null), gesture = useRef(null), cameras = useRef({});
   const [viewport, setViewport] = useState({ width: WIDTH, height: HEIGHT });
   const { width, height } = viewport;
@@ -45,19 +49,22 @@ export default function SwarmFormationCanvas({ assignments, configData = [], clu
   useEffect(() => {
     const svg = svgRef.current;
     if (!svg || typeof ResizeObserver === 'undefined') return undefined;
-    let measured = false;
+    let measured;
     const observer = new ResizeObserver(([entry]) => {
       const bounds = entry.contentRect;
       if (bounds.width > 0 && bounds.height > 0) {
         setViewport({ width: bounds.width, height: bounds.height });
-        if (!measured) setCamera(fitCamera(latestPoints.current, bounds.width, bounds.height));
-        measured = true;
+        const previous = measured && fitCamera(latestPoints.current, measured.width, measured.height);
+        const next = fitCamera(latestPoints.current, bounds.width, bounds.height);
+        setCamera(current => !previous || (current.x === previous.x && current.y === previous.y
+          && current.scale === previous.scale) ? next : current);
+        measured = bounds;
       }
     });
     observer.observe(svg);
     return () => observer.disconnect();
   // A deliberate Single/Four-view transition needs a fit at its new size.
-  // Normal edits and later resizes retain the operator's camera.
+  // Keep manual pan and zoom when a fitted view changes size.
   }, [scene.error, compact]);
   const executeViewportCommand = (action) => {
     if (action === 'fit') setCamera(fitCamera(fitPoints, width, height));
@@ -95,23 +102,48 @@ export default function SwarmFormationCanvas({ assignments, configData = [], clu
     if (active.kind === 'move') {
       if (cancelled) onAssignmentChange?.(active.id, { offset_x: active.original.offset_x, offset_y: active.original.offset_y, offset_z: active.original.offset_z });
       onEditEnd?.({ cancelled });
-    } else if (cancelled) setCamera(active.camera);
+    } else if (active.kind === 'pan' && cancelled) setCamera(active.camera);
+  };
+  const startMove = (active, pointerId) => {
+    active.kind = 'move';
+    setMoving(active.id);
+    onEditBegin?.();
+    svgRef.current?.setPointerCapture?.(pointerId);
   };
   const begin = (event, entry) => {
-    if (event.button !== 0 || gesture.current) return;
+    if (event.button !== 0 || gesture.current || menu.active) return;
     const start = pointFromEvent(event); if (!start) return;
     event.preventDefault(); event.stopPropagation();
     const id = entry && String(entry.hw_id);
     if (id) onSelect?.(id);
-    if (!readOnly && tool === 'select' && entry && String(entry.follow) !== '0') {
-      gesture.current = { kind: 'move', id, original: { ...entry }, start, camera: { ...camera }, heading: previewHeadings[String(entry.follow)] || 0, plane, viewFrame, viewHeading };
-      setMoving(id); onEditBegin?.();
-    } else if (!entry || tool === 'pan') gesture.current = { kind: 'pan', start, camera: { ...camera } };
-    if (gesture.current) svgRef.current?.setPointerCapture?.(event.pointerId);
+    if (!readOnly && onAssignmentChange && tool === 'select' && entry && String(entry.follow) !== '0') {
+      gesture.current = {
+        kind: 'pending', id, original: { ...entry }, start, camera: { ...camera },
+        heading: previewHeadings[String(entry.follow)] || 0, plane, viewFrame, viewHeading,
+        clientX: event.clientX, clientY: event.clientY, pointerId: event.pointerId,
+      };
+      if (event.pointerType !== 'touch' && event.pointerType !== 'pen') startMove(gesture.current, event.pointerId);
+    } else if (!entry || tool === 'pan') {
+      const deferPan = entry && !readOnly && ['touch', 'pen'].includes(event.pointerType);
+      gesture.current = {
+        kind: deferPan ? 'pending-pan' : 'pan', start, camera: { ...camera },
+        clientX: event.clientX, clientY: event.clientY, pointerId: event.pointerId,
+      };
+      if (!deferPan) svgRef.current?.setPointerCapture?.(event.pointerId);
+    }
   };
   const move = (event) => {
     const active = gesture.current, point = pointFromEvent(event);
-    if (!active || !point) return;
+    if (!active || !point || active.pointerId !== event.pointerId) return;
+    if (menu.active) { finish(true); return; }
+    if (active.kind === 'pending' || active.kind === 'pending-pan') {
+      if (Math.hypot(event.clientX - active.clientX, event.clientY - active.clientY) <= TOUCH_DRAG_DISTANCE) return;
+      if (active.kind === 'pending') startMove(active, event.pointerId);
+      else {
+        active.kind = 'pan';
+        svgRef.current?.setPointerCapture?.(event.pointerId);
+      }
+    }
     const dx = (point.x - active.start.x) / active.camera.scale;
     const dy = -(point.y - active.start.y) / active.camera.scale;
     if (active.kind === 'pan') setCamera({ ...active.camera, x: active.camera.x - dx, y: active.camera.y - dy });
@@ -122,7 +154,7 @@ export default function SwarmFormationCanvas({ assignments, configData = [], clu
     if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onSelect?.(String(entry.hw_id)); return; }
     const directions = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] };
     const direction = directions[event.key];
-    if (readOnly || !direction || String(entry.follow) === '0' || gesture.current) return;
+    if (readOnly || !onAssignmentChange || !direction || String(entry.follow) === '0' || gesture.current) return;
     event.preventDefault(); event.stopPropagation();
     const step = event.shiftKey ? 1 : 0.1;
     onSelect?.(String(entry.hw_id)); onEditBegin?.();
@@ -134,15 +166,13 @@ export default function SwarmFormationCanvas({ assignments, configData = [], clu
   const origin = toScreen({ x: 0, y: 0 });
   const byId = Object.fromEntries(points.map((point) => [point.id, point]));
   const selected = points.find((point) => point.id === String(selectedId));
-  const descendants = new Set();
-  points.forEach((point) => {
-    let parent = String(point.follow);
-    const visited = new Set();
-    while (byId[parent] && !visited.has(parent)) {
-      if (parent === String(selectedId)) { descendants.add(point.id); break; }
-      visited.add(parent); parent = String(byId[parent].follow);
-    }
-  });
+  const relationship = (id) => relationships?.upstream.has(id) ? 'is-upstream'
+    : relationships?.downstream.has(id) ? 'is-downstream' : '';
+  const menuIds = (point, screenPoint) => [point.id, ...points.filter((candidate) => {
+    if (candidate.id === point.id) return false;
+    const position = toScreen(candidate);
+    return Math.hypot(position.x - screenPoint.x, position.y - screenPoint.y) <= AIRCRAFT_HIT_RADIUS;
+  }).map((candidate) => candidate.id)];
   const labelFor = (entry) => {
     const config = configData.find((item) => String(item.hw_id) === String(entry.hw_id));
     return aircraftLabels[String(entry.hw_id)] || config?.callsign || config?.alias || entry.callsign || `Drone ${entry.hw_id}`;
@@ -153,14 +183,19 @@ export default function SwarmFormationCanvas({ assignments, configData = [], clu
       {!readOnly && <><button type="button" aria-pressed={tool === 'select'} onClick={() => setTool('select')}>Select</button>
       <button type="button" aria-pressed={tool === 'pan'} onClick={() => setTool('pan')}>Pan</button></>}
       {!readOnly && <span className="swarm-formation-canvas__tool-divider" />}
-      <button type="button" aria-label="Zoom out" onClick={() => linkedViews ? onViewportCommand?.('zoom-out') : zoom(0.8)}>−</button>
+      {!sharedViewportControls && <><button type="button" aria-label="Zoom out" onClick={() => linkedViews ? onViewportCommand?.('zoom-out') : zoom(0.8)}>−</button>
       <button type="button" aria-label="Zoom in" onClick={() => linkedViews ? onViewportCommand?.('zoom-in') : zoom(1.25)}>+</button>
       <button type="button" onClick={() => linkedViews ? onViewportCommand?.('fit') : (!gesture.current && executeViewportCommand('fit'))}>Fit</button>
-      <button type="button" disabled={!selected} onClick={() => linkedViews ? onViewportCommand?.('focus') : (!gesture.current && executeViewportCommand('focus'))}>Focus</button>
+      <button type="button" disabled={!selected} onClick={() => linkedViews ? onViewportCommand?.('focus') : (!gesture.current && executeViewportCommand('focus'))}>Focus</button></>}
       <span className="swarm-formation-canvas__scale">{spacing.toPrecision(1)} m grid · {plane === 'top' ? `${axes.axis1} ↑ / ${axes.axis2} →` : `Up ↑ / ${plane === 'north-up' ? axes.axis1 : axes.axis2} →`}</span>
     </div>
     {scene.error ? <div role="status" className="swarm-formation-canvas__empty">Fix the follow chain to preview this formation.</div> : <svg ref={svgRef} viewBox={`0 0 ${width} ${height}`} role="group" aria-label={`${readOnly ? 'Capture' : 'Editable swarm'} ${plane === 'top' ? 'top' : plane === 'east-up' ? 'front' : 'side'} view`} tabIndex={0}
-      onPointerDown={(event) => begin(event, null)} onPointerMove={move} onPointerUp={() => finish(false)} onPointerCancel={() => finish(true)} onLostPointerCapture={() => finish(true)}>
+      onPointerDown={(event) => begin(event, null)} onPointerMove={move}
+      onPointerUp={(event) => { if (gesture.current?.pointerId === event.pointerId) finish(false); }}
+      onPointerCancel={(event) => { if (gesture.current?.pointerId === event.pointerId) finish(true); }}
+      onLostPointerCapture={(event) => {
+        if (event.target === svgRef.current && gesture.current?.pointerId === event.pointerId) finish(true);
+      }}>
       <defs><pattern id={patternId} width={grid} height={grid} x={origin.x} y={origin.y} patternUnits="userSpaceOnUse"><path d={`M ${grid} 0 L 0 0 0 ${grid}`} fill="none" stroke="currentColor" strokeOpacity=".3" /></pattern></defs>
       <rect width={width} height={height} fill={`url(#${patternId})`} />
       <line className="swarm-formation-canvas__axis" x1={origin.x} x2={origin.x} y1={0} y2={height} />
@@ -168,14 +203,25 @@ export default function SwarmFormationCanvas({ assignments, configData = [], clu
       {showFormation && points.map((point) => {
         const parent = byId[String(point.follow)]; if (!parent) return null;
         const a = toScreen(parent), b = toScreen(point);
-        return <line key={`edge-${point.id}`} className="swarm-formation-canvas__link" x1={a.x} y1={a.y} x2={b.x} y2={b.y} />;
+        const emphasis = relationships && point.id === String(selectedId) ? 'is-upstream' : relationship(point.id);
+        return <line role="presentation" key={`edge-${point.id}`} className={`swarm-formation-canvas__link ${emphasis}`}
+          x1={a.x} y1={a.y} x2={b.x} y2={b.y} />;
       })}
       {showFormation && points.map((point) => {
         const position = toScreen(point), leader = String(point.follow) === '0';
+        const bindMenu = (at) => menu.bind(menuIds(point, at || position), () => finish(true));
+        const menuHandlers = readOnly ? {} : bindMenu(position);
         return <g key={point.id} role="button" tabIndex={0} aria-label={`${labelFor(point)}, ${leader ? 'leader origin' : 'formation position'}`} aria-pressed={point.id === String(selectedId)}
-          className={`swarm-formation-canvas__node ${leader ? 'is-leader' : ''} ${point.id === String(selectedId) ? 'is-selected' : ''} ${descendants.has(point.id) ? 'is-descendant' : ''} ${moving === point.id ? 'is-moving' : ''}`}
-          transform={`translate(${position.x} ${position.y})`} onPointerDown={(event) => begin(event, point)} onClick={() => onSelect?.(point.id)} onKeyDown={(event) => nudge(event, point)}>
-          <circle className="swarm-formation-canvas__hit" r={23} />
+          className={`swarm-formation-canvas__node ${leader ? 'is-leader' : ''} ${point.id === String(selectedId) ? 'is-selected' : ''} ${relationship(point.id)} ${moving === point.id ? 'is-moving' : ''}`}
+          {...menuHandlers} transform={`translate(${position.x} ${position.y})`}
+          onContextMenu={readOnly ? undefined : (event) => bindMenu(pointFromEvent(event)).onContextMenu?.(event)}
+          onPointerDownCapture={readOnly ? undefined : (event) => bindMenu(pointFromEvent(event)).onPointerDownCapture?.(event)}
+          onPointerDown={(event) => begin(event, point)} onClick={() => onSelect?.(point.id)}
+          onKeyDown={(event) => {
+            menuHandlers.onKeyDown?.(event);
+            if (!event.defaultPrevented) nudge(event, point);
+          }}>
+          <circle className="swarm-formation-canvas__hit" r={AIRCRAFT_HIT_RADIUS} />
           <AircraftSilhouette />
           {(labelPolicy === 'all' || point.id === String(selectedId)) && <text y={-31} textAnchor="middle">{leader ? '★ ' : ''}{labelFor(point)}</text>}
         </g>;

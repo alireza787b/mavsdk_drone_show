@@ -4,7 +4,6 @@ from __future__ import annotations
 import time
 from contextlib import nullcontext
 
-from fastapi import HTTPException
 
 from src.smart_swarm_contract import normalize_topology, topology_revision
 
@@ -77,22 +76,3 @@ def changed_formation_ids(before, after):
         if expanded == changed:
             return changed
         changed = expanded
-
-
-async def validate_apply_observation(deps, before, after, acknowledged_unavailable):
-    """Confirm known reachability gaps; do not promise network-atomic delivery."""
-    changed = changed_formation_ids(before, after)
-    if not changed:
-        return
-    status = await formation_status(deps, before)
-    after_status = await formation_status(deps, after)
-    unavailable = sorted(changed & (set(status["unavailable_hw_ids"]) | set(after_status["unavailable_hw_ids"])), key=int)
-    if set(unavailable) - set(acknowledged_unavailable):
-        raise HTTPException(409, {"code": "unavailable_confirmation_required",
-                                  "message": "Some aircraft are not reachable. Apply for when they reconnect?",
-                                  "unavailable_hw_ids": unavailable})
-    pending = [n["hw_id"] for n in status["nodes"] if n["active"] and n["update_pending"]]
-    if pending:
-        raise HTTPException(409, {"code": "formation_apply_pending",
-                                  "message": "The previous formation is not yet confirmed. Retry after readback or stop the swarm.",
-                                  "pending_hw_ids": pending})

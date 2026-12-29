@@ -1,19 +1,24 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { FaCompressArrowsAlt, FaMinus, FaPlus } from 'react-icons/fa';
-import { formationViewLabels } from '../utilities/swarmFormationGeometry';
+import { formationViewLabels, moveAssignmentInPlane } from '../utilities/swarmFormationGeometry';
 import { fitPreviewCamera, INITIAL_PREVIEW_CAMERA, previewZoom, projectPreviewPoint } from '../utilities/formationPreviewCamera';
 import { AircraftSilhouette } from './SwarmAircraftSymbol';
 
 const VIEWS = { '3d': '3D', top: 'Top', front: 'Front', side: 'Side' };
 
-/** Read-only, GPU-independent 3D overview. One coordinate model for every view. */
+/** Camera gestures stay separate from the selected follower's flat-view drag. */
 export default function SwarmCaptureScene({ entries, headings, positions, overlays, labels, selectedId, onSelect,
-  frame, heading, captureId, heightReference }) {
+  frame, heading, captureId, heightReference, editor }) {
   const [view, setView] = useState('3d');
   const [camera, setCamera] = useState(INITIAL_PREVIEW_CAMERA);
   const [size, setSize] = useState({ width: 800, height: 400 });
   const svg = useRef(null), pointers = useRef(new Map()), gesture = useRef(null);
   const moved = useRef(false);
+  const editing = Boolean(editor);
+  const draggable = editing && !editor.disabled && view !== '3d' ? editor.id : null;
+  useEffect(() => {
+    if (editing) setView(current => current === '3d' ? 'top' : current);
+  }, [editing]);
   const project = p => projectPreviewPoint(p, view, camera, frame, heading);
   const points = Object.entries(positions).map(([id, p]) => ({ id, ...project(p) }));
   const livePoints = overlays.map(p => ({ ...p, ...project(p) }));
@@ -45,9 +50,19 @@ export default function SwarmCaptureScene({ entries, headings, positions, overla
     if (![0, 1, 2].includes(event.button)) return;
     event.preventDefault();
     if (!pointers.current.size) moved.current = false;
+    if (gesture.current?.row) gesture.current.end({ cancelled: true });
+    const moveFollower = draggable && !pointers.current.size && event.button === 0 && !event.shiftKey
+      && event.target.closest('[data-draggable]')?.dataset.draggable === draggable;
+    const row = moveFollower && entries.find(item => String(item.hw_id) === draggable);
+    if (row) {
+      svg.current.focus({ preventScroll: true });
+      editor.begin();
+    }
     pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
     svg.current.setPointerCapture?.(event.pointerId);
     gesture.current = { camera: { ...camera }, points: [...pointers.current.values()],
+      row, end: editor?.end,
+      inspect: event.button === 0 && !event.shiftKey && event.target.closest('[data-aircraft]')?.dataset.aircraft,
       pan: event.button !== 0 || event.shiftKey || view !== '3d' };
   };
   const move = event => {
@@ -56,7 +71,13 @@ export default function SwarmCaptureScene({ entries, headings, positions, overla
     const start = gesture.current, current = [...pointers.current.values()];
     const a = start.points[0], b = current[0];
     if (current.length > 1 || Math.hypot(b.x-a.x,b.y-a.y)>4) moved.current = true;
-    if (current.length > 1 && start.points.length > 1) {
+    if (start.row) {
+      if (!moved.current || !editor) return;
+      const plane = { top: 'top', front: 'east-up', side: 'north-up' }[view];
+      const patch = moveAssignmentInPlane(start.row, (b.x - a.x) / start.camera.scale,
+        (a.y - b.y) / start.camera.scale, plane, headings[start.row.follow], frame, heading);
+      editor.onEdit(start.row, patch);
+    } else if (current.length > 1 && start.points.length > 1) {
       const distance = p => Math.hypot(p[1].x - p[0].x, p[1].y - p[0].y);
       const midpoint = p => ({ x: (p[0].x + p[1].x) / 2, y: (p[0].y + p[1].y) / 2 });
       const from = midpoint(start.points), to = midpoint(current);
@@ -70,7 +91,13 @@ export default function SwarmCaptureScene({ entries, headings, positions, overla
       elevation: Math.max(.12, Math.min(1.45, start.camera.elevation + (b.y - a.y) * .008)) });
   };
   const end = event => {
-    pointers.current.delete(event.pointerId);
+    if (!pointers.current.delete(event.pointerId)) return;
+    if (gesture.current?.row) gesture.current.end({ cancelled: event.type !== 'pointerup' });
+    // Pointer capture retargets the browser's click to the SVG.
+    if (!moved.current && event.type === 'pointerup' && gesture.current?.inspect) {
+      onSelect(gesture.current.inspect);
+      moved.current = true;
+    }
     gesture.current = pointers.current.size ? { camera: { ...camera }, points: [...pointers.current.values()], pan: view !== '3d' } : null;
   };
   const line = (a, b, key, className) => {
@@ -90,6 +117,7 @@ export default function SwarmCaptureScene({ entries, headings, positions, overla
     <div className="capture-scene__toolbar">
       <div role="group" aria-label="Capture view">{Object.entries(VIEWS).map(([key, label]) =>
         <button type="button" key={key} aria-pressed={view === key} onClick={() => {
+          if (gesture.current?.row) gesture.current.end({ cancelled: true });
           pointers.current.clear(); gesture.current = null;
           if (key === '3d' && view !== '3d') setCamera(c => ({ ...c, azimuth: INITIAL_PREVIEW_CAMERA.azimuth, elevation: INITIAL_PREVIEW_CAMERA.elevation }));
           setView(key);
@@ -100,9 +128,20 @@ export default function SwarmCaptureScene({ entries, headings, positions, overla
         <button type="button" aria-label="Zoom in" onClick={() => zoom(1.25)}><FaPlus /></button>
       </div>
     </div>
+    {editing && !editor.disabled && <small className="capture-scene__instruction">{draggable
+      ? `Drag ${labels[draggable] || `D${draggable}`} to adjust spacing. Drag the background to pan.`
+      : 'Drag to orbit. Choose Top, Front or Side to move a follower.'}</small>}
     <svg ref={svg} viewBox={`0 0 ${size.width} ${size.height}`} role="group" aria-label={`Capture ${VIEWS[view]} view`} tabIndex="0"
       onContextMenu={e => e.preventDefault()} onPointerDown={begin} onPointerMove={move} onPointerUp={end}
       onPointerCancel={end} onLostPointerCapture={end} onKeyDown={event => {
+        if (gesture.current?.row && event.key === 'Escape') {
+          event.preventDefault();
+          event.stopPropagation();
+          gesture.current.end({ cancelled: true });
+          pointers.current.clear();
+          gesture.current = null;
+          return;
+        }
         if (event.target !== event.currentTarget) return;
         const d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }[event.key];
         if (d) { event.preventDefault(); setCamera(c => view === '3d' && !event.shiftKey
@@ -131,6 +170,7 @@ export default function SwarmCaptureScene({ entries, headings, positions, overla
         const arrow=Number.isFinite(yaw)?project({north:Math.cos(yaw*Math.PI/180),east:Math.sin(yaw*Math.PI/180),up:0}):null;
         const rotation=arrow?Math.atan2(arrow.x,arrow.y)*180/Math.PI:0;
         return <g key={point.id} transform={`translate(${p.x} ${p.y})`} className={`capture-scene__aircraft ${selectedId===point.id?'is-selected':''}`}
+          data-aircraft={point.id} data-draggable={point.id === draggable ? point.id : undefined}
           role="button" tabIndex="0" aria-label={`${labels[point.id]||`H${point.id}`}, ${leader?'leader':'follower'}`} aria-pressed={selectedId===point.id}
           onClick={()=>{if(!moved.current)onSelect(point.id);}} onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();onSelect(point.id);}}}>
           <circle r="25" className="capture-scene__hit"/><g transform={`rotate(${rotation})`}><AircraftSilhouette nose={Boolean(arrow&&Math.hypot(arrow.x,arrow.y)>.05)} /></g>

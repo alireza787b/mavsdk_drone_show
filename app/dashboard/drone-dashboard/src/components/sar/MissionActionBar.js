@@ -1,3 +1,4 @@
+import { ActionButton } from '../ui/ActionButton';
 // src/components/sar/MissionActionBar.js
 import React, { useState } from 'react';
 import { FaMapMarkedAlt, FaPause, FaHome, FaArrowDown, FaPauseCircle } from 'react-icons/fa';
@@ -47,22 +48,22 @@ const MissionActionBar = ({
   return (
     <>
       <div className="qs-action-bar">
-        <button
+        <ActionButton pendingLabel="Planning…"
           className="qs-action-btn replan"
           onClick={onReplan}
           aria-label={controlAvailability?.replan_reason || 'Create a follow-up package from current aircraft state'}
           disabled={!replanEnabled}
         >
           <FaMapMarkedAlt />
-        </button>
-        <button
+        </ActionButton>
+        <ActionButton pendingLabel="Pausing…"
           className="qs-action-btn pause"
           onClick={onPause}
           aria-label={controlAvailability?.pause_reason || 'Hold mission'}
           disabled={!pauseEnabled}
         >
           <FaPause />
-        </button>
+        </ActionButton>
         <button
           className="qs-action-btn end"
           onClick={() => setShowAbortConfirm(true)}

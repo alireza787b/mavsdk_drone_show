@@ -43,8 +43,8 @@ const card = id => within(queryByAttribute('id', document.body, 'mission-config-
 const clickButton = name => fireEvent.click(screen.getByRole('button', { name }));
 
 async function openEdit() {
-  await screen.findAllByRole('button', { name: 'Edit drone configuration' });
-  fireEvent.click(card(2).getByRole('button', { name: 'Edit drone configuration' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Actions for Original 2' }));
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Edit aircraft' }));
   fireEvent.change(card(2).getByLabelText('callsign value'), { target: { value: 'Reviewed H2' } });
 }
 async function poll(reply) {
@@ -176,4 +176,21 @@ test('saves an ordinary station row without inventing a legacy fleet port', asyn
   await confirm();
   const saved = [original[0], { ...withoutPort, callsign: 'Reviewed H2' }];
   await waitFor(() => expect(saveFleetConfigResponse).toHaveBeenCalledWith(saved, { headers: { 'If-Match': '"v1"' } }));
+});
+
+test('station disclosure and the hardware-specific menu keep the removal confirmation', async () => {
+  const confirmRemove = jest.spyOn(window, 'confirm').mockReturnValue(false);
+  station();
+  const row = await screen.findByText('Original 2');
+  expect(card(2).queryByLabelText('Operator card indicators')).toBeNull();
+  fireEvent.click(row);
+  expect(card(2).getByLabelText('Operator card indicators')).toBeVisible();
+  fireEvent.contextMenu(row);
+  expect(screen.getByRole('menuitem', { name: 'Smart Swarm flight controls' }))
+    .toHaveAttribute('href', '/swarm-design?operate_hw_id=2');
+  expect(screen.getByRole('menuitem', { name: 'Replace aircraft' })).toBeVisible();
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Remove aircraft' }));
+  expect(confirmRemove).toHaveBeenCalledWith(expect.stringContaining('Drone 2'));
+  expect(row).toBeVisible();
+  expect(saveFleetConfigResponse).not.toHaveBeenCalled();
 });

@@ -1,0 +1,34 @@
+.action-button[data-action-state] {
+  display: inline-grid;
+  grid-template-areas: "label";
+  align-items: center;
+  justify-items: center;
+}
+.action-button[data-action-state]:not([data-icon-only]) { min-inline-size: min(8.25rem, 100%); }
+.action-button__spoken {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+  overflow: hidden;
+  white-space: nowrap;
+}
+.action-button:is([data-action-state=uncertain], [data-action-state=partial]) {
+  color: var(--color-warning-text);
+  background: var(--color-surface-inset);
+}
+.action-button__rest, .action-button__change {
+  grid-area: label;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--spacing-xs);
+}
+.action-button__rest[aria-hidden=true] { visibility: hidden; }
+.action-button[data-action-state=success] { color: var(--color-success-text); background: var(--color-surface-inset); }
+.action-button[data-action-state=error] { color: var(--color-danger); background: var(--color-surface-inset); }
+.action-button[data-action-state]:disabled:not([data-action-state=idle]) { opacity: 1; }
+@media (prefers-reduced-motion: no-preference) {
+  .action-button[aria-busy=true] .action-button__change svg { animation: action-button-turn .9s linear infinite; }
+}
+@keyframes action-button-turn { to { transform: rotate(360deg); } }

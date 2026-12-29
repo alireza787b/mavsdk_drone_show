@@ -12,6 +12,16 @@ ROOT = Path(__file__).resolve().parents[1]
 LIBS = ROOT / "tools/mds_init_lib"
 
 
+@pytest.fixture
+def installer_common(tmp_path):
+    (tmp_path / "platform.sh").symlink_to(LIBS / "platform.sh")
+    common = tmp_path / "common.sh"
+    common.write_text((LIBS / "common.sh").read_text().replace(
+        'readonly MDS_STATE_DIR="/var/lib/mds"', f'readonly MDS_STATE_DIR="{tmp_path}"').replace(
+        'readonly MDS_LOG_DIR="/var/log/mds"', f'readonly MDS_LOG_DIR="{tmp_path}"'))
+    return common
+
+
 @pytest.mark.parametrize("choice,requested,status,dry_run,expected", [
     ("1", "", 0, False, "px4-cm5-04"),
     ("2", "", 0, False, "drone4"),
@@ -22,21 +32,16 @@ LIBS = ROOT / "tools/mds_init_lib"
     (None, "bench-companion", 0, True, "px4-cm5-04"),
     (None, "", 0, False, "px4-cm5-04"),
 ])
-def test_hostname_choice_uses_native_owner(tmp_path, choice, requested, status, dry_run, expected):
+def test_hostname_choice_uses_native_owner(tmp_path, installer_common, choice, requested, status, dry_run, expected):
     current = tmp_path / "hostname"
     current.write_text("px4-cm5-04\n")
     calls = tmp_path / "calls"
     state = tmp_path / "init_state.json"
     state.write_text('{"values": {}}')
-    # Relocate the existing installer state file, not its behavior.
-    common = tmp_path / "common.sh"
-    common.write_text((LIBS / "common.sh").read_text().replace(
-        'readonly MDS_STATE_DIR="/var/lib/mds"', f'readonly MDS_STATE_DIR="{tmp_path}"').replace(
-        'readonly MDS_LOG_DIR="/var/log/mds"', f'readonly MDS_LOG_DIR="{tmp_path}"'))
     result = subprocess.run(["bash", "-c", f"""
 set -euo pipefail
 MDS_REPO_ROOT='{ROOT}'
-source '{common}'
+source '{installer_common}'
 source '{LIBS / "identity.sh"}'
 DRONE_ID=4
 NODE_HOSTNAME_REQUESTED="$TEST_REQUESTED"
@@ -74,18 +79,14 @@ record_hostname
 
 @pytest.mark.parametrize("requested", ["bad\nname", "bad\rname", "bad\n"])
 @pytest.mark.parametrize("resume", [False, True])
-def test_hostname_line_break_is_rejected_before_it_can_be_queued(tmp_path, requested, resume):
+def test_hostname_line_break_is_rejected_before_it_can_be_queued(tmp_path, installer_common, requested, resume):
     state = tmp_path / "init_state.json"
     original = json.dumps({"values": {"pending_hostname": requested if resume else "previous-name"}})
     state.write_text(original)
-    common = tmp_path / "common.sh"
-    common.write_text((LIBS / "common.sh").read_text().replace(
-        'readonly MDS_STATE_DIR="/var/lib/mds"', f'readonly MDS_STATE_DIR="{tmp_path}"').replace(
-        'readonly MDS_LOG_DIR="/var/log/mds"', f'readonly MDS_LOG_DIR="{tmp_path}"'))
     result = subprocess.run(["bash", "-c", f"""
 set -euo pipefail
 MDS_REPO_ROOT='{ROOT}'
-source '{common}'
+source '{installer_common}'
 source '{LIBS / "identity.sh"}'
 RESUME={str(resume).lower()}
 HOSTNAME_SELECTION_EXPLICIT={str(not resume).lower()}
@@ -99,15 +100,11 @@ prepare_hostname_request
 
 
 @pytest.mark.parametrize("value", ['a"quoted\\name\nline', "-n"])
-def test_installer_state_round_trips_literal_request(tmp_path, value):
-    common = tmp_path / 'common.sh'
-    common.write_text((LIBS / 'common.sh').read_text().replace(
-        'readonly MDS_STATE_DIR="/var/lib/mds"', f'readonly MDS_STATE_DIR="{tmp_path}"').replace(
-        'readonly MDS_LOG_DIR="/var/log/mds"', f'readonly MDS_LOG_DIR="{tmp_path}"'))
+def test_installer_state_round_trips_literal_request(tmp_path, installer_common, value):
     result = subprocess.run(["bash", "-c", f"""
 set -euo pipefail
 MDS_REPO_ROOT='{ROOT}'
-source '{common}'
+source '{installer_common}'
 printf '{{"values":{{}},"phases":{{"identity":{{"status":"completed"}}}}}}' > "$MDS_STATE_FILE"
 state_set_value pending_hostname "$TEST_VALUE"
 state_get_value pending_hostname

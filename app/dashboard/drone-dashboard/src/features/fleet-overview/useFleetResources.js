@@ -38,15 +38,24 @@ export default function useFleetResources(contextKey) {
   const telemetry = useObservationResource('telemetry', contextKey);
   const boot = useObservationResource('boot', contextKey);
   const swarm = useObservationResource('swarm', contextKey);
+  const heartbeats = useObservationResource('heartbeats', contextKey);
   const nowMs = useObservationClock();
+  const dataFeedCurrent = !heartbeats.error && heartbeats.receivedAtMs > 0
+    && nowMs - heartbeats.receivedAtMs <= 10000;
   const drones = useMemo(() => {
     const clock = { receivedAtMs: telemetry.receivedAtMs,
       serverNowMs: telemetry.response?.headers?.['x-mds-server-time'] ?? telemetry.response?.headers?.date ?? null };
     const normalized = normalizeTelemetryResponse(unwrapFleetTelemetryPayload(telemetry.response?.data || {}), clock);
-    return mergeFleetResources(config.response?.data, normalized, boot.response?.data, clock);
-  }, [config.response, telemetry.response, telemetry.receivedAtMs, boot.response]);
+    const heartbeatById = new Map((heartbeats.response?.data?.heartbeats || [])
+      .map(row => [normalizeComparableId(row.hw_id), row]));
+    return mergeFleetResources(config.response?.data, normalized, boot.response?.data, clock).map(row => {
+      row.data_settings_heartbeat = heartbeatById.get(row.hw_id) || null;
+      row.data_settings_feed_current = dataFeedCurrent;
+      return row;
+    });
+  }, [config.response, telemetry.response, telemetry.receivedAtMs, boot.response, heartbeats.response, dataFeedCurrent]);
   const assignments = useMemo(() => unwrapSwarmConfigPayload(swarm.response?.data), [swarm.response]);
-  return { drones, nowMs, config, telemetry, boot,
+  return { drones, nowMs, config, telemetry, boot, heartbeats,
     displayPolicy: telemetry.response?.data?.display_policy || DEFAULT_FLEET_AVAILABILITY_POLICY,
     configuredIds: (Array.isArray(config.response?.data) ? config.response.data : []).map((row) => normalizeComparableId(row.hw_id)).filter(Boolean),
     swarm: assignments, loading: config.loading && telemetry.loading };

@@ -13,6 +13,7 @@ from api_routes.pixeagle import camera_heartbeat, camera_preview_aircraft, known
 from node_boot_status import get_all_node_boot_statuses, handle_node_boot_status_post
 from presence import build_presence_snapshot, resolve_presence_thresholds
 from fleet_telemetry_snapshot import fleet_telemetry_snapshot
+from fleet_data_settings import data_settings_summary, publication_snapshot
 from px4_preflight_relay import monotonic_ms
 from observation_stream import LatestObservationPublisher, serve_observations
 from schemas import (
@@ -172,6 +173,7 @@ def _build_fleet_action_readiness_response(
 
 def _build_heartbeat_response(deps: Any) -> HeartbeatResponse:
     heartbeats_dict = deps.get_all_heartbeats()
+    configuration_publication = publication_snapshot(deps)
     drones_config = deps.load_config()
     config_lookup = {str(drone["hw_id"]): drone for drone in drones_config}
     config_hw_ids = set(config_lookup)
@@ -232,6 +234,7 @@ def _build_heartbeat_response(deps: Any) -> HeartbeatResponse:
             camera_pairing_available=(hb_data.get("network_info") or {}).get("camera_pairing_available"),
             camera_pairing_known=True if hw_id in camera_records else None,
         )
+        heartbeat_obj.data_settings = data_settings_summary(str(hw_id), hb_data, presence, configuration_publication)
         heartbeats_list.append(heartbeat_obj)
 
     online_count = len([heartbeat for heartbeat in heartbeats_list if heartbeat.online])

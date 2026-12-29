@@ -1,0 +1,47 @@
+button.aircraft-actions {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 44px;
+  min-width: 44px;
+  min-height: 44px;
+  color: var(--color-text-secondary);
+  background: transparent;
+  cursor: pointer;
+  border: none;
+  border-radius: 2px;
+}
+.aircraft-actions:focus-visible { outline: 2px solid var(--color-primary); outline-offset: -2px; }
+.aircraft-actions:is(:hover, [aria-expanded=true]) { color: var(--color-primary); background: var(--color-surface-inset); }
+.aircraft-menu.MuiModal-root { z-index: calc(var(--z-tooltip) + 16); }
+.aircraft-menu .MuiMenu-paper {
+  min-width: min(220px, calc(100vw - 36px));
+  border: 1px solid var(--color-border-primary);
+  border-radius: 4px;
+  background: var(--color-bg-primary);
+  color: var(--color-text-primary);
+  box-shadow: var(--shadow-sm);
+}
+.aircraft-menu .MuiMenu-list { padding: 4px; }
+.aircraft-menu .MuiMenuItem-root, .aircraft-menu .aircraft-menu__heading {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  min-height: 44px;
+  padding: 6px 12px;
+  font: inherit;
+  font-size: var(--font-size-sm);
+  border-color: var(--color-border-primary);
+}
+.aircraft-menu .aircraft-menu__heading {
+  background: transparent;
+  justify-content: space-between;
+  color: var(--color-text-secondary);
+  border-bottom: 1px solid var(--color-border-primary);
+  overflow-wrap: anywhere;
+}
+.aircraft-menu__heading strong { color: var(--color-text-primary); min-width: 0; }
+.aircraft-menu__heading > span { flex-shrink: 0; }
+.aircraft-menu .MuiMenuItem-root { white-space: normal; }
+.aircraft-menu .MuiMenuItem-root > svg { flex: none; }
+.aircraft-menu .MuiMenuItem-root:is(:hover,.Mui-focusVisible) { background: var(--color-surface-inset); color: var(--color-primary); }
+.aircraft-menu .MuiMenuItem-root:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }

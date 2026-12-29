@@ -14,6 +14,8 @@ On an existing installation without a current project, choose **Use station setu
 
 ## Define an aircraft
 
+Open an aircraft by callsign or hardware ID. **⋯**, right-click, a long press or **Shift+F10** opens the same row menu. Choose **Edit aircraft** for details, **Change hardware ID** to review a correction or **Remove aircraft** to check dependencies. Save pending edits before opening another workspace. **Smart Swarm flight controls** opens the aircraft in that workspace without sending a command or replacing the saved recipients.
+
 1. Select an aircraft row. **Identity** contains the hardware ID, show slot and callsign. **Connection** contains the aircraft’s planned address, optional MAVLink system ID and serial settings. Enter a host name or an IP address. Under **Serial port**, select a device preset, choose **Custom device…** to enter a device such as `/dev/ttyUSB0` or `COM9`, or select **SITL / none** to clear the device. **Additional fields** holds your own values.
 2. Edit the fields and choose **Save**. To create an offline definition, choose **Add aircraft**, enter its identity and connection, and choose **Save aircraft**. Find it again through aircraft search. **Remove aircraft** reviews its slot and dependent records before saving.
 3. Open **Origin**. Choose **Coordinates** for a surveyed point or **Station show** to use a disarmed aircraft standing at its assigned launch mark. Review the position and choose **Save origin**. The project keeps the measuring aircraft, slot and sample time. Open **Station settings → Origin** to change the active GCS origin. [Origin sources and requirements](../features/origin-system.md#saving-a-portable-project-origin)
@@ -37,7 +39,9 @@ The ground station address comes from companion bootstrap and installation setti
 
 ## Connect detected hardware
 
-Open **Enrollment** from an aircraft’s expanded row to review its detected hardware. If it has yet to appear, the page shows which hardware ID it is waiting for. For an existing planned aircraft, **Link aircraft** reuses its slot and transport settings. For an unplanned new aircraft, **Enroll aircraft** saves the station enrollment and adds a definition to the current project when both writes succeed. The operator enters the details once.
+Open **Enrollment** from an aircraft’s menu or expanded row to review its detected hardware. If it has yet to appear, the page shows which hardware ID it is waiting for. For an existing planned aircraft, **Link aircraft** reuses its slot and transport settings. For an unplanned new aircraft, **Enroll aircraft** saves the station enrollment and adds a definition to the current project when both writes succeed. The operator enters the details once.
+
+In Enrollment, choose **⋯ → Review aircraft** to check the candidate. Confirm the node UUID and runtime under **Identification & network** when several boards report the same hardware ID. The menu offers the available enrollment, recovery, replacement, ignore or rejection reviews. Each decision still needs confirmation. If the candidate changes during review, inspect the current board again.
 
 Enrollment fills in a single reported address or a unique match to the saved address. Expand **Control address · Change** to inspect it. When there are several choices and no match, select the LAN or VPN address this station should use. For a new aircraft, the selected address becomes its project address. An existing aircraft keeps its planned project address. If this station needs a different address, Enrollment saves the local choice. To change the portable address too, edit the aircraft in Mission Config. Observed interfaces and physical bindings stay with the installation.
 
@@ -106,6 +110,8 @@ Run these commands in the installed MDS checkout with the GCS service account an
 If the reply was lost, rerun step 3 with the same ZIP and receipt. If the ZIP or destination changed, inspect the current project and repeat the review before deciding to restore. For an empty replacement host, the installer accepts the project directly. [First station project](gcs-setup.md#first-station-project)
 
 ### Active station edits
+
+Tap the station row to expand slot, link and software details. Open **⋯ → Edit aircraft** and choose **Update draft** to stage your changes. **Replace aircraft** opens Enrollment for an offline aircraft or one with unknown presence. **Remove aircraft** asks for confirmation before modifying the draft.
 
 **Save station changes** in the station tools at `/mission-config?station=1` updates the active GCS fleet. Design Swarm’s **Apply plan** updates the active formation. On a station prepared for SQLite both saves go to its external station database. Existing file-based installations use their configured station files. [Station storage and rollback](runtime-config-sources.md#active-fleet-and-formation) · [Station file format](config-json-format.md)
 

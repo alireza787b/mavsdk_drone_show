@@ -1,3 +1,4 @@
+import { ActionButton } from '../ui/ActionButton';
 import React, { useId, useState } from 'react';
 import isEqual from 'lodash/isEqual';
 import { FaCrosshairs, FaMapMarkerAlt, FaSyncAlt } from 'react-icons/fa';
@@ -112,8 +113,8 @@ export default function ProjectOrigin({ origin, mode, fleet = [], revision, busy
               {[`H${row.hw_id}`, row.callsign, `P${row.pos_id}`].filter(Boolean).join(' · ')}
             </option>)}
           </select>
-          <button type="button" className="project-action" title="Refresh reference" aria-label="Refresh reference"
-            disabled={busy || checking || requiresReview} onClick={reference.refresh}><FaSyncAlt aria-hidden="true" /></button>
+          <ActionButton iconOnly phase={reference.loading ? 'checking' : 'idle'} type="button" className="project-action" title="Refresh reference" aria-label="Refresh reference"
+            disabled={busy || checking || requiresReview} onClick={reference.refresh}><FaSyncAlt aria-hidden="true" /></ActionButton>
         </div>
         {reference.status && <p role="status">{reference.status}</p>}
       </>}

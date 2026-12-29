@@ -54,6 +54,7 @@ async def test_failed_probe_startup_reaps_its_actual_helper(inert_probe, interru
             await task
         assert len(processes) == 1 and processes[0].returncode is not None
         assert api.native_helper_spawn_attempted
+        assert not api._unreaped_probe_helpers
     finally:
         if not task.done():
             task.cancel()
@@ -78,6 +79,7 @@ async def test_repeated_cancel_cannot_abandon_probe_cleanup_worker(inert_probe, 
             while not entered.is_set():
                 assert not task.done(), 'startup cancellation skipped owned cleanup'
                 await asyncio.sleep(.005)
+        assert api._unreaped_probe_helpers == {processes[0]}
         for _ in range(2):
             task.cancel()
             await asyncio.sleep(.01)
@@ -86,6 +88,7 @@ async def test_repeated_cancel_cannot_abandon_probe_cleanup_worker(inert_probe, 
         with pytest.raises(asyncio.CancelledError):
             await task
         assert processes[0].returncode is not None
+        assert not api._unreaped_probe_helpers and api.native_helper_spawn_attempted
     finally:
         release.set()
         if not task.done():

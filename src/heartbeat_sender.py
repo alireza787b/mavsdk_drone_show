@@ -17,10 +17,23 @@ from src.settings.identity import load_node_identity, resolve_hw_id
 from src.settings.runtime import resolve_runtime_mode
 from src.project_data.native_context import SelectedNativeContext
 from src.pixeagle_pairing_node import CameraPairingNode
-from src.swarm_runtime_state import read_runtime_swarm_assignment
+from src.swarm_runtime_state import get_runtime_assignment_path, read_runtime_swarm_assignment
 
 logger = get_logger("heartbeat")
 swarm_link_logger = get_logger("smart_swarm.link")
+
+
+def formation_readback(hw_id, assignment):
+    """Report active local controller evidence without inferring file delivery."""
+    if assignment:
+        same_receiver = str(assignment.get('hw_id')) == str(hw_id) and bool(assignment.get('session_id'))
+        return {'formation_observed': same_receiver,
+                'active_formation': ({key: assignment.get(key) for key in ('follow', 'applied_revision')}
+                                     if same_receiver else None)}
+    latest = read_runtime_swarm_assignment()
+    idle = (not get_runtime_assignment_path().exists() or
+            bool(latest and str(latest.get('hw_id')) == str(hw_id) and latest.get('active') is False))
+    return {'formation_observed': idle, 'active_formation': None}
 
 class HeartbeatSender:
     """
@@ -174,6 +187,7 @@ class HeartbeatSender:
         if native_lifecycle is not None and self._presence_identity is not None:
             network_info = {**network_info, 'native_lifecycle': {
                 **native_lifecycle, 'node_uuid': node_uuid, 'hw_id': hw_id, 'runtime_mode': runtime_mode,
+                **formation_readback(hw_id, assignment),
             }}
         if assignment and str(assignment.get("hw_id")) == hw_id and assignment.get("session_id"):
             try:

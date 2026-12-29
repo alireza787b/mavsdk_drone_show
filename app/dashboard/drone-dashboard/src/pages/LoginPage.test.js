@@ -40,7 +40,11 @@ test('reads the form values and blocks repeated submissions while authentication
   failLogin({ response: { status: 401, data: { detail: 'Private validation detail' } } });
   expect(await screen.findByRole('alert')).toHaveTextContent('Check your username and password.');
   expect(screen.queryByText('Private validation detail')).not.toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'Sign in' })).toBeEnabled();
+  const retry = screen.getByRole('button', { name: 'Try sign-in again' });
+  expect(retry).toHaveAttribute('data-action-state', 'error');
+  login.mockResolvedValueOnce(undefined);
+  fireEvent.click(retry);
+  expect(login).toHaveBeenCalledTimes(2);
 });
 
 test.each([

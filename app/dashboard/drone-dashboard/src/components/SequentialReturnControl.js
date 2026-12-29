@@ -1,3 +1,4 @@
+import { ActionButton } from './ui/ActionButton';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import PropTypes from 'prop-types';
@@ -225,13 +226,13 @@ export default function SequentialReturnControl({ targetIds, targetNames, compac
           onChange={(event) => setDelay(event.target.value)} /> s
       </span>
     </label>}
-    <button type="button" className={compact ? 'operator-button operator-button--ghost' : 'swarm-runtime-action warning'}
+    <ActionButton pendingLabel="Checking…" type="button" className={compact ? 'operator-button operator-button--ghost' : 'swarm-runtime-action warning'}
       disabled={busy || (!unconfirmed && (disabled || active || targetIds.length === 0 || !validDelay))}
       onClick={() => unconfirmed ? recover() : setConfirmation({ targetIds: [...targetIds], targetNames: [...targetNames], delay: Number(delay), contextKey })}>
       <FaHome aria-hidden="true" />
       {unconfirmed ? 'Check return' : compact ? buttonLabel : <span className="swarm-runtime-action__copy"><strong>Sequential RTL</strong>
         <small>RTL in the displayed order, {delay || '—'} s apart</small></span>}
-    </button>
+    </ActionButton>
   </div>;
   return (
     <div className="swarm-sequential-return operator-console">
@@ -277,7 +278,7 @@ export default function SequentialReturnControl({ targetIds, targetNames, compac
           </details>
           {onReviewImmediateReturn && inScope && (active || ['failed', 'interrupted'].includes(job.state) || job.uncertain_dispatch_hw_id) &&
             <button type="button" className="operator-button operator-button--ghost swarm-sequential-return__review" aria-label={`Review Immediate RTL for current To (${targetIds.length})`} title="Review Immediate RTL for current To" disabled={disabled} onClick={onReviewImmediateReturn}><FaHome aria-hidden="true" /><span aria-hidden="true">Review RTL</span></button>}
-          {active && <button type="button" className="operator-button operator-button--ghost" disabled={busy} onClick={cancel}>Cancel remaining</button>}
+          {active && <ActionButton pendingLabel="Cancelling…" type="button" className="operator-button operator-button--ghost" disabled={busy} onClick={cancel}>Cancel remaining</ActionButton>}
           {active && <small>Issued RTL continues.</small>}
           {!active && ['failed', 'interrupted'].includes(job.state) && <button type="button" className="operator-button operator-button--ghost"
             onClick={() => setNotice(null)}>Dismiss notice</button>}

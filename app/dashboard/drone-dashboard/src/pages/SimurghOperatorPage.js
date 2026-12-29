@@ -1,3 +1,4 @@
+import { ActionButton } from '../components/ui/ActionButton';
 import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import {
   FaChevronDown,
@@ -1110,9 +1111,9 @@ function SettingsPanel({
           icon={<FaSave />}
           label="Save Simurgh settings"
           onClick={onSave}
-          disabled={busy}
+          phase={busy ? 'pending' : 'idle'} pendingLabel="Saving…"
         >
-          {busy ? 'Saving' : 'Save'}
+          Save
         </ActionIconButton>
       </footer>
     </aside>
@@ -2985,8 +2986,7 @@ function ActionRunCard({ run, events = [], onControl, controlBusy = {}, showCont
               .replace(/[^A-Za-z0-9_-]/g, '-');
             return (
               <React.Fragment key={control.action}>
-                <button
-                  type="button"
+                <ActionButton phase={pendingControl === control.action ? 'pending' : 'idle'} pendingLabel="Sending…"
                   className={control.action === 'cancel_remaining' ? 'simurgh-chat__action-run-cancel' : undefined}
                   disabled={busy || !control.enabled}
                   title={description}
@@ -3000,7 +3000,7 @@ function ActionRunCard({ run, events = [], onControl, controlBusy = {}, showCont
                       ? <FaPlay aria-hidden="true" />
                       : <FaStop aria-hidden="true" />}
                   <span>{copy.label}</span>
-                </button>
+                </ActionButton>
                 <span id={descriptionId} className="simurgh-chat__sr-only">{description}</span>
               </React.Fragment>
             );
@@ -3016,6 +3016,7 @@ function MessageBubble({
   message,
   onSubmitPrompt,
   submitting = false,
+  submittedDraft = null,
   actionControlsEnabled = false,
   actionRun = null,
   actionRunEvents = [],
@@ -3031,6 +3032,7 @@ function MessageBubble({
     pendingDraft?.display_plan?.target || actionTargetLabel(pendingDraft || {})
   ).trim();
   const pendingDraftControlContext = [pendingDraftTitle, pendingDraftTarget].filter(Boolean).join(' for ');
+  const pendingIntent = submittedDraft?.draftId === pendingDraft?.draft_id ? submittedDraft?.intent : null;
   return (
     <article className={`simurgh-chat__message simurgh-chat__message--${message.role}${message.streaming ? ' simurgh-chat__message--streaming' : ''}`}>
       <div className="simurgh-chat__avatar" aria-hidden="true">
@@ -3066,8 +3068,7 @@ function MessageBubble({
           <>
             <PendingActionDraftRawPayload draft={pendingDraft} />
             <div className="simurgh-chat__action-draft-controls" aria-label="Pending guarded action controls">
-              <button
-                type="button"
+              <ActionButton phase={pendingIntent === 'confirm' ? 'pending' : 'idle'} pendingLabel="Sending confirmation…"
                 className="simurgh-chat__action-draft-button simurgh-chat__action-draft-button--confirm"
                 disabled={submitting}
                 aria-label={`Confirm ${pendingDraftControlContext}`}
@@ -3083,9 +3084,8 @@ function MessageBubble({
               >
                 <FaCheckCircle aria-hidden="true" />
                 <span>Confirm</span>
-              </button>
-              <button
-                type="button"
+              </ActionButton>
+              <ActionButton phase={pendingIntent === 'reject' ? 'pending' : 'idle'} pendingLabel="Sending rejection…"
                 className="simurgh-chat__action-draft-button"
                 disabled={submitting}
                 aria-label={`Reject ${pendingDraftControlContext}`}
@@ -3101,7 +3101,7 @@ function MessageBubble({
               >
                 <FaTimes aria-hidden="true" />
                 <span>Reject</span>
-              </button>
+              </ActionButton>
               <button
                 type="button"
                 className="simurgh-chat__action-draft-button"
@@ -3159,6 +3159,7 @@ export default function SimurghOperatorPage() {
   const [amendmentContext, setAmendmentContext] = useState(null);
   const [assistantAnnouncement, setAssistantAnnouncement] = useState(null);
   const [submitting, setSubmitting] = useState(false);
+  const [submittedDraft, setSubmittedDraft] = useState(null);
   const [chatError, setChatError] = useState('');
   const [actionRuns, dispatchActionRunUpdate] = useReducer(actionRunsReducer, {});
   const [actionRunEvents, setActionRunEvents] = useState({});
@@ -3711,7 +3712,7 @@ export default function SimurghOperatorPage() {
     } catch (error) {
       setSettingsNotice({
         tone: 'danger',
-        title: 'Settings not saved',
+        title: 'Settings outcome unconfirmed',
         detail: normalizeError(error, 'Could not update Simurgh settings.'),
       });
     } finally {
@@ -3799,6 +3800,7 @@ export default function SimurghOperatorPage() {
     }
     transcriptAutoScrollRef.current = true;
     setSubmitting(true);
+    setSubmittedDraft(actionDraft ? { draftId: actionDraft.draft_id, intent: actionIntent } : null);
     setChatError('');
     updateConversation(conversationId, (conversation) => ({
       ...conversation,
@@ -4034,6 +4036,7 @@ export default function SimurghOperatorPage() {
       }
     } finally {
       setSubmitting(false);
+      setSubmittedDraft(null);
       abortRef.current = null;
       if (actionIntent === 'reject' || (actionIntent === 'confirm' && !actionRunFocusTarget)) {
         window.setTimeout(() => composerRef.current?.focus(), 0);
@@ -4149,6 +4152,7 @@ export default function SimurghOperatorPage() {
                   message={message}
                   onSubmitPrompt={submitMessage}
                   submitting={submitting}
+                  submittedDraft={submittedDraft}
                   actionControlsEnabled={message.id === currentPendingActionDraftMessageId}
                   actionRun={runId ? (actionRuns[runId] || embeddedRun) : null}
                   actionRunEvents={runId ? (actionRunEvents[runId] || []) : []}

@@ -1,3 +1,4 @@
+import { ActionButton } from './ui/ActionButton';
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { MdFileDownload, MdFolderOpen } from 'react-icons/md';
@@ -16,7 +17,7 @@ export default function CustomShowDesign({ station, refreshKey, onRefresh }) {
     const message = error?.response?.status === 403 ? 'Sign in as a project administrator to edit this path.'
       : error || info ? 'Could not read the custom path.' : 'Loading custom path…';
     return <div className="show-design__feedback" role="status">{message}
-      {(error || info) && <button className="operator-button" onClick={onRefresh}>Retry</button>}
+      {(error || info) && <ActionButton pendingLabel="Checking…" className="operator-button" onClick={onRefresh}>Retry</ActionButton>}
     </div>;
   }
   const project = info.source === 'project';

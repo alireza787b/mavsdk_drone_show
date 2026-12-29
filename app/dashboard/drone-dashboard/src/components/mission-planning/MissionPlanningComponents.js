@@ -1,3 +1,5 @@
+import { ActionButton } from '../ui/ActionButton';
+import useDialogScrollLock from '../../hooks/useDialogScrollLock';
 import React, { useEffect, useId } from 'react';
 import ReactDOM from 'react-dom';
 import PropTypes from 'prop-types';
@@ -70,22 +72,20 @@ function ModalShell({
 }) {
   const titleId = useId();
 
+  useDialogScrollLock(open);
   useEffect(() => {
     if (!open) {
       return undefined;
     }
 
-    const previousOverflow = document.body.style.overflow;
     const handleEscape = (event) => {
       if (event.key === 'Escape' && dismissible) {
         onClose?.();
       }
     };
 
-    document.body.style.overflow = 'hidden';
     document.addEventListener('keydown', handleEscape);
     return () => {
-      document.body.style.overflow = previousOverflow;
       document.removeEventListener('keydown', handleEscape);
     };
   }, [dismissible, onClose, open]);
@@ -449,9 +449,9 @@ export function MissionJobProgressDialog({
             </button>
           ) : null}
           {onRetry && failed ? (
-            <button type="button" className="operator-button operator-button--primary" onClick={onRetry}>
+            <ActionButton pendingLabel="Checking…" type="button" className="operator-button operator-button--primary" onClick={onRetry}>
               Retry
-            </button>
+            </ActionButton>
           ) : null}
           {terminal ? (
             <button type="button" className="operator-button operator-button--primary" onClick={onClose}>
@@ -525,17 +525,17 @@ export function MissionReviewLaunchDialog({
       onClose={onCancel}
       footer={(
         <>
-          <button type="button" className="operator-button operator-button--ghost" onClick={onCancel} disabled={busy}>
+          <ActionButton pendingLabel="Cancelling…" type="button" className="operator-button operator-button--ghost" onClick={onCancel} disabled={busy}>
             Cancel
-          </button>
-          <button
+          </ActionButton>
+          <ActionButton phase={busy ? 'pending' : 'idle'} pendingLabel="Working..."
             type="button"
             className="operator-button operator-button--primary"
             onClick={onConfirm}
             disabled={!canConfirm}
           >
-            {busy ? 'Working...' : confirmLabel}
-          </button>
+            {confirmLabel}
+          </ActionButton>
         </>
       )}
     >

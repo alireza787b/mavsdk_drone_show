@@ -18,6 +18,7 @@ import mdsMark from './assets/mds-mark.svg';
 
 // Import theme system
 import { ThemeProvider } from './contexts/ThemeContext';
+import { getBackendURL } from './config/apiConfig';
 import { CommandActivityProvider, useCommandActivity } from './contexts/CommandActivityContext';
 import { MapProvider } from './contexts/MapContext';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
@@ -90,7 +91,7 @@ function ShellOperationsStrip({ logRole, pageGuide }) {
     if (transfers.canDismiss) transfers.dismissNotices();
     software?.clear();
   } : null;
-  return <div className="shell-operations-strip" onKeyDown={event => {
+  return <div role="group" aria-label="Operations and notifications" className="shell-operations-strip" onKeyDown={event => {
     if (event.key !== 'Escape' || event.defaultPrevented || event.target.closest('dialog,[role="dialog"]')) return;
     const trigger = event.currentTarget.querySelector('button[aria-expanded="true"]');
     if (trigger) { show(null); trigger.focus(); }
@@ -212,9 +213,10 @@ const AppShell = () => {
         : 'sidebar-expanded'
   }`;
 
+  const activityScope = JSON.stringify([getBackendURL(), runtimeStatus.mode, auth.user?.id || auth.user?.username, auth.role]);
   return (
-    <ObservationProvider key={`${runtimeStatus.mode}:${auth.user?.id || auth.user?.username || 'session'}:${auth.role || ''}`}>
-    <CommandActivityProvider>
+    <ObservationProvider key={activityScope}>
+    <CommandActivityProvider scope={activityScope}>
     <UlogTransferProvider userRole={logRole} runtimeMode={runtimeStatus.mode} operatorId={auth.user?.id || auth.user?.username}>
     <Router
       future={{
@@ -227,7 +229,7 @@ const AppShell = () => {
               <div className={`app-container ${isMobile ? 'app-mobile' : 'app-desktop'}`}>
                 {isMobile && (
                   <>
-                    <div className={`mobile-shell-controls ${mobileSidebarOpen ? 'is-open' : ''}`}>
+                    <div role="group" aria-label="Mobile navigation" className={`mobile-shell-controls ${mobileSidebarOpen ? 'is-open' : ''}`}>
                       <button
                         className={`mobile-sidebar-toggle ${mobileSidebarOpen ? 'is-open' : ''}`}
                         onClick={() => setMobileSidebarOpen((current) => !current)}
@@ -266,7 +268,7 @@ const AppShell = () => {
                       {/* Main drone management routes */}
                       <Route path="/drone-show" element={<DroneShowWorkspace runtimeMode={runtimeStatus.mode} />} />
                       <Route path="/drone-show-design" element={<DroneShowWorkspace runtimeMode={runtimeStatus.mode} />} />
-                      <Route path="/swarm-design" element={<SwarmDesign />} />
+                      <Route path="/swarm-design" element={<SwarmDesign runtimeMode={runtimeStatus.error ? null : runtimeStatus.raw?.mode} />} />
                       <Route path="/mission-config" element={<MissionConfig runtimeStatus={runtimeStatus} />} />
                       <Route path="/fleet-enrollment" element={<FleetEnrollmentPage runtimeMode={runtimeStatus.mode} />} />
                       <Route path="/fleet-ops" element={<FleetOpsPage operatorId={auth.user?.id || auth.user?.username || ''} runtimeMode={runtimeStatus.mode}
@@ -277,7 +279,7 @@ const AppShell = () => {
                       <Route path="/drone-detail" element={<Navigate to="/" replace />} />
                       <Route path="/manage-drone-show" element={<DroneShowWorkspace runtimeMode={runtimeStatus.mode} />} />
                       <Route path="/custom-show" element={<CustomShowWorkspace runtimeMode={runtimeStatus.mode} />} />
-                      <Route path="/globe-view" element={<GlobeView />} />
+                      <Route path="/globe-view" element={<GlobeView runtimeMode={runtimeStatus.mode} operatorId={auth.user?.id || auth.user?.username || ''} />} />
                       <Route path="/swarm-trajectory" element={<SwarmTrajectory />} />
                       <Route path="/px4-parameters" element={<Px4ParametersPage runtimeMode={runtimeStatus.mode} operatorId={auth.user?.id || auth.user?.username || ''} />} />
 
@@ -306,16 +308,16 @@ const AppShell = () => {
               </div>
               <ToastContainer
                 position="top-right"
-                autoClose={5000}
-                hideProgressBar={false}
+                autoClose={3500}
+                hideProgressBar
+                role="status"
                 newestOnTop={false}
                 closeOnClick
-                limit={3}
+                limit={2}
                 rtl={false}
                 pauseOnFocusLoss
                 draggable
                 pauseOnHover
-                // Enhanced styling to match design system
                 className="toast-container"
                 toastClassName="toast-item"
                 bodyClassName="toast-body"

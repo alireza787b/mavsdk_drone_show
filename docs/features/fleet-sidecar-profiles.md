@@ -167,7 +167,9 @@ On a managed station, use the same workflow under **Wi-Fi networks** and
 **Saved on aircraft** confirms the manager accepted the profile. Open the
 aircraft's details to check its connection separately. If its address changes
 or it goes offline after review, refresh the fleet and review again. When an
-apply reply is lost, check the aircraft profile before retrying.
+apply reply is lost, the dashboard closes that review and marks the outcome
+unconfirmed. Refresh the aircraft profiles and check their current settings
+before making a new review.
 Converted companions keep their installed sidecar profiles during software
 sync. Use Fleet Ops for a fleet profile change and the local manager for
 board-specific settings.

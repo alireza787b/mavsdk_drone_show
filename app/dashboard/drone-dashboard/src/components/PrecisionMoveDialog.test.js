@@ -99,9 +99,7 @@ describe('PrecisionMoveDialog', () => {
   }
 
   it('loads runtime defaults and exposes manual tuning when expanded', async () => {
-    await act(async () => {
-      renderDialog();
-    });
+    renderDialog();
 
     await waitFor(() => expect(getPrecisionMovePolicyResponse).toHaveBeenCalledTimes(1));
     expect(screen.getByRole('status', { name: 'Move status' })).toHaveTextContent('Execution in progress');
@@ -118,29 +116,29 @@ describe('PrecisionMoveDialog', () => {
 
   it('uses verified aircraft policy values when the selected node reports them', async () => {
     getFleetNodeEnvResponse.mockResolvedValue({ data: nativePolicy() });
-    await act(async () => { renderDialog({ targetHwId: '7' }); });
+    renderDialog({ targetHwId: '7' });
     await waitFor(() => expect(getFleetNodeEnvResponse).toHaveBeenCalledWith('7', expect.objectContaining({ signal: expect.anything() })));
     fireEvent.click(screen.getByText('Tuning'));
     expect(await screen.findByText('Default speed')).toBeVisible();
     expect(screen.getByText('1.5 m/s')).toBeVisible();
     expect(screen.getByText('120 m')).toBeVisible();
-    expect(screen.getByText('Aircraft policy verified')).toBeVisible();
+    expect(await screen.findByText('Aircraft policy verified')).toBeVisible();
   });
 
   it.each([null, '', false, [], {}, 'NaN'])('does not certify an invalid native scalar %p', async raw => {
     getFleetNodeEnvResponse.mockResolvedValue({ data: nativePolicy('7', { MDS_PRECISION_MOVE_DEFAULT_SPEED_MPS: raw }) });
-    await act(async () => { renderDialog({ targetHwId: '7' }); });
+    renderDialog({ targetHwId: '7' });
     fireEvent.click(screen.getByText('Tuning'));
     expect(screen.queryByText('Aircraft policy verified')).not.toBeInTheDocument();
-    expect(screen.getByText('Aircraft policy is unavailable; showing station defaults.')).toBeVisible();
+    expect(await screen.findByText('Aircraft policy is unavailable; showing station defaults.')).toBeVisible();
   });
 
   it('rejects a foreign or unverified receipt instead of relabelling it as the selected aircraft', async () => {
     getFleetNodeEnvResponse.mockResolvedValue({ data: nativePolicy('8') });
-    await act(async () => { renderDialog({ targetHwId: '7' }); });
+    renderDialog({ targetHwId: '7' });
     fireEvent.click(screen.getByText('Tuning'));
     expect(screen.queryByText('Aircraft policy verified')).not.toBeInTheDocument();
-    expect(screen.getByText('Aircraft policy is unavailable; showing station defaults.')).toBeVisible();
+    expect(await screen.findByText('Aircraft policy is unavailable; showing station defaults.')).toBeVisible();
   });
 
   it.each(['missing_revision', 'missing_source', 'missing_value', 'old_endpoint', 'offline', 'inconsistent'])('keeps unavailable %s policy advisory and leaves commands usable', async scenario => {
@@ -152,12 +150,12 @@ describe('PrecisionMoveDialog', () => {
     if (scenario === 'offline') getFleetNodeEnvResponse.mockRejectedValue(new Error('offline'));
     else getFleetNodeEnvResponse.mockResolvedValue({ data: scenario === 'old_endpoint' ? {} : receipt });
     const onSubmit = jest.fn().mockResolvedValue(true);
-    await act(async () => { renderDialog({ targetHwId: '7', onSubmit }); });
+    renderDialog({ targetHwId: '7', onSubmit });
     fireEvent.click(screen.getByText('Tuning'));
-    expect(screen.getByText('Aircraft policy is unavailable; showing station defaults.')).toBeVisible();
+    expect(await screen.findByText('Aircraft policy is unavailable; showing station defaults.')).toBeVisible();
     expect(screen.getByRole('button', { name: 'Dispatch Hold' })).toBeEnabled();
     fireEvent.click(screen.getByRole('button', { name: 'Forward 1 m' }));
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Send move' })); });
+    fireEvent.click(screen.getByRole('button', { name: 'Send move' }));
     expect(onSubmit).toHaveBeenCalledTimes(1);
     expect(onSubmit.mock.calls[0][0].precision_move).not.toHaveProperty('timeout_sec');
   });
@@ -165,12 +163,12 @@ describe('PrecisionMoveDialog', () => {
   it('accepts zero damping and preserves an explicit operator speed over a verified default', async () => {
     getFleetNodeEnvResponse.mockResolvedValue({ data: nativePolicy('7', { MDS_PRECISION_MOVE_VELOCITY_DAMPING_GAIN: '0' }) });
     const onSubmit = jest.fn().mockResolvedValue(true);
-    await act(async () => { renderDialog({ targetHwId: '7', onSubmit }); });
+    renderDialog({ targetHwId: '7', onSubmit });
     fireEvent.click(screen.getByText('Tuning'));
-    expect(screen.getByText('Aircraft policy verified')).toBeVisible();
+    expect(await screen.findByText('Aircraft policy verified')).toBeVisible();
     fireEvent.change(screen.getByLabelText('Approach speed (m/s)'), { target: { value: '0.7' } });
     fireEvent.click(screen.getByRole('button', { name: 'Forward 1 m' }));
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Send move' })); });
+    fireEvent.click(screen.getByRole('button', { name: 'Send move' }));
     expect(onSubmit.mock.calls[0][0].precision_move).toMatchObject({ speed_m_s: 0.7, timeout_sec: 40 });
   });
 
@@ -179,11 +177,10 @@ describe('PrecisionMoveDialog', () => {
     getFleetNodeEnvResponse.mockImplementation(id => id === '7'
       ? new Promise(resolve => { finishOld = resolve; })
       : Promise.resolve({ data: nativePolicy('8', { MDS_PRECISION_MOVE_DEFAULT_SPEED_MPS: '2.5' }) }));
-    let view;
-    await act(async () => { view = renderDialog({ targetHwId: '7' }); });
-    await act(async () => { view.rerender(<PrecisionMoveDialog isOpen targetHwId="8" targetLabel="Second"
+    const view = renderDialog({ targetHwId: '7' });
+    view.rerender(<PrecisionMoveDialog isOpen targetHwId="8" targetLabel="Second"
       targetDescriptor="H8" targetCount={1} onClose={jest.fn()} onEditTargetScope={jest.fn()}
-      onSubmit={jest.fn()} onSubmitHold={jest.fn()} />); });
+      onSubmit={jest.fn()} onSubmitHold={jest.fn()} />);
     expect(getFleetNodeEnvResponse.mock.calls.some(args => args[0] === '8')).toBe(true);
     await act(async () => { finishOld({ data: nativePolicy('7') }); });
     fireEvent.click(screen.getByText('Tuning'));
@@ -194,7 +191,9 @@ describe('PrecisionMoveDialog', () => {
   it('sends the verified displayed defaults explicitly so tracking and native execution use the same timeout', async () => {
     const onSubmit = jest.fn();
     getFleetNodeEnvResponse.mockResolvedValue({ data: nativePolicy() });
-    await act(async () => { renderDialog({ targetHwId: '7', liveMonitor: null, onSubmit }); });
+    renderDialog({ targetHwId: '7', liveMonitor: null, onSubmit });
+    fireEvent.click(screen.getByText('Tuning'));
+    await screen.findByText('Aircraft policy verified');
     fireEvent.click(screen.getByRole('button', { name: 'Forward 1 m' }));
     fireEvent.click(screen.getByRole('button', { name: 'Send move' }));
     expect(onSubmit.mock.calls[0][0].precision_move).toMatchObject({ speed_m_s: 1.5,
@@ -203,18 +202,20 @@ describe('PrecisionMoveDialog', () => {
 
   it('uses the displayed frame and steps while keeping staged and immediate movements separate', async () => {
     const onSubmit = jest.fn();
-    await act(async () => { renderDialog({ liveMonitor: null, onSubmit }); });
+    renderDialog({ liveMonitor: null, onSubmit });
+    await waitFor(() => expect(getPrecisionMovePolicyResponse).toHaveBeenCalled());
     const send = () => screen.getByRole('button', { name: 'Send move' });
     expect(send()).toBeDisabled();
     fireEvent.change(screen.getByRole('combobox', { name: 'Reference frame' }), { target: { value: 'ned' } });
     fireEvent.change(screen.getByRole('combobox', { name: 'Move step' }), { target: { value: '2' } });
     const west = screen.getByRole('button', { name: 'West 2 m' });
+    expect(west).toHaveTextContent('W 2 m');
     fireEvent.click(west);
     expect(onSubmit).not.toHaveBeenCalled();
     expect(screen.getByText('West 2 m', { selector: 'output' })).toBeVisible();
     fireEvent.click(screen.getByRole('radio', { name: 'Live Jog' }));
     expect(screen.getByText('Each tap sends one move.')).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Dispatch Hold' }).closest('header')).toBeInTheDocument();
+    expect(screen.getByRole('banner')).toContainElement(screen.getByRole('button', { name: 'Dispatch Hold' }));
     expect(screen.queryByRole('button', { name: 'Send move' })).not.toBeInTheDocument();
     fireEvent.pointerDown(west);
     expect(onSubmit).not.toHaveBeenCalled();
@@ -245,15 +246,13 @@ describe('PrecisionMoveDialog', () => {
     expect(cancel).toHaveFocus();
     fireEvent.keyDown(cancel, { key: 'Tab' });
     expect(screen.getByRole('button', { name: 'Dispatch Hold' })).toHaveFocus();
-    fireEvent.keyDown(document.activeElement, { key: 'Escape' });
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Dispatch Hold' }), { key: 'Escape' });
     expect(trigger).toHaveFocus();
   });
 
   it('returns the operator to the shared scope editor when requested', async () => {
     const onEditTargetScope = jest.fn();
-    await act(async () => {
-      renderDialog({ onEditTargetScope });
-    });
+    renderDialog({ onEditTargetScope });
     await waitFor(() => expect(getPrecisionMovePolicyResponse).toHaveBeenCalled());
 
     fireEvent.click(screen.getByRole('button', { name: /edit scope/i }));

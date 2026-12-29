@@ -137,7 +137,7 @@ const TacticalDroneSummary = ({ drone, onClose, className = '' }) => {
     : 'Map n/a';
   const armed = drone?.is_armed === true ? 'Armed' : drone?.is_armed === false ? 'Disarmed' : 'Arm n/a';
   const lastSeen = formatLastUpdate(drone?.last_update);
-  const followLabel = drone?.follow_mode == null ? 'Role unknown' : Number(drone.follow_mode) === 0 ? 'Leader' : `H${drone.follow_mode}`;
+  const followLabel = drone?.follow_mode == null ? 'Role unknown' : Number(drone.follow_mode) === 0 ? 'Leader' : `Follows D${drone.follow_mode}`;
   const isArmed = drone?.is_armed === true;
   const presence = getAircraftAvailability(drone, Date.now());
   const network = getFleetNetworkStatus(drone?.heartbeat_network_info, presence.available && !presence.stale);

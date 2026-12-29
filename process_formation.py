@@ -4,7 +4,7 @@ import os
 import sys
 from pathlib import Path
 from typing import Dict, Optional
-from functions.plot_drone_paths import plot_drone_paths
+from functions.plot_drone_paths import expected_plot_files, plot_drone_paths
 from functions.process_drone_files import process_drone_files
 from src.params import Params
 from mds_logging import get_logger
@@ -79,42 +79,22 @@ def run_formation_process(
         # ====================================================================
         processed_count = len([f for f in os.listdir(processed_dir) if f.endswith('.csv')])
         plot_count = len([f for f in os.listdir(plots_dir) if f.endswith('.jpg')])
-        expected_plots = input_count + 1  # Individual + combined
-
-        logger.info(f"[run_formation_process] ========================================")
-        logger.info(f"[run_formation_process] Pipeline Completion Summary:")
-        logger.info(f"[run_formation_process]   Input files (raw):        {input_count}")
-        logger.info(f"[run_formation_process]   Processed files:          {processed_count}")
-        logger.info(f"[run_formation_process]   Generated plots:          {plot_count}")
-        logger.info(f"[run_formation_process]   Expected plots:           {expected_plots}")
-
-        # Validate everything matches
-        validation_passed = True
+        expected_plots = expected_plot_files(input_count)
         if processed_count != input_count:
-            logger.error(f"[run_formation_process] ❌ VALIDATION FAILED: Processed count ({processed_count}) != Input count ({input_count})")
-            validation_passed = False
-
+            raise RuntimeError(f"Only {processed_count} of {input_count} trajectories processed")
         if plot_count != expected_plots:
-            logger.warning(f"[run_formation_process] ⚠️ WARNING: Plot count ({plot_count}) != Expected ({expected_plots})")
-            # Don't fail on plot mismatch, just warn
+            logger.warning("Generated %s of %s expected plot files", plot_count, expected_plots)
 
-        if validation_passed:
-            msg = f"✅ Processing completed successfully! {input_count} drones processed, {plot_count} plots generated."
-            logger.info(f"[run_formation_process] {msg}")
-            logger.info(f"[run_formation_process] ========================================")
-            return {
-                'success': True,
-                'message': msg,
-                'input_count': input_count,
-                'processed_count': processed_count,
-                'plot_count': plot_count,
-                'processed_files': [os.path.basename(path) for path in processed_files],
-            }
-        else:
-            err_msg = f"❌ Processing completed with errors: {processed_count}/{input_count} drones processed"
-            logger.error(f"[run_formation_process] {err_msg}")
-            logger.info(f"[run_formation_process] ========================================")
-            raise RuntimeError(err_msg)
+        msg = f"Processed {input_count} trajectories and generated {plot_count} plot files."
+        logger.info(msg)
+        return {
+            'success': True,
+            'message': msg,
+            'input_count': input_count,
+            'processed_count': processed_count,
+            'plot_count': plot_count,
+            'processed_files': [os.path.basename(path) for path in processed_files],
+        }
 
     except Exception as e:
         err = f"Processing error: {str(e)}"

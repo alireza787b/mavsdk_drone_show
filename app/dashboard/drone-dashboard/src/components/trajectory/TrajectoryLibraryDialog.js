@@ -1,3 +1,4 @@
+import { ActionButton } from '../ui/ActionButton';
 import React, { useEffect, useMemo, useState } from 'react';
 import PropTypes from 'prop-types';
 import TrajectoryDialogPortal from './TrajectoryDialogPortal';
@@ -201,9 +202,9 @@ const TrajectoryLibraryDialog = ({
               <button type="button" onClick={closeDialog} disabled={busy && mode === 'save' && !status}>
                 Cancel
               </button>
-              <button type="button" onClick={handleSave} disabled={disabled}>
+              <ActionButton phase={busy ? 'pending' : 'idle'} pendingLabel="Saving…" type="button" onClick={handleSave} disabled={disabled}>
                 {updating ? 'Update Trajectory' : 'Save Trajectory'}
-              </button>
+              </ActionButton>
             </div>
           </>
         ) : (
@@ -220,7 +221,7 @@ const TrajectoryLibraryDialog = ({
                       {duplicateNames.has(row.name) && <RouteIdentity id={row.resource_id} />}
                       <small>{row.waypoint_count} waypoint{row.waypoint_count === 1 ? '' : 's'} • Revision {row.revision}</small>
                     </div>
-                    <button type="button" disabled={busy || blocked} onClick={() => onLoad(row.resource_id)}>Load</button>
+                    <ActionButton pendingLabel="Loading…" type="button" disabled={busy || blocked} onClick={() => onLoad(row.resource_id)}>Load</ActionButton>
                   </div>
                 )) : projectId && <p className="trajectory-library-dialog__empty">No saved project routes.</p>
               ) : sortedTrajectories.length === 0 ? (
@@ -247,9 +248,9 @@ const TrajectoryLibraryDialog = ({
                           Max {stats.maxSpeed.toFixed(1)} m/s • Updated {formatModifiedTime(modifiedAt)}
                         </small>
                       </div>
-                      <button type="button" disabled={busy} onClick={() => onLoad(trajectory.id)}>
+                      <ActionButton pendingLabel="Loading…" type="button" disabled={busy} onClick={() => onLoad(trajectory.id)}>
                         Load
-                      </button>
+                      </ActionButton>
                     </div>
                   );
                 })

@@ -216,6 +216,8 @@ GCS_EXPECTED_HTTP = {
         "/api/sar/findings",
     },
     "POST": {
+        "/api/v1/fleet/configuration/resync",
+        "/api/v1/system/dashboard-verification",
         "/api/v1/system/recovery/backup",
         "/api/v1/system/recovery/restore",
         "/api/v1/system/recovery/{ident}/key",
@@ -291,6 +293,7 @@ GCS_EXPECTED_HTTP = {
         "/api/v1/swarm/runtime/swarm-return/preview",
         "/api/v1/swarm/runtime/swarm-return",
         "/api/v1/swarm/runtime/swarm-return/{return_id}/cancel",
+        "/api/v1/swarm/runtime/swarm-return/{return_id}/land-now",
         "/api/v1/system/gcs-config/apply",
         "/api/v1/system/env/gcs/apply",
         "/api/v1/system/env/fleet/plan",

@@ -1,0 +1,42 @@
+.data-settings-status {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-xs);
+  font-size: var(--font-size-sm);
+}
+.data-settings-status svg { flex: none; }
+.fleet-aircraft__identity > .data-settings-status { flex-direction: row; margin-inline-start: auto; }
+.data-settings-status[data-tone="good"] { color: var(--color-success); }
+.data-settings-status[data-tone="warning"] { color: var(--color-warning); }
+.data-settings-status[data-tone="muted"] { color: var(--color-text-tertiary); }
+.data-settings-panel { margin-block: var(--spacing-md); }
+.data-settings-panel > summary { cursor: pointer; }
+.data-settings-panel > summary .data-settings-status { margin-inline-start: var(--spacing-sm); }
+.data-settings-panel p { margin-block: var(--spacing-sm); }
+.data-settings-panel dl > div { display: flex; justify-content: space-between; gap: var(--spacing-sm); }
+.data-settings-panel dd { margin: 0; }
+.data-settings-error { color: var(--color-danger); }
+
+.swarm-sync-trigger, .swarm-sync header button {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 32px;
+  min-height: 44px;
+  color: var(--color-text-secondary);
+  background: transparent;
+  border: none;
+  cursor: pointer;
+}
+.swarm-sync-trigger:hover, .swarm-sync header button:hover { background: var(--color-surface-inset); }
+.swarm-sync .MuiPopover-paper {
+  max-width: min(340px, calc(100vw - 32px));
+  padding: 0 var(--spacing-md);
+  background: var(--color-bg-primary);
+  border: 1px solid var(--color-border-primary);
+  color: var(--color-text-primary);
+  font-size: var(--font-size-sm);
+}
+.swarm-sync header { display: flex; align-items: center; justify-content: space-between; }
+.swarm-sync p { margin-block: var(--spacing-xs); color: var(--color-text-secondary); }
+.swarm-sync .data-settings-panel { margin-block: var(--spacing-sm); }
+.swarm-sync .data-settings-panel > details { margin-top: var(--spacing-sm); }

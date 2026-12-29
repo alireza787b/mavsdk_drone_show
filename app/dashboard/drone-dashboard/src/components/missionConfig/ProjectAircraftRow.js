@@ -3,6 +3,7 @@ import { FaChevronRight, FaTrashAlt, FaLink, FaPen, FaNetworkWired } from 'react
 import { Link } from 'react-router-dom';
 import { TbDrone } from 'react-icons/tb';
 import { SERIAL_PORT_OPTIONS } from '../../utilities/missionConfigFields';
+import { AircraftActions, flightControls, useAircraftMenu } from '../AircraftMenu';
 import LegacyGcsAddress from './LegacyGcsAddress';
 import ProjectAdditionalFields, { InputFeedback } from './ProjectAdditionalFields';
 
@@ -72,6 +73,7 @@ export default function ProjectAircraftRow({
   onReset,
   open,
   onToggle,
+  onOpen,
   onRemove,
   onChangeIdentity,
   rowRef,
@@ -79,6 +81,18 @@ export default function ProjectAircraftRow({
   disableMembership,
 }) {
   const id = useId();
+  const menu = useAircraftMenu();
+  const locked = disabled || disableMembership;
+  const enrollment = '/fleet-enrollment?aircraft=' + encodeURIComponent(row.hw_id);
+  const connections = '/fleet-ops?hw_id=' + encodeURIComponent(row.hw_id);
+  const items = [
+    { label: 'Edit aircraft', icon: FaPen, onSelect: onOpen, disabled },
+    { label: 'Change hardware ID', icon: TbDrone, onSelect: onChangeIdentity, disabled: locked },
+    { label: 'Manage connections', icon: FaNetworkWired, to: connections, disabled: locked },
+    { label: 'Enrollment', icon: FaLink, to: enrollment, disabled: locked },
+    flightControls(row.hw_id, locked),
+    { label: 'Remove aircraft', icon: FaTrashAlt, onSelect: onRemove, disabled: locked },
+  ];
   const slot = fields.get('pos_id') ?? row.pos_id;
   const callsign = fields.get('callsign') ?? row.callsign;
   function fieldInput([field, label, length, inputMode, placeholder]) {
@@ -111,26 +125,31 @@ export default function ProjectAircraftRow({
   }
   return (
     <article ref={rowRef} className={'project-aircraft' + (open ? ' is-expanded' : '')}>
-      <button
-        type="button"
-        ref={summaryRef}
-        className="project-aircraft-summary"
-        aria-expanded={open}
-        aria-controls={id}
-        onClick={onToggle}
-        aria-label={'Details for aircraft ' + row.hw_id}
-        aria-describedby={id + '-summary'}
-      >
-        <span className="project-aircraft-id">
-          <TbDrone aria-hidden="true" />H{row.hw_id}
-        </span>
-        <strong id={id + '-summary'}>{callsign || '—'}</strong>
-        <span className="project-slot">P{slot}</span>
-        <span className="project-aircraft-end">
-          {errors?.size ? <small>Check fields</small> : fields.size > 0 && <small>Edited</small>}
-          <FaChevronRight aria-hidden="true" />
-        </span>
-      </button>
+      <div className="project-aircraft-bar">
+        <button
+          type="button"
+          ref={summaryRef}
+          {...menu.bind(row.hw_id)}
+          className="project-aircraft-summary"
+          aria-expanded={open}
+          aria-controls={id}
+          onClick={onToggle}
+          aria-label={'Details for aircraft ' + row.hw_id}
+          aria-describedby={id + '-summary'}
+        >
+          <span className="project-aircraft-id">
+            <TbDrone aria-hidden="true" />
+            <strong id={id + '-summary'} title={callsign}>{callsign || 'H' + row.hw_id}</strong>
+          </span>
+          <span className="project-hardware">H{row.hw_id}</span>
+          <span className="project-slot">P{slot}</span>
+          <span className="project-aircraft-end">
+            {errors?.size ? <small>Check fields</small> : fields.size > 0 && <small>Edited</small>}
+            <FaChevronRight aria-hidden="true" />
+          </span>
+        </button>
+        <AircraftActions id={row.hw_id} items={items} />
+      </div>
       <div id={id} hidden={!open} className="project-aircraft-sheet">
         {open && (
           <>
@@ -186,13 +205,13 @@ export default function ProjectAircraftRow({
                 <>
                   <Link
                     className="project-action"
-                    to={'/fleet-ops?hw_id=' + encodeURIComponent(row.hw_id)}
+                    to={connections}
                   >
                     <FaNetworkWired aria-hidden="true" /> Manage connections
                   </Link>
                   <Link
                     className="project-action"
-                    to={'/fleet-enrollment?aircraft=' + encodeURIComponent(row.hw_id)}
+                    to={enrollment}
                   >
                     <FaLink aria-hidden="true" /> Enrollment
                   </Link>

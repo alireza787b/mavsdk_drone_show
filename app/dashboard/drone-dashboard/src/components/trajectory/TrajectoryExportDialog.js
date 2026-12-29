@@ -1,3 +1,4 @@
+import { ActionButton } from '../ui/ActionButton';
 import React, { useEffect, useRef, useState } from 'react';
 import PropTypes from 'prop-types';
 import TrajectoryDialogPortal from './TrajectoryDialogPortal';
@@ -47,7 +48,7 @@ function OriginalDownload({ filename, onDownload }) {
   return (
     <div className="trajectory-original-download">
       <span>{filename}</span>
-      <button type="button" onClick={download} disabled={busy}>Download original</button>
+      <ActionButton pendingLabel="Preparing…" type="button" onClick={download} disabled={busy}>Download original</ActionButton>
       {error && <p role="alert">{error}</p>}
     </div>
   );
@@ -100,9 +101,9 @@ const TrajectoryExportDialog = ({ isOpen, onClose, onExport, trajectoryName = ''
           <button type="button" onClick={onClose}>
             Cancel
           </button>
-          <button type="button" onClick={handleExport}>
+          <ActionButton pendingLabel="Exporting…" type="button" onClick={handleExport}>
             Export {selectedFormat.toUpperCase()}
-          </button>
+          </ActionButton>
         </div>
       </div>
     </div>

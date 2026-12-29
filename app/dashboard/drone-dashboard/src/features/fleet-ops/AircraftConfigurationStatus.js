@@ -42,7 +42,7 @@ export default function AircraftConfigurationStatus({ evidence, current, onRecov
       const verified = key === 'running' ? runningValid : version(row);
       return <div key={key}><dt>{label}</dt><dd>{verified ? `Revision ${row.revision}` : 'Unknown'}</dd></div>;
     })}</dl>
-    {current && equivalent && <p>Running content matches the desired configuration.</p>}
+    {current && equivalent && <p>Reported running content matches this aircraft’s reported desired configuration.</p>}
     {current && evidence?.reason && <p>{evidence.reason}</p>}
     {onRecover && <button type="button" className="operator-button operator-button--ghost" onClick={onRecover}>
       <FaRedoAlt aria-hidden="true" /> Recover configuration

@@ -19,8 +19,11 @@
 .swarm-formation-canvas__node .swarm-formation-canvas__hit { fill:transparent; stroke:none; }
 .swarm-formation-canvas__node text { fill:var(--color-text-primary); font-size:12px; font-weight:600; pointer-events:none; paint-order:stroke; stroke:var(--color-bg-primary); stroke-width:4px; }
 .swarm-formation-canvas__node.is-selected circle:not(.swarm-formation-canvas__hit), .swarm-formation-canvas__node.is-selected path { fill:var(--color-success); stroke:var(--color-text-primary); stroke-width:3; }
-.swarm-formation-canvas__node.is-descendant circle:not(.swarm-formation-canvas__hit) { stroke:var(--color-success); stroke-width:3; }
+.swarm-formation-canvas__link.is-upstream { stroke:var(--color-primary); stroke-width:3; stroke-opacity:1; stroke-dasharray:none; }
+.swarm-formation-canvas__link.is-downstream { stroke:var(--brand-accent); stroke-width:3; stroke-opacity:1; }
 .swarm-formation-canvas__node .aircraft-silhouette { color:var(--color-info); }
+.swarm-formation-canvas__node.is-upstream .aircraft-silhouette { color:var(--color-primary); }
+.swarm-formation-canvas__node.is-downstream .aircraft-silhouette { color:var(--brand-accent); }
 .swarm-formation-canvas__node.is-selected .aircraft-silhouette { color:var(--color-success); }
 .swarm-formation-canvas__node .aircraft-silhouette circle, .swarm-formation-canvas__node .aircraft-silhouette path { fill:currentColor; stroke:var(--color-bg-primary); stroke-width:1.5; }
 .swarm-formation-canvas__node .aircraft-silhouette .aircraft-silhouette__arms { fill:none; stroke:currentColor; stroke-width:5; }

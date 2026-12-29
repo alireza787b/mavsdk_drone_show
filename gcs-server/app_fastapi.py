@@ -56,11 +56,13 @@ from schemas import *
 from api_errors import DEFAULT_ERROR_RESPONSES, build_error_payload, normalize_validation_errors
 from running_software import capture_running_software
 from station_software_update import StationSoftwareUpdates
+from station_dashboard import StationDashboardVerification
 
 # Configure base directories
 BASE_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 root_dir = BASE_DIR
 running_gcs_software = capture_running_software(BASE_DIR)
+dashboard_verification = None
 
 # Add paths for imports
 sys.path.append(os.path.join(BASE_DIR, 'src'))
@@ -585,10 +587,16 @@ def announce_fleet_candidate(payload: FleetCandidateAnnounceRequest, *, machine_
     return fleet_candidate_registry.announce_candidate(payload, load_config=load_config)
 
 
+def _validate_fleet_config(rows):
+    # Enrollment must read the same installed show as the configuration editor.
+    from station_show_geometry import station_geometry_options
+    return validate_and_process_config(rows, **station_geometry_options(sys.modules[__name__]))
+
+
 def submit_fleet_decision(candidate_id, payload, *, reviewed_project_scope=None, actor=None):
     return fleet_candidate_registry.submit_decision(
         candidate_id, payload, load_config=load_config, save_config=save_config,
-        validate_and_process_config=validate_and_process_config,
+        validate_and_process_config=_validate_fleet_config,
         reviewed_project_scope=reviewed_project_scope, actor=actor,
     )
 
@@ -600,7 +608,7 @@ def accept_fleet_candidate(candidate_id: str, payload: FleetCandidateAcceptReque
         payload,
         load_config=load_config,
         save_config=save_config,
-        validate_and_process_config=validate_and_process_config, actor=actor,
+        validate_and_process_config=_validate_fleet_config, actor=actor,
     )
 
 
@@ -613,7 +621,7 @@ def replace_fleet_candidate(candidate_id: str, payload: FleetCandidateReplaceReq
         save_config=save_config,
         load_swarm=load_swarm,
         save_swarm=save_swarm,
-        validate_and_process_config=validate_and_process_config,
+        validate_and_process_config=_validate_fleet_config,
         reviewed_project_scope=reviewed_project_scope, actor=actor,
     )
 
@@ -625,7 +633,7 @@ def recover_fleet_candidate(candidate_id: str, payload: FleetCandidateRecoverReq
         payload,
         load_config=load_config,
         save_config=save_config,
-        validate_and_process_config=validate_and_process_config, actor=actor,
+        validate_and_process_config=_validate_fleet_config, actor=actor,
     )
 
 
@@ -1024,6 +1032,9 @@ async def lifespan(app: FastAPI):
                                                           authenticated=AuthSettings.from_env().api_auth_enabled)
     await configuration_publication.start()
     try:
+        global dashboard_verification
+        dashboard_verification = StationDashboardVerification(BASE_DIR, running_gcs_software)
+        dashboard_verification.request()
         try:
             updates = StationSoftwareUpdates(Params.GCS_COMMAND_STATE_DIR, BASE_DIR)
             updates.observe_startup(running_gcs_software)
@@ -1032,6 +1043,7 @@ async def lifespan(app: FastAPI):
             log_system_warning(f"Station software update receipt unavailable: {exc}", "startup")
         yield
     finally:
+        await dashboard_verification.close()
         copy_maintenance.cancel()
         await asyncio.gather(copy_maintenance, return_exceptions=True)
 
