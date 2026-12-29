@@ -23,9 +23,9 @@ const connected = { review: 'b'.repeat(64), state: 'connected', preference_revis
   preference: { hw_id: 21, enabled: true, https_port: 8443 } };
 const approval = { ...connected, state: 'approve', camera_origin: 'https://camera.example:8443', comparison: 'A592B4' };
 
-function inspect(report = heartbeat) {
+function inspect(report = heartbeat, inspection) {
   return render(<MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
-    <AircraftDetail row={row} connectionMode="sitl" heartbeat={report} onClose={jest.fn()} />
+    <AircraftDetail row={row} inspection={inspection} connectionMode="sitl" heartbeat={report} onClose={jest.fn()} />
   </MemoryRouter>);
 }
 const button = name => screen.getByRole('button', { name });
@@ -82,14 +82,19 @@ test('only watches an open, unfinished setup, then clears the approval link and 
   expect(await screen.findByText('A592B4')).toBeVisible();
   expect(axios.post).toHaveBeenCalledWith(route, { action: 'connect', review: off.review, expected_revision: null, https_port: null },
     expect.objectContaining({ headers: { 'X-MDS-CSRF-Token': 'fixture' }, withCredentials: true }));
+  expect(screen.getByText('Waiting for approval')).toBeVisible();
+  expect(screen.getByText(/Allow camera/)).toBeVisible();
+  expect(button('Copy code')).toBeVisible();
   const link = screen.getByRole('link', { name: 'Open PixEagle' });
   expect(link).toHaveAttribute('href', approval.camera_origin + '/pixeagle/camera-pairing');
   expect(link).toHaveAttribute('target', '_blank');
   expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+  link.focus();
   await tick(2000);
   expect(await screen.findByText(/Camera connected/)).toBeVisible();
   expect(screen.queryByText('A592B4')).not.toBeInTheDocument();
   expect(link).not.toBeInTheDocument();
+  expect(screen.getByRole('dialog')).toContainElement(document.activeElement);
   await tick(6000);
   expect(axios.get).toHaveBeenCalledTimes(3);
 });
@@ -163,7 +168,7 @@ test('confirms removal, then reads through a conflict without replaying the chan
   axios.post.mockRejectedValueOnce({ response: { status: 409 } });
   inspect();
   click('Camera');
-  fireEvent.click(await screen.findByText('Remove access'));
+  expect(await screen.findByRole('button', { name: 'Disconnect' })).toBeVisible();
   click('Disconnect');
   expect(axios.post).not.toHaveBeenCalled();
   click('Disconnect');
@@ -185,7 +190,7 @@ test.each([{ camera_pairing_known: true }, { camera_pairing_available: true }])(
     expect(screen.queryByText('A592B4')).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Open PixEagle' })).not.toBeInTheDocument();
     await tick(6000);
-    fireEvent.click(screen.getByText('Remove access'));
+    expect(button('Disconnect')).toBeVisible();
     click('Disconnect');
     click('Disconnect');
     await screen.findByText(/confirm disconnection/);
@@ -200,7 +205,7 @@ test('requires explicit removal of an earlier device before allowing Connect', a
   axios.post.mockResolvedValueOnce({ data: off });
   inspect();
   click('Camera');
-  await screen.findByText(/device changed/);
+  await screen.findByText(/device or project changed/);
   expect(screen.queryByRole('button', { name: 'Connect' })).not.toBeInTheDocument();
   click('Disconnect');
   expect(axios.post).not.toHaveBeenCalled();
@@ -217,7 +222,7 @@ test.each([undefined, null, 'a'.repeat(63), 'F'.repeat(64), 'z'.repeat(64)])(
     click('Camera');
     await screen.findByText(/status unavailable/);
     expect(screen.queryByRole('button', { name: /connect/i })).not.toBeInTheDocument();
-    expect(screen.queryByText('Remove access')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Disconnect' })).not.toBeInTheDocument();
     expect(axios.post).not.toHaveBeenCalled();
   });
 
@@ -235,4 +240,60 @@ test('a replaced pairing requires another deliberate decision against the new re
   await act(async () => click('Reconnect'));
   expect(button('Reconnect')).toBeEnabled();
   expect(axios.post.mock.calls.map(([, body]) => body.review)).toEqual([connected.review, replacement.review]);
+});
+
+test('explains who can connect a detected camera without reading administrator data', () => {
+  useAuth.mockReturnValue({ ...auth, role: 'viewer' });
+  inspect();
+  expect(screen.getByText(/administrator.*camera access/i)).toBeVisible();
+  expect(axios.get).not.toHaveBeenCalled();
+});
+
+test('clipboard denial leaves a usable comparison and a manual alternative', async () => {
+  axios.get.mockResolvedValueOnce({ data: approval });
+  inspect();
+  click('Camera');
+  await screen.findByText('A592B4');
+  await act(async () => click('Copy code'));
+  expect(screen.getByText(/select the code/i)).toBeVisible();
+  expect(screen.getByText('A592B4')).toBeVisible();
+});
+
+test('the setup link keeps focus in the dialog and Escape returns to Camera', async () => {
+  axios.get.mockResolvedValueOnce({ data: off });
+  inspect(heartbeat, { action: 'camera' });
+  await screen.findByText(/for viewing only/);
+  expect(screen.getByRole('dialog')).toContainElement(document.activeElement);
+  expect(axios.post).not.toHaveBeenCalled();
+  fireEvent.keyDown(document.activeElement, { key: 'Escape' });
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  expect(button('Camera')).toHaveFocus();
+});
+
+test.each(['expired', 'declined'])('a request that is %s retires the code and offers Connect', async state => {
+  axios.get.mockResolvedValueOnce({ data: approval }).mockResolvedValueOnce({ data: { ...connected, state } });
+  inspect();
+  click('Camera');
+  await screen.findByText('A592B4');
+  await tick(2000);
+  expect(await screen.findByText(new RegExp(state))).toBeVisible();
+  expect(screen.queryByText('A592B4')).not.toBeInTheDocument();
+  expect(button('Connect')).toBeEnabled();
+  await tick(5000);
+  expect(axios.get).toHaveBeenCalledTimes(2);
+  expect(axios.post).not.toHaveBeenCalled();
+});
+
+test('disconnect is visible, requires confirmation, and Back keeps the connection', async () => {
+  axios.get.mockResolvedValueOnce({ data: connected });
+  inspect();
+  click('Camera');
+  await screen.findByText(/Camera connected/);
+  expect(button('Disconnect')).toBeVisible();
+  expect(button('Disconnect').closest('details')).toBeNull();
+  click('Disconnect');
+  expect(screen.getByText(/Remove camera access/)).toBeVisible();
+  click('Back');
+  expect(button('Reconnect')).toBeVisible();
+  expect(axios.post).not.toHaveBeenCalled();
 });

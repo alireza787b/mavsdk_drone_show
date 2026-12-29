@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { FaExternalLinkAlt, FaVideo } from 'react-icons/fa';
+import { Link } from 'react-router-dom';
+import { FaCopy, FaExternalLinkAlt, FaVideo } from 'react-icons/fa';
 import { ConfirmDialog } from '../../components/ui/OperatorPrimitives';
 import { getBackendURL } from '../../config/apiConfig';
 import { useAuth } from '../../contexts/AuthContext';
@@ -8,10 +9,10 @@ import { fetchGcsResource, postGcsResource } from '../../services/gcsApiService'
 
 const unfinished = new Set(['describe', 'stage', 'approve', 'verify', 'confirm', 'readback', 'disconnect']);
 const messages = {
-  off: 'Camera off. Connect this station for viewing only.',
+  off: 'Camera off for this station. Connect for viewing only.',
   describe: 'Checking the camera on this aircraft…',
   stage: 'Preparing camera access…',
-  approve: 'Approve only if this code matches in PixEagle.',
+  approve: 'Waiting for approval',
   verify: 'Verifying camera access…',
   confirm: 'Confirming camera access…',
   readback: 'Checking whether PixEagle restored camera access…',
@@ -19,10 +20,10 @@ const messages = {
   disconnect: 'Waiting for PixEagle to confirm disconnection…',
   expired: 'Request expired. Connect again for a new code.',
   declined: 'PixEagle declined this request.',
-  renew: 'Reconnect to renew camera access.',
+  renew: 'Access expired. Reconnect to renew camera access.',
   reapprove: 'PixEagle needs a new approval. Select Reconnect for a fresh code.',
-  review_device: 'The device changed. Disconnect the previous camera before connecting again.',
-  review_port: 'The HTTPS port does not match PixEagle. Check it or clear it for automatic setup.',
+  review_device: 'The device or project changed. Disconnect the previous camera before connecting again.',
+  review_port: 'Port mismatch. Clear the port to use Auto or enter the PixEagle HTTPS port.',
   unavailable: 'Camera status unavailable. Check the station and aircraft connection.',
 };
 
@@ -46,7 +47,31 @@ function checkedStatus(data, hwId) {
   return data;
 }
 
-function CameraDialog({ hwId, runtimeMode, onClose }) {
+function CameraApproval({ origin, code, hwId }) {
+  const [copy, setCopy] = useState('');
+  async function copyCode() {
+    try { await navigator.clipboard.writeText(code); setCopy('Copied'); }
+    catch { setCopy('Select the code to copy it manually.'); }
+  }
+  return <div className="fleet-camera-approval">
+    <div><strong>{code}</strong>
+      <button type="button" className="operator-button operator-button--ghost" onClick={copyCode}>
+        <FaCopy aria-hidden="true" /> Copy code
+      </button>
+    </div>
+    {copy && <span role="status">{copy}</span>}
+    <ol>
+      <li>Open PixEagle in a new tab. Sign in as an administrator if asked.</li>
+      <li>Choose <b>Allow camera</b> only if H{hwId} and the code match.</li>
+      <li>Return here and wait for <b>Camera connected</b>.</li>
+    </ol>
+    <a className="operator-button operator-button--primary" target="_blank" rel="noopener noreferrer"
+      href={origin + '/pixeagle/camera-pairing'}>Open PixEagle <FaExternalLinkAlt aria-hidden="true" /></a>
+    <small>{origin}</small>
+  </div>;
+}
+
+function CameraDialog({ hwId, name, runtimeMode, onClose }) {
   const route = '/api/v1/fleet/camera/' + encodeURIComponent(hwId);
   const [status, setStatus] = useState(null);
   const [notice, setNotice] = useState('');
@@ -54,6 +79,7 @@ function CameraDialog({ hwId, runtimeMode, onClose }) {
   const [saving, setSaving] = useState(false);
   const [removing, setRemoving] = useState(null);
   const request = useRef(null);
+  const statusText = useRef(null);
   const state = status?.state;
   const offline = status?.available === false;
   const load = useCallback(options => fetchGcsResource(route, options), [route]);
@@ -65,6 +91,13 @@ function CameraDialog({ hwId, runtimeMode, onClose }) {
     setPort(String(next.preference?.https_port ?? ''));
   }, [hwId, poll.response, poll.error]);
   useEffect(() => () => request.current?.abort(), []);
+
+  // The approval link or submit button can disappear while it has keyboard focus.
+  useEffect(() => {
+    if (document.activeElement === document.body || document.activeElement?.disabled) {
+      statusText.current?.focus({ preventScroll: true });
+    }
+  }, [state, saving, removing]);
 
   const canConnect = !offline && ['off', 'expired', 'declined', 'review_port'].includes(state);
   const canRenew = !offline && ['renew', 'connected', 'reapprove'].includes(state);
@@ -106,57 +139,63 @@ function CameraDialog({ hwId, runtimeMode, onClose }) {
   if (removing) {
     label = 'Disconnect';
     confirm = () => submit('disconnect');
-  } else if (state === 'review_device') {
-    label = 'Disconnect';
-    confirm = () => setRemoving(status);
   } else if (canConnect || canRenew) {
     label = canConnect ? 'Connect' : 'Reconnect';
     confirm = () => submit(canConnect ? 'connect' : 'reconnect');
-  } else if (offline || state === 'unavailable') {
+  } else if ((offline && state !== 'review_device') || state === 'unavailable') {
     label = 'Check again';
     confirm = () => setStatus(null);
   }
 
-  return <ConfirmDialog open title={'PixEagle · H' + hwId + ' · ' + runtimeMode.toUpperCase()} appearance="console"
+  const aircraft = name && name !== 'H' + hwId ? name + ' · H' + hwId : 'H' + hwId;
+  return <ConfirmDialog open title={'PixEagle · ' + aircraft + ' · ' + runtimeMode.toUpperCase()} appearance="console"
     onCancel={removing ? () => setRemoving(null) : onClose} cancelLabel={removing ? 'Back' : 'Close'}
     onConfirm={confirm} confirmLabel={label} confirmDisabled={!removing && canConnect && !validPort}
-    busy={saving} tone={removing ? 'danger' : 'neutral'}
-    message={removing ? 'Remove camera access for this station and turn off the camera in this project?' : <>
+    busy={saving} busyLabel={removing ? 'Disconnecting…' : 'Requesting access…'} tone={removing ? 'danger' : 'neutral'}
+    message={removing ? <div ref={statusText} tabIndex={-1}>
+      Remove camera access for this station and turn off the camera in this project?
+    </div> : <>
       {notice && <p role="alert">{notice}</p>}
-      <div role="status">{message || 'Checking camera status…'}</div>
-      {!offline && state === 'approve' && <div className="fleet-camera-approval">
-        <strong>{status.comparison}</strong>
-        <span>{status.camera_origin}</span>
-        <a className="operator-button operator-button--primary" target="_blank" rel="noopener noreferrer"
-          href={status.camera_origin + '/pixeagle/camera-pairing'}>Open PixEagle <FaExternalLinkAlt aria-hidden="true" /></a>
-      </div>}
+      <div ref={statusText} role="status" tabIndex={-1}>{message || 'Checking camera status…'}</div>
+      {!offline && state === 'approve' && <CameraApproval key={status.comparison} code={status.comparison}
+        hwId={hwId} origin={status.camera_origin} />}
+      {!offline && state === 'connected' && <p>Watch in <Link to="/">Overview</Link>. Reconnect renews access.</p>}
       {canConnect && <details open={state === 'review_port' || undefined}>
-        <summary>Advanced</summary>
+        <summary>Advanced · Port {port || 'Auto'}</summary>
+        <p>Leave blank for Auto unless PixEagle uses a custom port.</p>
         <label>HTTPS port
           <input type="text" inputMode="numeric" placeholder="Auto" value={port} disabled={saving}
             aria-invalid={!validPort} onChange={event => setPort(event.target.value)} />
         </label>
         {!validPort && <div role="alert">Use 1 to 65535 or leave blank for Auto.</div>}
       </details>}
-      {canRemove && state !== 'review_device' && <details>
-        <summary>Remove access</summary>
-        <button type="button" className="operator-button operator-button--ghost" disabled={saving}
-          onClick={() => setRemoving(status)}>Disconnect</button>
-      </details>}
+      {canRemove && <button type="button" className="operator-button operator-button--ghost" disabled={saving}
+        onClick={() => setRemoving(status)}>Disconnect</button>}
     </>} />;
 }
 
-export default function AircraftCameraSetup({ hwId, runtimeMode }) {
+export default function AircraftCameraSetup({ hwId, name, runtimeMode, requested }) {
   const auth = useAuth();
   const [open, setOpen] = useState(false);
-  if (!auth.dashboardAuthEnabled || !auth.authenticated || auth.role !== 'admin'
-    || !auth.user?.account_id || auth.user.force_password_change || !auth.status?.csrf_token
-    || window.location.protocol !== 'https:' || getBackendURL() !== window.location.origin) return null;
+  const trigger = useRef(null);
+  useEffect(() => {
+    if (requested && trigger.current) {
+      trigger.current.focus();
+      setOpen(true);
+    }
+  }, [requested]);
+  if (!auth.dashboardAuthEnabled || !auth.authenticated || !auth.user?.account_id
+    || auth.user.force_password_change) return null;
+  const reason = auth.role !== 'admin' ? 'An administrator manages camera access.'
+    : window.location.protocol !== 'https:' || getBackendURL() !== window.location.origin
+      ? 'Open the secure HTTPS station dashboard to set up the camera.'
+      : !runtimeMode || !auth.status?.csrf_token ? 'Camera setup unavailable. Check your station sign-in.' : '';
+  if (reason) return <div><dt>PixEagle</dt><dd>{reason}</dd></div>;
   return <div>
     <dt>PixEagle</dt>
-    <dd><button type="button" className="operator-button operator-button--ghost" onClick={() => setOpen(true)}>
+    <dd><button type="button" ref={trigger} className="operator-button operator-button--ghost" onClick={() => setOpen(true)}>
       <FaVideo aria-hidden="true" /> Camera
     </button></dd>
-    {open && <CameraDialog hwId={hwId} runtimeMode={runtimeMode} onClose={() => setOpen(false)} />}
+    {open && <CameraDialog hwId={hwId} name={name} runtimeMode={runtimeMode} onClose={() => setOpen(false)} />}
   </div>;
 }

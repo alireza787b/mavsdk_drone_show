@@ -1,5 +1,5 @@
 import { buildGcsWebSocketUrl } from '../../services/gcsApiService';
-import { cameraChallenge, maxAgeMs, validBinding, validCapture } from './cameraFrames';
+import { cameraFailure, cameraChallenge, maxAgeMs, validBinding, validCapture } from './cameraFrames';
 import { startCameraRTC } from './cameraRTC';
 
 const maxPictureBytes = 4 * 1024 * 1024;
@@ -12,6 +12,7 @@ function validFrame(data, source, challenge, sequence, capture) {
 }
 
 export function startCameraPreview(hwId, canvas, report, reportSource) {
+  let transport = 'WebRTC';
   let sourceKind = null;
   reportSource?.(sourceKind);
   const setSource = kind => {
@@ -21,7 +22,8 @@ export function startCameraPreview(hwId, canvas, report, reportSource) {
   };
   const reportPreview = (state, source) => {
     setSource(state === 'drawn' && source?.source_kind === 'recording' ? 'recording' : null);
-    report(state);
+    if (state === 'drawn') report(state, transport);
+    else report(state);
   };
   const url = buildGcsWebSocketUrl('/ws/camera/' + hwId);
   const context = canvas.getContext('2d');
@@ -33,6 +35,7 @@ export function startCameraPreview(hwId, canvas, report, reportSource) {
   }
   let stopJPEG;
   const startJPEG = source => {
+    transport = 'JPEG';
     setSource(null);
     if (!window.createImageBitmap) return reportPreview('unavailable');
     stopJPEG = startCameraJPEG(url, canvas, context, reportPreview, source);
@@ -56,10 +59,10 @@ function startCameraJPEG(url, canvas, context, report, expected) {
     window.removeEventListener('pagehide', fail);
     socket?.close();
   };
-  function fail() {
+  function fail(event) {
     if (closed) return;
     stop();
-    report('unavailable');
+    report(cameraFailure(event));
   }
   function hide() { if (document.hidden) fail(); }
   function armTimeout() {

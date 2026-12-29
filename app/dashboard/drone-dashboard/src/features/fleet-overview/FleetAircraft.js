@@ -145,7 +145,7 @@ export const AircraftTile = memo(function AircraftTile({ item, selected, inspect
         {issue ? ` ${issue.label}.` : ''} {altitudeHelp} {item.battery.available ? `Battery: ${batteryHelp}` : batteryHelp}. Link: {networkHelp}.
       </span>
     </button>
-    {onCamera && <CameraButton hwId={item.id} onOpen={onCamera} />}
+    {onCamera && <CameraButton item={observation} onOpen={onCamera} />}
   </article>;
 });
 
@@ -173,7 +173,7 @@ export function AircraftInspector({ item, onClose, onMove, onAction, onMore, onC
     onCancel={(event) => { event.preventDefault(); onClose(); }} onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}>
     <div className="fleet-inspector__body">
       <header><div><small>AIRCRAFT · H{item.id}{item.raw.pos_id != null ? ` · P${item.raw.pos_id}` : ''}</small><h2 id="fleet-inspector-title">{item.label}</h2></div>
-        {onCamera && <CameraButton hwId={item.id} onOpen={id => { onClose(); onCamera(id); }} />}
+        {onCamera && <CameraButton item={item} onOpen={id => { onClose(); onCamera(id); }} />}
         <button type="button" onClick={onClose} aria-label="Close aircraft details"><FaTimes /></button></header>
       <div className="fleet-inspector__state"><AircraftSymbol phase={presentation.flightState} /><div><strong>{presentation.flightState === 'Unknown' ? 'Flight state unknown' : presentation.flightState}</strong>
         <p>{item.current ? 'Live telemetry' : item.presentation ? 'Last known · reconnecting' : `${item.runtime.label} · current flight state unavailable`}</p></div></div>

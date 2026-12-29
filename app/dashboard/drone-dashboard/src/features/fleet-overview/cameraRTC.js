@@ -1,4 +1,4 @@
-import { validBinding } from './cameraFrames';
+import { cameraFailure, validBinding } from './cameraFrames';
 import { cameraRTCFrames } from './cameraRTCFrames';
 
 function selectCodec(codecs, available) {
@@ -46,10 +46,10 @@ export function startCameraRTC(url, canvas, context, report, startJPEG) {
     if (!switching) stopMedia();
     socket?.close();
   }
-  function fail() {
+  function fail(event) {
     if (closed) return;
     stop();
-    report('unavailable');
+    report(cameraFailure(event));
   }
   function hide() { if (document.hidden) fail(); }
 
@@ -158,7 +158,7 @@ export function startCameraRTC(url, canvas, context, report, startJPEG) {
     socket.onerror = fail;
     socket.onclose = ({ code, reason }) => {
       if (closed) return;
-      if (code !== 1013 || !source || document.hidden) return fail();
+      if (code !== 1013 || !source || document.hidden || reason === 'Camera has no live source') return fail({ code, reason });
       if (frames?.live() && (!switching || reason !== 'Switch to adaptive JPEG' || !frames.freshCapture())) return fail();
       stop();
       startJPEG(source);

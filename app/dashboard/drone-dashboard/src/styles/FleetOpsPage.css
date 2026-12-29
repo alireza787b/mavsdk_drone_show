@@ -335,7 +335,11 @@
 }
 .fleet-camera-approval strong {
   color: var(--color-text-primary);
-  font: bold 2rem monospace;
+  font: bold var(--font-size-xl) var(--font-family-mono);
   letter-spacing: .12em;
 }
 .fleet-camera-approval a { text-decoration: none; }
+.fleet-camera-approval > div { display: flex; align-items: center; flex-wrap: wrap; gap: var(--spacing-sm); }
+.fleet-camera-approval ol { margin: 0; padding-inline-start: var(--spacing-lg); }
+.fleet-camera-approval li + li { margin-top: var(--spacing-xs); }
+.fleet-camera-approval small { overflow-wrap: anywhere; max-width: 100%; }

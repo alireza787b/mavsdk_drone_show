@@ -9,7 +9,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from fastapi import HTTPException, WebSocket
-from fastapi.responses import JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 
@@ -189,10 +189,40 @@ def require_admin_request(
     return dict(context)
 
 
+def _camera_navigation_error(hw_id: str, status: int) -> HTMLResponse:
+    # A new browser tab cannot use the original player's inline error handling.
+    if status in {401, 403}:
+        message = 'Sign in to the secure station, then open PixEagle again.'
+        link, label = '/', 'Sign in to MDS'
+    elif status == 409:
+        message = 'Check camera access in Fleet Ops. An administrator can reconnect PixEagle.'
+        link, label = f'/fleet-ops?camera={hw_id}', 'Open Fleet Ops'
+    else:
+        message = 'Check that PixEagle is running and reachable from the station.'
+        link, label = f'/api/v1/fleet/camera/{hw_id}/open', 'Try again'
+    return HTMLResponse(
+        '<!doctype html><html lang="en"><meta name="viewport" content="width=device-width, initial-scale=1">'
+        '<title>Open PixEagle</title><main>'
+        f'<h1>Cannot open PixEagle for H{hw_id}</h1><p>{message}</p><p><a href="{link}">{label}</a></p>'
+        '<p>You can close this tab to return to MDS.</p></main></html>',
+        status_code=status, headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer",
+                                     "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'"},
+    )
+
+
 class MDSAuthMiddleware(BaseHTTPMiddleware):
     """Protect dashboard/API routes when optional auth is enabled."""
 
     async def dispatch(self, request: Request, call_next):  # type: ignore[override]
+        response = await self._authorize(request, call_next)
+        if (response.status_code in {401, 403, 409, 503} and request.method == "GET"
+                and "text/html" in request.headers.get("accept", "")):
+            camera = re.fullmatch(r"/api/v1/fleet/camera/([1-9][0-9]*)/open", request.url.path)
+            if camera:
+                return _camera_navigation_error(camera[1], response.status_code)
+        return response
+
+    async def _authorize(self, request: Request, call_next):
         service = build_auth_service()
         settings = service.settings
         path = request.url.path

@@ -21,3 +21,11 @@ export function validCapture(p, source, capture) {
     && Number.isSafeInteger(p.encoded_height) && p.encoded_height > 0
     && p.encoded_width * p.encoded_height <= 16777216;
 }
+
+// Never display raw peer errors or infer a credential failure from a generic close code.
+export function cameraFailure(event) {
+  if (document.hidden) return 'paused';
+  if (event?.code === 1008 && ['Camera access changed', 'Camera access requires review'].includes(event.reason)) return 'access';
+  if (event?.code === 1013 && event.reason === 'Camera has no live source') return 'offline';
+  return 'unavailable';
+}

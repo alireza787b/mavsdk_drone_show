@@ -1,18 +1,45 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { FaArrowsAlt, FaExternalLinkAlt, FaRedo, FaRegWindowRestore, FaTimes, FaVideo } from 'react-icons/fa';
+import { FaArrowsAlt, FaExternalLinkAlt, FaRedo, FaRegWindowRestore, FaTimes, FaVideo, FaVideoSlash } from 'react-icons/fa';
+import { Link } from 'react-router-dom';
+import { cameraSetupPath, cameraState } from '../cameraStatus';
 import { startCameraPreview } from './cameraPreview';
 import './CameraPlayer.css';
 
 const docked = { x: 0, y: 0 };
 const nudge = { ArrowLeft: [-24, 0], ArrowRight: [24, 0], ArrowUp: [0, -24], ArrowDown: [0, 24] };
 
-export function CameraButton({ hwId, onOpen }) {
+const unavailable = {
+  offline: 'Camera offline',
+  unknown: 'Camera status unavailable',
+  setup: 'Set up camera',
+  review: 'Check camera access',
+};
+
+export function CameraButton({ item, onOpen }) {
+  const hwId = item.id;
+  const state = cameraState(item);
+  if (!state) return null;
+  if (state !== 'ready') {
+    const help = unavailable[state] + ' on H' + hwId + ' in Fleet Ops';
+    return <Link className="fleet-camera-open" aria-label={help} title={help} to={cameraSetupPath(hwId)}>
+      <FaVideoSlash aria-hidden="true" /><small>{state === 'setup' ? 'Set up' : 'Check'}</small>
+    </Link>;
+  }
   const label = 'View camera on H' + hwId;
   return <button type="button" className="fleet-camera-open" aria-label={label} title={label}
     onClick={() => onOpen(hwId)}><FaVideo aria-hidden="true" /></button>;
 }
 
-export default function CameraPlayer({ hwId, mode, onClose }) {
+const messages = {
+  waiting: 'Connecting…', stale: 'Stale frame · Waiting for video…', retry: 'Ready to retry',
+  paused: 'Preview paused while away', access: 'Check camera access',
+  offline: 'Camera offline', unavailable: 'Preview unavailable',
+  WebRTC: 'Live · WebRTC', JPEG: 'Live · Adaptive JPEG',
+};
+
+export default function CameraPlayer({ request, name, mode, availability, onClose }) {
+  const hwId = request.id;
+  const retryButton = useRef(null);
   const canvas = useRef(null);
   const close = useRef(null);
   const player = useRef(null);
@@ -22,14 +49,42 @@ export default function CameraPlayer({ hwId, mode, onClose }) {
   const [state, setState] = useState('waiting');
   const [sourceKind, setSourceKind] = useState(null);
   const [attempt, setAttempt] = useState(0);
+  const ready = availability === 'ready';
+  const status = ready ? messages[state] : unavailable[availability] || unavailable.unknown;
+  const retry = ready && ['retry', 'paused', 'access', 'offline', 'unavailable'].includes(state);
+  const review = !ready || ['access', 'offline', 'unavailable'].includes(state);
+  const title = name && !name.endsWith('H' + hwId) ? name + ' · H' + hwId : name || 'H' + hwId;
   const [offset, setOffset] = useState(docked);
   const moved = offset.x !== 0 || offset.y !== 0;
   useEffect(() => {
     const opener = document.activeElement;
-    close.current.focus({ preventScroll: true });
-    return () => { if (opener?.isConnected) opener.focus({ preventScroll: true }); };
-  }, []);
-  useEffect(() => startCameraPreview(hwId, canvas.current, setState, setSourceKind), [hwId, attempt]);
+    const workspace = player.current.closest('.fleet-overview');
+    return () => {
+      const target = opener?.isConnected && opener !== document.body ? opener
+        : workspace?.querySelector(`[data-aircraft-id="${hwId}"] .fleet-camera-open`) || workspace?.querySelector('.fleet-view-switch [aria-pressed=true]');
+      target?.focus({ preventScroll: true });
+    };
+  }, [hwId]);
+  useEffect(() => {
+    (retryButton.current || close.current).focus({ preventScroll: true });
+  }, [request]);
+  // Losing the grant retires this attempt. A later heartbeat must never restart it.
+  const interrupted = useRef(false);
+  useEffect(() => {
+    if (!ready) {
+      interrupted.current = true;
+      setState('retry');
+      setSourceKind(null);
+      return;
+    }
+    if (interrupted.current) return;
+    const report = (next, transport) => {
+      if (next === 'drawn') setState(transport);
+      else if (next === 'waiting') setState(previous => previous === 'waiting' ? previous : 'stale');
+      else setState(next);
+    };
+    return startCameraPreview(hwId, canvas.current, report, setSourceKind);
+  }, [hwId, attempt, ready]);
   const setPosition = (x, y) => {
     const frame = player.current.getBoundingClientRect();
     const workspace = player.current.closest('.fleet-overview').querySelector('.fleet-surface').getBoundingClientRect();
@@ -69,21 +124,27 @@ export default function CameraPlayer({ hwId, mode, onClose }) {
           setPosition(event.clientX - drag.current.x, event.clientY - drag.current.y);
         }}
         onLostPointerCapture={() => { drag.current = null; }}><FaArrowsAlt aria-hidden="true" /></button>
-      <strong>H{hwId} · {mode.toUpperCase()}</strong>
-      <span role="status">{state === 'unavailable' ? 'Unavailable' : state === 'drawn' ? 'View only' : 'Waiting…'}</span>
-      {sourceKind === 'recording' && <span className="fleet-camera-recording">Recording</span>}
-      {state === 'unavailable' && <button type="button" onClick={() => {
+      <strong title={title}>{title}</strong>
+      <small>{mode.toUpperCase()}</small>
+      {moved && <button type="button" className="fleet-camera-position" aria-label="Dock camera preview" title="Dock camera preview"
+        onClick={() => { setOffset(docked); grip.current.focus({ preventScroll: true }); }}><FaRegWindowRestore aria-hidden="true" /></button>}
+      {ready && <a href={'/api/v1/fleet/camera/' + encodeURIComponent(hwId) + '/open'} target="_blank"
+        rel="noopener noreferrer" aria-label={openLabel} title={openLabel}>PixEagle <FaExternalLinkAlt aria-hidden="true" /></a>}
+      <button type="button" ref={close} aria-label="Close camera" title="Close camera" onClick={onClose}><FaTimes aria-hidden="true" /></button>
+    </header>
+    <div className="fleet-camera-status">
+      <span role="status">{status}</span>
+      {ready && sourceKind === 'recording' && <span className="fleet-camera-recording">Recording</span>}
+      {review && <Link to={cameraSetupPath(hwId)}>Fleet Ops</Link>}
+      {retry && <button type="button" ref={retryButton} onClick={() => {
+        interrupted.current = false;
         setState('waiting');
         setSourceKind(null);
         setAttempt(n => n + 1);
         close.current.focus({ preventScroll: true });
       }}><FaRedo aria-hidden="true" /> Retry</button>}
-      {moved && <button type="button" className="fleet-camera-position" aria-label="Dock camera preview" title="Dock camera preview"
-        onClick={() => { setOffset(docked); grip.current.focus({ preventScroll: true }); }}><FaRegWindowRestore aria-hidden="true" /></button>}
-      <a href={'/api/v1/fleet/camera/' + encodeURIComponent(hwId) + '/open'} target="_blank"
-        rel="noopener noreferrer" aria-label={openLabel} title={openLabel}><FaExternalLinkAlt aria-hidden="true" /></a>
-      <button type="button" ref={close} aria-label="Close camera" title="Close camera" onClick={onClose}><FaTimes aria-hidden="true" /></button>
-    </header>
-    <canvas ref={canvas} aria-label={'Camera image from H' + hwId} role="img" />
+      {!review && !retry && <small>View only</small>}
+    </div>
+    {ready && <canvas ref={canvas} aria-label={'Camera image from H' + hwId} role="img" />}
   </section>;
 }

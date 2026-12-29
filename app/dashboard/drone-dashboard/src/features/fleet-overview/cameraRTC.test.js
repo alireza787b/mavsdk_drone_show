@@ -102,7 +102,7 @@ test.each(['metadata', 'video'])('renders exact RTP association with %s first an
   if (first === 'metadata') decode();
   else await receive(data);
   expect(image.drawImage).toHaveBeenCalledTimes(1);
-  expect(report).toHaveBeenLastCalledWith('drawn');
+  expect(report).toHaveBeenLastCalledWith('drawn', 'WebRTC');
   jest.advanceTimersByTime(100);
   expect(sent().at(-1).payload.presentation).toMatchObject({ version: 1, verified_frames: 1,
     presented_frames: 1, last_presented_age_bound_ms: 100 });
@@ -344,4 +344,14 @@ test('changing the camera binding during a post-live switch blocks JPEG before i
   await receive({ type: 'camera-bound', ...identity, source_epoch: identity.instance_id });
   expect(socket.send).not.toHaveBeenCalled();
   expect(report).toHaveBeenLastCalledWith('unavailable');
+});
+
+test.each([
+  [1008, 'Camera access changed', 'access'],
+  [1013, 'Camera has no live source', 'offline'],
+  [1008, 'untrusted text', 'unavailable'],
+])('offers bounded recovery for %s %s', (code, reason, state) => {
+  socket.onclose({ code, reason });
+  expect(report).toHaveBeenLastCalledWith(state);
+  expect(window.WebSocket).toHaveBeenCalledTimes(1);
 });

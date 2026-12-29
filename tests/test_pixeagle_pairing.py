@@ -240,3 +240,33 @@ def test_expired_pending_stage_is_revoked_and_survives_project_switch(tmp_path):
         "operation_id": revoke["request"]["operation_id"], "state": "revoked", "revision": 2,
     })
     assert store.inspect(switched)["state"] == "off"
+
+
+def test_dashboard_navigation_explains_failed_camera_access(api, monkeypatch, tmp_path):
+    client = _client(api, monkeypatch, tmp_path)
+    url = CAMERA + "/open"
+    browser = {"Accept": "text/html,application/xhtml+xml"}
+
+    def check(code, action):
+        response = client.get(url, headers=browser)
+        assert response.status_code == code
+        assert response.headers["content-type"].startswith("text/html")
+        assert response.headers["cache-control"] == "no-store"
+        assert action in response.text
+        assert "private details" not in response.text
+
+    check(401, "Sign in to MDS")
+    _login(client)
+    check(409, 'href="/fleet-ops?camera=1"')
+
+    from fastapi import HTTPException
+
+    for code, action in [(403, "Sign in to MDS"), (503, "Try again")]:
+        def denied(*args):
+            raise HTTPException(code, "private details")
+
+        monkeypatch.setattr("api_routes.pixeagle.active_camera", denied)
+        check(code, action)
+        response = client.get(url)
+        assert response.status_code == code
+        assert response.json()["detail"] == "private details"

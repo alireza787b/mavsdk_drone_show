@@ -66,7 +66,7 @@ test.each([[{ source_kind: 'recording' }, 'recording'], [{}, null], [{ source_ki
     message({ ...metadata(), source_kind: 'recording' });
     await message(picture);
     expect(reportSource).toHaveBeenLastCalledWith(expected);
-    expect(report).toHaveBeenLastCalledWith('drawn');
+    expect(report).toHaveBeenLastCalledWith('drawn', 'JPEG');
     jest.advanceTimersByTime(1000);
     expect(reportSource).toHaveBeenLastCalledWith(null);
   },
@@ -100,7 +100,7 @@ test('uses exact station WSS and acknowledges the rendered frame with the next c
   expect(bitmap.close).toHaveBeenCalledTimes(1);
   expect(sent()[1]).toEqual({ type: 'frame_ack', frame_id: 81, dropped_frames: 0,
     presentation_delay_ms: 28, presentation_status: 'drawn', delivery_token: '02'.repeat(16) });
-  expect(report).toHaveBeenLastCalledWith('drawn');
+  expect(report).toHaveBeenLastCalledWith('drawn', 'JPEG');
   jest.advanceTimersByTime(691);
   expect(context.clearRect).not.toHaveBeenCalled();
   jest.advanceTimersByTime(1);
@@ -195,5 +195,15 @@ test('a hidden page closes immediately and late data cannot revive the camera', 
   expect(socket.close).toHaveBeenCalledTimes(1);
   expect(context.clearRect).toHaveBeenCalled();
   expect(context.drawImage).toHaveBeenCalledTimes(1);
-  expect(report).toHaveBeenLastCalledWith('unavailable');
+  expect(report).toHaveBeenLastCalledWith('paused');
+});
+
+test.each([
+  [1008, 'Camera access changed', 'access'],
+  [1013, 'Camera has no live source', 'offline'],
+  [1008, 'untrusted text', 'unavailable'],
+])('offers bounded recovery for %s %s', (code, reason, state) => {
+  socket.onclose({ code, reason });
+  expect(report).toHaveBeenLastCalledWith(state);
+  expect(window.WebSocket).toHaveBeenCalledTimes(1);
 });
