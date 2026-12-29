@@ -2060,6 +2060,10 @@ def test_run_services_phase_reconciles_runtime_services_after_enable():
     assert "verify" in result.stdout
 
 
+# The shell fixture runs sudo as the test user. Still require the real file mode.
+MOCK_UNIT_OWNER = 'unit_metadata_matches() { [[ -f "$1" && $(stat -c %a "$1") == 644 ]]; };'
+
+
 def test_git_sync_service_updates_reenable_previously_enabled_units():
     result = run_bash(
         f"""
@@ -2080,6 +2084,7 @@ EOF
 
         cat > "$bin_dir/sudo" <<'EOF'
 #!/bin/bash
+[[ "$1" != -n ]] || shift
 exec "$@"
 EOF
         cat > "$bin_dir/systemd-analyze" <<'EOF'
@@ -2110,7 +2115,7 @@ EOF
         MDS_HOME="$home_dir" \
         MDS_INSTALL_DIR="$repo_dir" \
         MDS_SYSTEMD_DIR="$systemd_dir" \
-        bash -lc 'source "{GIT_SYNC_SCRIPT}"; check_service_updates; service_file="$MDS_SYSTEMD_DIR/coordinator.service"; grep -q "^User=companion$" "$service_file"; grep -q "^WorkingDirectory=$REPO_DIR$" "$service_file"; grep -q "^ExecStart=$REPO_DIR/venv/bin/python $REPO_DIR/coordinator.py$" "$service_file"; printf "%s\\n" "${{UPDATED_SYSTEMD_UNITS[@]}}" | grep -qx "coordinator.service"'
+        bash -lc 'source "{GIT_SYNC_SCRIPT}"; {MOCK_UNIT_OWNER} check_service_updates; service_file="$MDS_SYSTEMD_DIR/coordinator.service"; grep -q "^User=companion$" "$service_file"; grep -q "^WorkingDirectory=$REPO_DIR$" "$service_file"; grep -q "^ExecStart=$REPO_DIR/venv/bin/python $REPO_DIR/coordinator.py$" "$service_file"; printf "%s\\n" "${{UPDATED_SYSTEMD_UNITS[@]}}" | grep -qx "coordinator.service"'
 
         grep -q "^daemon-reload$" "$tmpdir/systemctl.log"
         grep -q "^reenable coordinator.service$" "$tmpdir/systemctl.log"
@@ -2144,7 +2149,7 @@ EOF
         MDS_INSTALL_DIR="$repo_dir" \
         MDS_SYSTEMD_DIR="$systemd_dir" \
         MDS_MODE="sitl" \
-        bash -lc 'source "{GIT_SYNC_SCRIPT}"; check_service_updates; [[ "$SERVICE_RELOAD_STATUS" == "skipped" ]]; grep -q "^ExecStart=/old/path/coordinator.py$" "$MDS_SYSTEMD_DIR/coordinator.service"; [[ "${{#UPDATED_SYSTEMD_UNITS[@]}}" -eq 0 ]]'
+        bash -lc 'source "{GIT_SYNC_SCRIPT}"; {MOCK_UNIT_OWNER} check_service_updates; [[ "$SERVICE_RELOAD_STATUS" == "skipped" ]]; grep -q "^ExecStart=/old/path/coordinator.py$" "$MDS_SYSTEMD_DIR/coordinator.service"; [[ "${{#UPDATED_SYSTEMD_UNITS[@]}}" -eq 0 ]]'
         """
     )
 
@@ -2171,6 +2176,7 @@ EOF
 
         cat > "$bin_dir/sudo" <<'EOF'
 #!/bin/bash
+[[ "$1" != -n ]] || shift
 exec "$@"
 EOF
         cat > "$bin_dir/systemd-analyze" <<'EOF'
@@ -2213,7 +2219,7 @@ EOF
         MDS_HOME="$home_dir" \
         MDS_INSTALL_DIR="$repo_dir" \
         MDS_SYSTEMD_DIR="$systemd_dir" \
-        bash -lc 'source "{GIT_SYNC_SCRIPT}"; check_service_updates; service_file="$MDS_SYSTEMD_DIR/coordinator.service"; grep -q "^ExecStart=/old/path/coordinator.py$" "$service_file"; [[ "${{#UPDATED_SYSTEMD_UNITS[@]}}" -eq 0 ]]'
+        bash -lc 'source "{GIT_SYNC_SCRIPT}"; {MOCK_UNIT_OWNER} check_service_updates; service_file="$MDS_SYSTEMD_DIR/coordinator.service"; grep -q "^ExecStart=/old/path/coordinator.py$" "$service_file"; [[ "${{#UPDATED_SYSTEMD_UNITS[@]}}" -eq 0 ]]'
 
         [[ "$(grep -c "^daemon-reload$" "$tmpdir/systemctl.log")" -eq 2 ]]
         ! grep -q "^reenable coordinator.service$" "$tmpdir/systemctl.log"
@@ -2243,6 +2249,7 @@ EOF
 
         cat > "$bin_dir/sudo" <<'EOF'
 #!/bin/bash
+[[ "$1" != -n ]] || shift
 if [[ "$1" == "mv" ]]; then
   exit 1
 fi
@@ -2266,7 +2273,7 @@ EOF
         MDS_HOME="$home_dir" \
         MDS_INSTALL_DIR="$repo_dir" \
         MDS_SYSTEMD_DIR="$systemd_dir" \
-        bash -lc 'source "{GIT_SYNC_SCRIPT}"; check_service_updates; [[ "$SERVICE_RELOAD_STATUS" == "warning" ]]; [[ "$SERVICE_RELOAD_MESSAGE" == *"could not be applied"* ]]; printf "%s\\n" "${{DEFERRED_UNIT_ACTIONS[@]}}" | grep -qx "git_sync_mds.service:manual_unit_update_required"'
+        bash -lc 'source "{GIT_SYNC_SCRIPT}"; {MOCK_UNIT_OWNER} check_service_updates; [[ "$SERVICE_RELOAD_STATUS" == "warning" ]]; [[ "$SERVICE_RELOAD_MESSAGE" == *"could not be applied"* ]]; printf "%s\\n" "${{DEFERRED_UNIT_ACTIONS[@]}}" | grep -qx "git_sync_mds.service:manual_unit_update_required"'
         """
     )
 
@@ -2291,6 +2298,7 @@ EOF
 
         cat > "$bin_dir/sudo" <<'EOF'
 #!/bin/bash
+[[ "$1" != -n ]] || shift
 exec "$@"
 EOF
         cat > "$bin_dir/systemd-analyze" <<'EOF'
@@ -2321,7 +2329,7 @@ EOF
         MDS_HOME="$home_dir" \
         MDS_INSTALL_DIR="$repo_dir" \
         MDS_SYSTEMD_DIR="$systemd_dir" \
-        bash -lc 'source "{GIT_SYNC_SCRIPT}"; check_service_updates; service_file="$MDS_SYSTEMD_DIR/git_sync_mds.service"; grep -q "^User=companion$" "$service_file"; grep -q "^WorkingDirectory=$REPO_DIR$" "$service_file"; grep -q "^ExecStart=$REPO_DIR/tools/update_repo_ssh.sh$" "$service_file"; printf "%s\\n" "${{UPDATED_SYSTEMD_UNITS[@]}}" | grep -qx "git_sync_mds.service"'
+        bash -lc 'source "{GIT_SYNC_SCRIPT}"; {MOCK_UNIT_OWNER} check_service_updates; service_file="$MDS_SYSTEMD_DIR/git_sync_mds.service"; grep -q "^User=companion$" "$service_file"; grep -q "^WorkingDirectory=$REPO_DIR$" "$service_file"; grep -q "^ExecStart=$REPO_DIR/tools/update_repo_ssh.sh$" "$service_file"; printf "%s\\n" "${{UPDATED_SYSTEMD_UNITS[@]}}" | grep -qx "git_sync_mds.service"'
 
         grep -q "^daemon-reload$" "$tmpdir/systemctl.log"
         grep -q "^reenable git_sync_mds.service$" "$tmpdir/systemctl.log"
@@ -3694,9 +3702,9 @@ def test_services_lib_core_service_order_excludes_embedded_wifi_manager():
     assert '/bin/systemctl reenable git_sync_mds.service' in services_text
     assert '/usr/bin/systemctl daemon-reload' in services_text
     assert '/usr/bin/systemctl reenable git_sync_mds.service' in services_text
-    assert '/usr/bin/mv /tmp/*.service /etc/systemd/system/*.service' in services_text
-    assert '/usr/bin/cp /tmp/* /etc/systemd/system/*.service' in services_text
-    assert '/usr/bin/rm -f /etc/systemd/system/*.service' in services_text
+    assert '/etc/systemd/system/*.service' not in services_text
+    assert '/usr/bin/install -m 0644 %s %s' in services_text
+    assert '/dev/stdin' not in services_text
     assert '/tools/reconcile_connectivity.sh' in services_text
     assert '/tools/reconcile_mavlink_runtime.sh' in services_text
 
@@ -4370,3 +4378,30 @@ start_services_in_tmux
         os.close(slave_master)
     assert result.returncode == 0
     assert ("attach-session" in calls.read_text().splitlines()) == attached
+
+
+def test_installer_repairs_matching_unit_with_incorrect_permissions():
+    result = run_bash(f"""
+        set -eu
+        tmpdir=$(mktemp -d)
+        export MDS_INSTALL_DIR="$tmpdir" MDS_SYSTEMD_DIR="$tmpdir/systemd" MDS_USER=companion
+        mkdir "$MDS_SYSTEMD_DIR"
+        unit="$MDS_SYSTEMD_DIR/git_sync_mds.service"
+        echo unchanged > "$tmpdir/template"
+        cp "$tmpdir/template" "$unit"
+        chmod 600 "$unit"
+        source "{SERVICES_LIB}"
+        log_step() {{ :; }}
+        log_success() {{ :; }}
+        log_info() {{ :; }}
+        is_dry_run() {{ return 1; }}
+        render_service_template() {{ cat "$1" > "$2"; }}
+        backup_file() {{ :; }}
+        chown() {{ echo "$1" > "$tmpdir/owner"; }}
+        install_service git_sync_mds.service template
+        [[ $(stat -c %a "$unit") == 644 ]]
+        [[ $(cat "$tmpdir/owner") == root:root ]]
+        cmp "$unit" "$tmpdir/template"
+        cmp "$unit" "$MDS_SYSTEMD_DIR/.git_sync_mds.service.mds-approved"
+    """)
+    assert result.returncode == 0, result.stderr

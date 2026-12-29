@@ -53,7 +53,8 @@ log_info() {{ :; }}
 log_warn() {{ :; }}
 render_service_template_for_validation() {{ cat "$REPO_DIR/$1" > "$2"; }}
 validate_rendered_unit_file() {{ return 0; }}
-sudo() {{ "$@"; }}
+unit_metadata_matches() {{ [[ -f "$1" && $(stat -c %a "$1") == 644 ]]; }}
+sudo() {{ [[ "$1" != -n ]] || shift; "$@"; }}
 systemctl() {{
   case "$1" in
     is-enabled) return 1 ;;
@@ -81,3 +82,32 @@ git() { printf 'tools/mds_init_lib/platform.sh\\n'; }
 sync_logic_changed_between_heads previous next
 """)
     assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize('reference,mode,expected', [
+    ('original', 0o644, True), ('other', 0o644, False), ('original', 0o666, False),
+    (None, 0o644, False),
+])
+def test_pre_network_repair_only_republishes_matching_installer_copy(tmp_path, reference, mode, expected):
+    unit = tmp_path / 'git_sync_mds.service'
+    unit.write_text('original')
+    unit.chmod(0o600)
+    if reference:
+        saved = tmp_path / '.git_sync_mds.service.mds-approved'
+        saved.write_text(reference)
+        saved.chmod(mode)
+    result = shell(f"""
+SYSTEMD_DIR='{tmp_path}'
+unit_metadata_matches() {{ [[ -f "$1" && $(stat -c %a "$1") == 644 ]]; }}
+sudo() {{ [[ "$1" == -n ]] && shift; "$@"; }}
+log_warn() {{ :; }}
+log_info() {{ :; }}
+repair_sync_unit_owner
+repair_sync_unit_owner
+printf '%s\\n' "${{DEFERRED_UNIT_ACTIONS[@]}}"
+""")
+    assert result.returncode == 0, result.stderr
+    assert (unit.stat().st_mode & 0o777) == (0o644 if expected else 0o600)
+    assert unit.read_text() == 'original'
+    assert ('manual_unit_update_required' in result.stdout) != expected
+    assert not list(tmp_path.glob('*.mds-new'))

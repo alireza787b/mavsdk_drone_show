@@ -9,6 +9,14 @@ and this project uses simple two-part versioning: `X.Y` (Major.Minor).
 
 ## [Unreleased]
 
+### Fixed
+
+- Restore installer-approved updater ownership before station contact so an
+  offline boot can recover through the existing idle retry. Retry a transient
+  station read once within the boot deadline. Refresh node services during
+  maintenance to install the protected unit references and scoped permissions.
+- Skip the legacy status-light driver on unsupported hardware during boot.
+
 ## [6.8] - 2026-12-29
 
 ### Added

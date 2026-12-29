@@ -336,7 +336,8 @@ staged migration; the updater does not guess whether their installer is compatib
 For a prepared database-managed companion, the installed Git sync service uses
 `--station-approved`. At startup it reads the approval from its configured GCS
 management endpoint with the existing machine credential. The station request
-has a ten-second total limit. An unavailable or unconfirmed station version
+has a ten-second total limit, including one retry after a transport error.
+A refusal or invalid response ends that boot check. An unavailable or unconfirmed station version
 keeps the installed software and records a pending status. An updater re-entry
 retains the original approved target even if the station advances meanwhile.
 
@@ -349,6 +350,13 @@ children. The companion retains its installation lock through the next entry.
 The runtime account does not gain arbitrary unit management or bypass
 `NoNewPrivileges`. A mission or helper that acquired native custody first leaves
 the software update pending for the next startup or verified maintenance.
+
+If one aircraft stays on **Update available** after connectivity returns,
+check its Git sync result and coordinator journal. A successful systemd exit
+with `station_pending` means the aircraft kept its installed software. Verify
+the updater unit is a root-owned regular file and the coordinator can request the
+installed service. See [service ownership and recovery](../features/git-sync.md#service-ownership-and-recovery).
+Check **Software** and **Data & settings** separately after reconnect.
 
 Shared aircraft preferences travel inside the same immutable receiver
 configuration as fleet/formation data and mission assets. A preference-only edit

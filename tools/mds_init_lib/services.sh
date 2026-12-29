@@ -83,12 +83,13 @@ ${MDS_USER} ALL=(ALL) NOPASSWD: /usr/bin/systemctl reenable git_sync_mds.service
 ${MDS_USER} ALL=(ALL) NOPASSWD: /usr/bin/systemctl reenable led_indicator.service
 ${MDS_USER} ALL=(ALL) NOPASSWD: /usr/bin/systemctl restart coordinator
 ${MDS_USER} ALL=(ALL) NOPASSWD: /usr/bin/systemctl restart smart-wifi-manager
-${MDS_USER} ALL=(ALL) NOPASSWD: /usr/bin/mv /tmp/*.service /etc/systemd/system/*.service
-${MDS_USER} ALL=(ALL) NOPASSWD: /bin/mv /tmp/*.service /etc/systemd/system/*.service
-${MDS_USER} ALL=(ALL) NOPASSWD: /usr/bin/cp /tmp/* /etc/systemd/system/*.service
-${MDS_USER} ALL=(ALL) NOPASSWD: /bin/cp /tmp/* /etc/systemd/system/*.service
-${MDS_USER} ALL=(ALL) NOPASSWD: /usr/bin/rm -f /etc/systemd/system/*.service
-${MDS_USER} ALL=(ALL) NOPASSWD: /bin/rm -f /etc/systemd/system/*.service
+$(for service in "${SERVICE_ORDER[@]}"; do
+    dest="/etc/systemd/system/$service"
+    stage="/etc/systemd/system/.$service.mds-new"
+    approved="/etc/systemd/system/.$service.mds-approved"
+    printf '%s ALL=(root) NOPASSWD: /usr/bin/install -m 0644 %s %s, /usr/bin/mv -fT %s %s, /usr/bin/rm -f %s\n' \
+        "$MDS_USER" "$approved" "$stage" "$stage" "$dest" "$stage"
+done)
 ${MDS_USER} ALL=(ALL) NOPASSWD: ${MDS_INSTALL_DIR}/tools/reconcile_connectivity.sh
 ${MDS_USER} ALL=(ALL) NOPASSWD: ${MDS_INSTALL_DIR}/tools/reconcile_mavlink_runtime.sh
 
@@ -283,9 +284,19 @@ install_service() {
         return 1
     fi
 
+    # Only the installer authorizes unit contents. A later unprivileged
+    # sync can restore this exact service without writing arbitrary units.
+    local approved="${SYSTEMD_DIR}/.${service_name}.mds-approved"
+    if ! install -m 0644 "$rendered_source" "$approved"; then
+        rm -f "$rendered_source"
+        log_error "Cannot save the approved template for ${service_name}"
+        return 1
+    fi
+
     # Check if service file changed
     if [[ -f "${dest}" ]]; then
-        if cmp -s "${dest}" "${rendered_source}"; then
+        if [[ ! -L "$dest" && $(stat -c '%u:%g:%a:%h' "$dest") == 0:0:644:1 ]] &&
+            cmp -s "$dest" "$rendered_source"; then
             log_info "${service_name} unchanged"
             rm -f "${rendered_source}"
             return 0
