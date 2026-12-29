@@ -225,3 +225,51 @@ raise SystemExit(service.main())
     from src.project_data.native_run import RunCustody
     with locked_command_storage(paths,identity=identity,code_root=root,environ={}) as binding:
         assert RunCustody(binding.history).status()['state']=='clean'
+
+
+def test_retry_rechecks_unit_ownership_after_repair(monkeypatch, tmp_path):
+    import os
+    import pwd
+    import stat
+
+    unit = tmp_path / 'git_sync_mds.service'
+    user = pwd.getpwuid(os.getuid()).pw_name
+    properties = (f'User={user}\nType=oneshot\nWorkingDirectory={sync.CODE_ROOT}\n'
+                  f'FragmentPath={unit}\nExecStart={{ path={sync.CODE_ROOT}/tools/update_repo_ssh.sh ; '
+                  'argv[]=update_repo_ssh.sh --station-approved ; }\n')
+    monkeypatch.setattr(sync.subprocess, 'run', lambda *a, **kw: SimpleNamespace(stdout=properties))
+    info = SimpleNamespace(st_uid=1001, st_nlink=1, st_mode=stat.S_IFREG | 0o600)
+    monkeypatch.setattr(Path, 'lstat', lambda self: info)
+    assert not sync.systemd_update_available()
+    info.st_uid = 0
+    info.st_mode = stat.S_IFREG | 0o664
+    assert not sync.systemd_update_available()
+    info.st_mode = stat.S_IFREG | 0o644
+    assert sync.systemd_update_available()
+
+
+async def test_failed_installed_update_reopens_with_delayed_retry(monkeypatch):
+    from unittest.mock import AsyncMock
+
+    clock = [100.0]
+    environment = {}
+    target = approved()
+    monkeypatch.setattr(sync, "automatic_policy", lambda: True)
+    monkeypatch.setattr(sync, "systemd_update_available", lambda: True)
+    monkeypatch.setattr(sync, "checkout_report", lambda _: report())
+    monkeypatch.setattr(sync.time, "monotonic", lambda: clock[0])
+    fetch = AsyncMock(side_effect=[httpx.ConnectError("offline"), target])
+    monkeypatch.setattr(sync, "fetch_station_approval_async", fetch)
+    monkeypatch.setattr(sync.subprocess, "run", lambda *args, **kwargs: SimpleNamespace(returncode=1))
+    sync.apply_software(sync.SoftwareCandidate(context(), target), environment)
+    monkeypatch.setenv(sync.RETRY_AT, environment[sync.RETRY_AT])
+    reopened = sync.SoftwareConvergence()
+    await reopened.refresh()
+    fetch.assert_not_awaited()
+    clock[0] += sync.CHECK_INTERVAL
+    await reopened.refresh()
+    assert reopened.candidate(context()) is None
+    clock[0] += sync.CHECK_INTERVAL
+    await reopened.refresh()
+    assert reopened.candidate(context()).approval == target
+    assert fetch.await_count == 2

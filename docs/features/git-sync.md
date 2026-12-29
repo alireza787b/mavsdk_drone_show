@@ -242,6 +242,38 @@ units:
   - git sync does not restart a random router unit blindly; it re-applies the
     managed external runtime contract through `tools/reconcile_mavlink_runtime.sh`
 
+### Service ownership and recovery
+
+The node installer writes root-owned service files with mode `0644`. Rerunning
+the services phase also repairs the owner and permissions when the text already
+matches. The installer keeps a protected reference beside each unit. Its
+unit-file permissions in sudoers cover copying that reference, publishing
+the staged file and cleaning up that stage for the named services.
+
+Before the first station request, a managed node can restore the owner of
+`git_sync_mds.service` when its contents match the protected reference exactly.
+This works offline. A different unit or a missing reference requires an
+administrator to review the installation. New systemd template contents also
+require installer approval. Routine software updates with unchanged units
+continue automatically.
+
+On existing nodes, refresh the services phase of the node installer in
+grounded maintenance to provision these references and permissions.
+A Git checkout alone does not install the new sudoers rules.
+Verify the service file and inspect the current boot on the companion.
+
+```bash
+systemctl show git_sync_mds.service -p FragmentPath -p Result
+stat -c '%U:%G %a %n' /etc/systemd/system/git_sync_mds.service
+journalctl -b -u git_sync_mds.service -u coordinator.service --no-pager
+```
+
+Look for `root:root 644` and compare the actual running commit to the
+station approval. If the station was unreachable, wait for the next idle
+retry. Keep manual update policy and any active native operation intact.
+
+### Validation and rollback
+
 Validation and rollback coverage:
 
 - rendered node units:

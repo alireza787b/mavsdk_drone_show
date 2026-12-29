@@ -416,6 +416,46 @@ cleanup_staged_unit_backup_entries() {
     return 0
 }
 
+unit_metadata_matches() {
+    [[ -f "$1" && ! -L "$1" && $(stat -c '%u:%g:%a:%h' "$1") == 0:0:644:1 ]]
+}
+
+publish_service_unit() {
+    local source="$1" destination="$2"
+    local stage="${destination%/*}/.${destination##*/}.mds-new"
+    local approved="${destination%/*}/.${destination##*/}.mds-approved"
+    if [[ -e "$approved" || -L "$approved" ]]; then
+        unit_metadata_matches "$approved" && cmp -s "$source" "$approved" || return 1
+        source="$approved"
+    fi
+    # Moving a user-owned mktemp file with sudo preserves its owner. Create
+    # a new inode under the privileged account, then publish by same-dir rename.
+    if sudo -n install -m 0644 "$source" "$stage" &&
+        unit_metadata_matches "$stage" && cmp -s "$source" "$stage" &&
+        sudo -n mv -fT "$stage" "$destination"; then
+        return 0
+    fi
+    sudo -n rm -f "$stage" 2>/dev/null || true
+    return 1
+}
+
+repair_sync_unit_owner() {
+    local unit="$SYSTEMD_DIR/git_sync_mds.service"
+    local approved="$SYSTEMD_DIR/.git_sync_mds.service.mds-approved"
+    [[ -f "$unit" && ! -L "$unit" ]] || return 0
+    unit_metadata_matches "$unit" && return 0
+
+    # A missed first approval must not strand the subsequent idle retry.
+    # Only replace an unchanged unit from the installer's protected copy.
+    if unit_metadata_matches "$approved" && cmp -s "$unit" "$approved" &&
+        publish_service_unit "$approved" "$unit"; then
+        log_info "SERVICE-UPDATE" "Restored installed updater ownership and permissions"
+    else
+        log_warn "SERVICE-UPDATE" "Check git_sync_mds.service ownership with the node installer"
+        record_deferred_unit_action "git_sync_mds.service:manual_unit_update_required"
+    fi
+}
+
 restore_staged_unit_backup_entries() {
     local component="${1:-SERVICE-UPDATE}"
     shift || true
@@ -433,7 +473,7 @@ restore_staged_unit_backup_entries() {
             if [[ -z "$backup_path" || ! -f "$backup_path" ]]; then
                 log_error "$component" "Missing staged backup while restoring ${unit_path}"
                 restore_failed=1
-            elif ! sudo cp "$backup_path" "$unit_path" 2>/dev/null; then
+            elif ! publish_service_unit "$backup_path" "$unit_path"; then
                 log_error "$component" "Failed to restore previous unit file for ${unit_path}"
                 restore_failed=1
             fi
@@ -975,7 +1015,6 @@ check_service_updates() {
                 ;;
         esac
 
-        # Atomic service file update (avoids TOCTOU race condition)
         if [[ -f "${REPO_DIR}/${repo_relative_path}" ]]; then
             local temp_file
             local previous_file=""
@@ -988,7 +1027,17 @@ check_service_updates() {
                 continue
             fi
 
-            if ! cmp -s "$src_file" "$temp_file" 2>/dev/null; then
+            local approved="$SYSTEMD_DIR/.${service}.service.mds-approved"
+            if [[ -e "$approved" || -L "$approved" ]] &&
+                { ! unit_metadata_matches "$approved" || [[ -L "$src_file" ]] || ! cmp -s "$approved" "$src_file"; }; then
+                log_warn "$component" "Installed ${service}.service differs from the installer copy"
+                SERVICE_RELOAD_STATUS="warning"
+                SERVICE_RELOAD_MESSAGE="Review installed systemd units with the node installer."
+                record_deferred_unit_action "${service}.service:manual_unit_update_required"
+                rm -f "$temp_file"
+                continue
+            fi
+            if ! unit_metadata_matches "$src_file" || ! cmp -s "$src_file" "$temp_file" 2>/dev/null; then
                 log_info "$component" "Service file changed: $service"
                 if ! validate_rendered_unit_file "$temp_file" "$component"; then
                     log_warn "$component" "Skipping invalid ${service} unit update"
@@ -1014,7 +1063,8 @@ check_service_updates() {
                     existed_before="true"
                 fi
 
-                if sudo mv "$temp_file" "$src_file" 2>/dev/null; then
+                if publish_service_unit "$temp_file" "$src_file"; then
+                    rm -f "$temp_file"
                     log_info "$component" "Updated $service service file"
                     changed=true
                     staged_updated_units+=("${service}.service")
@@ -1039,8 +1089,10 @@ check_service_updates() {
         log_info "$component" "Reloading systemd daemon..."
         if sudo systemctl daemon-reload 2>/dev/null; then
             SERVICE_RELOAD_REQUIRED=true
-            SERVICE_RELOAD_STATUS="updated"
-            SERVICE_RELOAD_MESSAGE="Systemd unit updates were applied successfully."
+            if [[ "$SERVICE_RELOAD_STATUS" != warning ]]; then
+                SERVICE_RELOAD_STATUS="updated"
+                SERVICE_RELOAD_MESSAGE="Systemd unit updates were applied successfully."
+            fi
             UPDATED_SYSTEMD_UNITS=("${staged_updated_units[@]}")
             if [[ ${#staged_reenable_units[@]} -gt 0 ]]; then
                 reapply_updated_unit_enablement "$component" "${staged_reenable_units[@]}" || true
@@ -2169,6 +2221,9 @@ main() {
     report_git_sync_phase "locked" "Git sync lock acquired" "running"
 
     if [[ "$STATION_APPROVED" == true ]]; then
+        if [[ "${MDS_MODE:-}" != sitl && "${MDS_SKIP_SYSTEMD_RECONCILE:-false}" != true ]]; then
+            repair_sync_unit_owner
+        fi
         local python target
         local -a approval
         report_git_sync_phase "station_approval" "Reading station software version" "running"

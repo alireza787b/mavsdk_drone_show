@@ -48,19 +48,26 @@ fi
 # Step 3: Install service file with user/home substitution
 echo "Installing service file with user=${MDS_USER}, home=${MDS_HOME}..."
 mkdir -p "$MDS_SYSTEMD_DIR"
+staged=$(mktemp "$MDS_SYSTEMD_DIR/.git_sync_mds.XXXXXXXX")
+trap 'rm -f -- "$staged"' EXIT
 if [[ -f "${MDS_INSTALL_DIR}/tools/render_companion_service.py" ]]; then
     python_cmd="${MDS_INSTALL_DIR}/venv/bin/python"
     [[ -x "$python_cmd" ]] || python_cmd="$(command -v python3)"
     "$python_cmd" "${MDS_INSTALL_DIR}/tools/render_companion_service.py" render \
-        --template "$SOURCE_TEMPLATE" --output "$SERVICE_FILE" \
+        --template "$SOURCE_TEMPLATE" --output "$staged" \
         --user "$MDS_USER" --home "$MDS_HOME" --code "$MDS_INSTALL_DIR" \
         --environment-file "${MDS_LOCAL_ENV_FILE:-/etc/mds/local.env}" --installed-unit "$SERVICE_FILE"
 else
     sed -e "s|__MDS_USER__|${MDS_USER}|g" \
         -e "s|__MDS_HOME__|${MDS_HOME}|g" \
         -e "s|__MDS_INSTALL_DIR__|${MDS_INSTALL_DIR}|g" \
-        "$SOURCE_TEMPLATE" > "$SERVICE_FILE"
+        "$SOURCE_TEMPLATE" > "$staged"
 fi
+
+chown root:root "$staged"
+chmod 0644 "$staged"
+install -m 0644 "$staged" "$MDS_SYSTEMD_DIR/.git_sync_mds.service.mds-approved"
+mv -fT "$staged" "$SERVICE_FILE"
 
 # Reload systemd daemon to register the new service
 echo "Reloading systemd daemon..."

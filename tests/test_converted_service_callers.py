@@ -124,6 +124,7 @@ def test_repo_sync_defers_converted_coordinator(installed_unit, tmp_path, monkey
 def test_git_sync_renders_managed_units_from_prepared_binding(installed_unit, tmp_path):
     code = tmp_path / "mds checkout"
     bin_dir = tmp_path / "bin"
+    write_executable(bin_dir / "sudo", '[[ "$1" != -n ]] || shift\nexec "$@"\n')
     for relative in ("tools", "tools/git_sync_mds", "src/project_data", "venv/bin"):
         (code / relative).mkdir(parents=True, exist_ok=True)
     for relative in (
@@ -153,6 +154,7 @@ def test_git_sync_renders_managed_units_from_prepared_binding(installed_unit, tm
         log_info() { :; }
         log_warn() { :; }
         logger() { :; }
+        unit_metadata_matches() { [[ -f "$1" && $(stat -c %a "$1") == 644 ]]; }
         check_service_updates
         printf '%s\n' "${UPDATED_SYSTEMD_UNITS[@]}"
     ''')

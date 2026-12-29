@@ -80,3 +80,23 @@ def test_supported_legacy_and_simulation_keep_their_existing_paths(monkeypatch, 
     spec.loader.exec_module(module)
     controller = module.LEDController.get_instance()
     assert controller.led_library == (None if simulation else "rpi_ws281x")
+
+
+@pytest.mark.parametrize("eligible", [False, True])
+def test_boot_indicator_checks_hardware_before_import(monkeypatch, eligible):
+    from src import led_backends
+    monkeypatch.setattr(led_backends, "legacy_pwm_backend_supported", lambda: eligible)
+    normal_import = builtins.__import__
+
+    def guarded_import(name, *args, **kwargs):
+        if name == "rpi_ws281x":
+            assert eligible, "Boot helper loaded an unsupported DMA driver"
+            return SimpleNamespace(PixelStrip=object, Color=object)
+        return normal_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", guarded_import)
+    path = Path(__file__).resolve().parents[1] / "led_indicator.py"
+    spec = importlib.util.spec_from_file_location("boot_led_test", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    assert module.LED_AVAILABLE is eligible

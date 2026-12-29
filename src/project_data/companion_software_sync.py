@@ -7,6 +7,7 @@ import math
 import os
 from pathlib import Path
 import pwd
+import stat
 import subprocess
 import threading
 import time
@@ -108,11 +109,16 @@ def systemd_update_available():
             check=True, capture_output=True, text=True, timeout=5)
         properties = dict(line.split('=', 1) for line in result.stdout.splitlines())
         fragment = Path(properties['FragmentPath'])
-        info = fragment.stat()
+        info = fragment.lstat()
+        if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1
+                or info.st_uid != 0 or info.st_mode & 0o022):
+            logger.warning("Automatic software update pending. Verify git_sync_mds.service ownership "
+                           "and permissions with the node installer (uid=%d, mode=%o)",
+                           info.st_uid, stat.S_IMODE(info.st_mode))
+            return False
         return (properties['User'] == pwd.getpwuid(os.getuid()).pw_name
                 and properties['Type'] == 'oneshot'
                 and Path(properties['WorkingDirectory']).resolve() == CODE_ROOT
-                and info.st_uid == 0 and not info.st_mode & 0o022
                 and f'path={CODE_ROOT}/tools/update_repo_ssh.sh ;' in properties['ExecStart']
                 and '--station-approved' in properties['ExecStart'])
     except (OSError, KeyError, ValueError, subprocess.SubprocessError):
