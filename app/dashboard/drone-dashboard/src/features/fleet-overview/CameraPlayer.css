@@ -43,14 +43,6 @@
 .fleet-camera-player a { display: inline-flex; gap: var(--spacing-xs); align-items: center; min-width: 44px; min-height: 44px; color: var(--color-primary); }
 .fleet-overview .fleet-camera-player button { min-width: 44px; padding: var(--spacing-xs); border: 0; }
 .fleet-camera-player .fleet-camera-position { display: none; }
-.fleet-camera-recording {
-  padding: .15rem .4rem;
-  border-radius: var(--radius-sm);
-  background: var(--color-surface-inset);
-  color: var(--color-text-primary);
-  font-size: var(--font-size-sm);
-  pointer-events: none;
-}
 @media (min-width: 1024px) and (hover: hover) and (pointer: fine) {
   .fleet-camera-player { transform: translate(var(--camera-offset-x), var(--camera-offset-y)); }
   .fleet-camera-player .fleet-camera-position { display: grid; place-items: center; }

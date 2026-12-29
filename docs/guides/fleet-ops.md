@@ -260,6 +260,17 @@ Use a trusted HTTPS hostname for each dashboard. Both must be reachable
 from the browser over the LAN or VPN. Serve the station dashboard and API
 from the same origin. On PixEagle, use the production remote browser-session
 profile. The companion needs its own enrolled MDS machine credential.
+Use dashboard sign-in with secure cookies and CSRF protection. Sign in again
+if you upgraded with an older browser session. See the [station authentication
+settings](gcs-auth-reference.md).
+
+For **MDS Viewer** sign-in, install the optional packages in the station's
+existing Python environment during maintenance, before pairing. From the MDS
+checkout, run `python -m pip install -r requirements-pixeagle.txt` and restart
+the station service. No companion installation is needed for these packages.
+Without them, preview still uses your MDS session and the full dashboard
+uses PixEagle's own login. If already paired without Viewer, disconnect and
+confirm removal before pairing again to grant Viewer access.
 
 1. Sign in as an MDS administrator. In **Overview**, select **Set up** on
    the aircraft. You can also open **Fleet Ops**, inspect the row marked
@@ -292,7 +303,21 @@ and access removal.
 The project ZIP carries the camera request and any HTTPS port override.
 The station creates and renews its read-only preview credential after approval.
 Passwords, credentials and browser sessions stay out of the export.
-When moving a project to another station, approve that station on PixEagle.
+Before moving a project, export the project, then **Disconnect** on the
+original station while the original companion is available. Wait for
+**Camera off**. PixEagle accepts one active station approval at a time.
+Import the project and approve the new station. Restoring project data
+does not restore the camera grant.
+
+Keep a project ZIP from **before** the upgrade. MDS 6.7 cannot import
+the new camera resource, even after disconnection. For rollback, use the
+pre-upgrade ZIP and protected station backup.
+
+Follow the same disconnection procedure before replacing a board, reinstalling
+PixEagle or rolling back MDS. If the original installation has already gone,
+station access can be removed locally but remote removal may remain unconfirmed.
+A replacement cannot acknowledge the old installation's request. Keep the
+original pairing records for recovery.
 
 For a dry run, configure PixEagle’s `VIDEO_FILE` source with a local MP4 and the
 `LOOP` policy. Follow the same pairing steps and check for moving video in
@@ -303,6 +328,7 @@ For a dry run, configure PixEagle’s `VIDEO_FILE` source with a local MP4 and t
 | **Waiting for approval** | Follow **Open PixEagle** in the dialog. A closed tab can be reopened while the request is valid. |
 | **Request expired** or **declined** | Select **Connect** to request another code. |
 | **Port mismatch** | Clear the port to return to **Auto**, or enter the configured HTTPS port. |
+| **Checking camera status again** | MDS retries the status read. It never repeats your change. |
 | **Camera offline** or **Camera status unavailable** | Check the companion and station connection, then choose **Check again**. |
 | **Access expired** or a new approval is needed | Select **Reconnect**. If a code appears, compare and approve it again. |
 | **Waiting for PixEagle to confirm disconnection** | Bring the original companion online. Reopen **Camera** to check for confirmation. |

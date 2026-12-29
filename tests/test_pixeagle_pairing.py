@@ -43,6 +43,16 @@ def _login(client):
     return {"Origin": ORIGIN, "X-MDS-CSRF-Token": logged_in.json()["csrf_token"]}
 
 
+def test_station_without_optional_viewer_packages_skips_sign_in_registration(monkeypatch, tmp_path):
+    import sys
+    from api_routes.pixeagle import _sign_in_registration
+
+    monkeypatch.setitem(sys.modules, "pixeagle_sign_in", None)
+    monkeypatch.setenv("MDS_AUTH_USERS_FILE", str(tmp_path / "users.json"))
+    assert _sign_in_registration(AuthService()) is None
+    assert not (tmp_path / "pixeagle-issuer.json").exists()
+
+
 def test_only_interactive_admin_can_connect_and_only_matching_receiver_gets_work(api, monkeypatch, tmp_path):
     client = _client(api, monkeypatch, tmp_path)
     assert client.post(CAMERA, headers=headers(api.admin),

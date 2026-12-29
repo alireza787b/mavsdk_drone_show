@@ -17,7 +17,8 @@ const messages = {
   confirm: 'Confirming camera access…',
   readback: 'Checking whether PixEagle restored camera access…',
   connected: 'Camera connected · View only',
-  disconnect: 'Waiting for PixEagle to confirm disconnection…',
+  disconnect: 'Station access removed. Waiting for the original PixEagle installation to confirm disconnection.',
+  retrying: 'Checking camera status again…',
   expired: 'Request expired. Connect again for a new code.',
   declined: 'PixEagle declined this request.',
   renew: 'Access expired. Reconnect to renew camera access.',
@@ -85,13 +86,19 @@ function CameraDialog({ hwId, name, runtimeMode, onClose }) {
   const state = status?.state;
   const offline = status?.available === false;
   const load = useCallback(options => fetchGcsResource(route, options), [route]);
-  const poll = usePollingResource(load, 2000, route, !saving && !removing && !offline && (!status || unfinished.has(state)));
+  const poll = usePollingResource(load, 2000, route, !saving && !removing && !offline && (!status || state === 'retrying' || unfinished.has(state)));
   useEffect(() => {
     if (!poll.response && !poll.error) return;
+    // Retry reads only. Never keep a comparison code visible through a failed refresh.
+    const transient = poll.error && (!poll.error.response || poll.error.response.status >= 500);
+    if (transient && poll.consecutiveFailures < 3) {
+      setStatus({ state: 'retrying' });
+      return;
+    }
     const next = checkedStatus(poll.error ? null : poll.response.data, hwId);
     setStatus(next);
     setPort(String(next.preference?.https_port ?? ''));
-  }, [hwId, poll.response, poll.error]);
+  }, [hwId, poll.response, poll.error, poll.consecutiveFailures]);
   useEffect(() => () => request.current?.abort(), []);
 
   // The approval link or submit button can disappear while it has keyboard focus.
@@ -103,7 +110,7 @@ function CameraDialog({ hwId, name, runtimeMode, onClose }) {
 
   const canConnect = !offline && ['off', 'expired', 'declined', 'review_port'].includes(state);
   const canRenew = !offline && ['renew', 'connected', 'reapprove'].includes(state);
-  const canRemove = status && !['disconnect', 'unavailable'].includes(state)
+  const canRemove = status && !['disconnect', 'unavailable', 'retrying'].includes(state)
     && (status.preference?.enabled || state !== 'off');
   const renewed = !offline && state === 'connected' && renewal?.review === status.review
     && Number.isSafeInteger(renewal.revision) && Number.isSafeInteger(status.revision)

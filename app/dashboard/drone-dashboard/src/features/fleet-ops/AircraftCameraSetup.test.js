@@ -111,6 +111,39 @@ test.each(['http://camera.example', 'https://other@camera.example', 'https://cam
     expect(screen.queryByRole('link', { name: 'Open PixEagle' })).not.toBeInTheDocument();
   });
 
+test('a missed read hides the old code and recovers without repeating approval', async () => {
+  axios.get.mockResolvedValueOnce({ data: approval }).mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValueOnce({ data: connected });
+  inspect();
+  click('Camera');
+  await screen.findByText('A592B4');
+  await tick(2000);
+  expect(screen.queryByText('A592B4')).toBeNull();
+  expect(screen.queryByRole('link', { name: 'Open PixEagle' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Disconnect' })).toBeNull();
+  expect(screen.getByText(/Checking camera status again/)).toBeVisible();
+  await tick(2000);
+  expect(screen.getByText(/Camera connected/)).toBeVisible();
+  expect(axios.post).not.toHaveBeenCalled();
+});
+
+test('read retries stop after sustained loss and never retry denied access', async () => {
+  axios.get.mockRejectedValue(new Error('offline'));
+  inspect();
+  click('Camera');
+  await screen.findByText(/Checking camera status again/);
+  await tick(2000);
+  await tick(2000);
+  await tick(6000);
+  expect(axios.get).toHaveBeenCalledTimes(3);
+  axios.get.mockRejectedValueOnce({ response: { status: 403 } });
+  click('Check again');
+  await screen.findByText(/Camera status unavailable/);
+  await tick(6000);
+  expect(axios.get).toHaveBeenCalledTimes(4);
+  expect(axios.post).not.toHaveBeenCalled();
+});
+
 test('closing a pending review cancels future reads and leaves inspection open', async () => {
   axios.get.mockResolvedValue({ data: approval });
   inspect();

@@ -485,6 +485,15 @@ describe('optional aircraft camera', () => {
     expect(startCameraPreview).not.toHaveBeenCalled();
   });
 
+  test.each([['WebRTC', 'WebRTC'], ['JPEG', 'Adaptive JPEG']])('identifies recorded %s video as playback', (transport, label) => {
+    render(workspace());
+    fireEvent.click(button('1'));
+    const [, , report, source] = startCameraPreview.mock.calls[0];
+    act(() => { source('recording'); report('drawn', transport); });
+    expect(screen.getByText('Playback · ' + label)).toBeVisible();
+    expect(screen.queryByText(/Live ·/)).toBeNull();
+  });
+
   test('shows verified transport, expired frames, a hidden tab and review without automatic retries', () => {
     render(workspace());
     button('1').focus();

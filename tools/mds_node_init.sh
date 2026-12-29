@@ -816,6 +816,10 @@ run_phase() {
 
 # Run all phases
 acquire_companion_setup_lock() {
+    if ! command_exists python3; then
+        log_error "Python 3 is required for companion setup. Install a supported Python, then rerun the installer."
+        return 1
+    fi
     coproc COMPANION_SETUP_LOCK { exec python3 "$COMPANION_INSTALL_GUARD" --hold-setup; }
     COMPANION_LOCK_PID="${COMPANION_SETUP_LOCK_PID:-0}"
     local acquired lock_output="${COMPANION_SETUP_LOCK[0]:-}"

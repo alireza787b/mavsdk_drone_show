@@ -203,8 +203,8 @@ A camera picture says nothing about flight readiness.
 
 On a desktop, drag the move handle or focus it and use the arrow keys.
 Choose **Dock camera preview** to put it back above the action rail. On
-smaller screens, it opens docked. A **Recording** badge identifies playback
-from a video file. It does not mean MDS started recording.
+smaller screens, it opens docked. A video file shows **Playback** and the transport.
+A current camera feed shows **Live**.
 
 ![Overview with a simulated H1 MP4 feed over WebRTC. The PixEagle link opens the paired dashboard.](../assets/operator-overview/pixeagle-camera-preview.png)
 

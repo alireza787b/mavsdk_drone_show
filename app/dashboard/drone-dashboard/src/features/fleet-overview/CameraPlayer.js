@@ -34,7 +34,7 @@ const messages = {
   waiting: 'Connecting…', stale: 'Stale frame · Waiting for video…', retry: 'Ready to retry',
   paused: 'Preview paused while away', access: 'Check camera access',
   offline: 'Camera offline', unavailable: 'Preview unavailable',
-  WebRTC: 'Live · WebRTC', JPEG: 'Live · Adaptive JPEG',
+  WebRTC: 'WebRTC', JPEG: 'Adaptive JPEG',
 };
 
 export default function CameraPlayer({ request, name, mode, availability, onClose }) {
@@ -50,7 +50,10 @@ export default function CameraPlayer({ request, name, mode, availability, onClos
   const [sourceKind, setSourceKind] = useState(null);
   const [attempt, setAttempt] = useState(0);
   const ready = availability === 'ready';
-  const status = ready ? messages[state] : unavailable[availability] || unavailable.unknown;
+  const streaming = state === 'WebRTC' || state === 'JPEG';
+  const picture = sourceKind === 'recording' ? 'Playback' : 'Live';
+  const status = !ready ? unavailable[availability] || unavailable.unknown
+    : streaming ? picture + ' · ' + messages[state] : messages[state];
   const retry = ready && ['retry', 'paused', 'access', 'offline', 'unavailable'].includes(state);
   const review = !ready || ['access', 'offline', 'unavailable'].includes(state);
   const title = name && !name.endsWith('H' + hwId) ? name + ' · H' + hwId : name || 'H' + hwId;
@@ -134,7 +137,6 @@ export default function CameraPlayer({ request, name, mode, availability, onClos
     </header>
     <div className="fleet-camera-status">
       <span role="status">{status}</span>
-      {ready && sourceKind === 'recording' && <span className="fleet-camera-recording">Recording</span>}
       {review && <Link to={cameraSetupPath(hwId)}>Fleet Ops</Link>}
       {retry && <button type="button" ref={retryButton} onClick={() => {
         interrupted.current = false;

@@ -17,6 +17,27 @@ def test_existing_pixeagle_keeps_activation_pending(monkeypatch, tmp_path):
     assert guard.activation_status() == "pending_pixeagle"
 
 
+def test_setup_lock_reports_missing_python(tmp_path):
+    installer = Path(__file__).resolve().parents[1] / "tools/mds_node_init.sh"
+    source = installer.read_text()
+    implementation = source.split("# Run all phases\n", 1)[1].split("run_all_phases()", 1)[0]
+    scenario = r'''
+set -euo pipefail
+PATH="$1"
+COMPANION_INSTALL_GUARD="$1/unused-guard.py"
+command_exists() { command -v "$1" >/dev/null 2>&1; }
+log_error() { printf '%s\n' "$1" >&2; }
+acquire_companion_setup_lock
+'''
+    result = subprocess.run(
+        ["bash", "-c", implementation + scenario, "test-setup", str(tmp_path)],
+        capture_output=True, text=True, timeout=5,
+    )
+    assert result.returncode == 1, result.stderr
+    assert "Install a supported Python" in result.stderr
+    assert "setup is busy" not in result.stderr
+
+
 @pytest.mark.parametrize("dry_run", [False, True])
 def test_deferred_scope_survives_two_resumes_and_preserves_partial_overrides(dry_run):
     installer = Path(__file__).resolve().parents[1] / "tools/mds_node_init.sh"
