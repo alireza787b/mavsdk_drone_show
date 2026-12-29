@@ -215,6 +215,8 @@ coordinator.main_loop=inert_child_then_stop
 async def test_cancelled_claim_drains_storage_before_releasing_installation_lock(setup, monkeypatch):
     import src.companion_service as service
     from src.project_data.companion_pull import CompanionConfigurationPull
+    # This in-process companion, like installed_process, has no service identity of its own.
+    monkeypatch.delenv('INVOCATION_ID', raising=False)
     _, custody = prepared(setup)
     monkeypatch.setenv('MDS_DATA_ROOT', str(setup[0].root))
     monkeypatch.setenv('MDS_SWARM_RUNTIME_ASSIGNMENT_PATH', str(custody.history.path.with_name('smart_swarm_assignment.json')))
