@@ -23,10 +23,12 @@ export async function getPx4ParamProfile(profileId) {
 }
 
 export async function refreshPx4ParamSnapshots({ hwIds, componentId = 1 }) {
+  // GCS checks each requested companion in sequence and waits up to 75 seconds by default.
+  const timeout = Math.max(1, hwIds.length) * 80000;
   return postGcsResource(GCS_ROUTE_KEYS.px4ParamsSnapshots, {
     hw_ids: hwIds,
     component_id: componentId,
-  }, { timeout: 45000 });
+  }, { timeout });
 }
 
 export async function getPx4ParamSnapshot(snapshotId) {

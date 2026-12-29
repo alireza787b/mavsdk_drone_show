@@ -422,9 +422,7 @@ class Params:
     # Deprecated compatibility attribute; verification now requires equal
     # binary32 transport values. This cannot widen readback/precondition checks.
     PX4_PARAMETER_FLOAT_VERIFY_TOLERANCE = 1e-6
-    PX4_PARAMETER_MAVLINK_HEARTBEAT_TIMEOUT_SEC = _registered_env_number("MDS_PX4_PARAMETER_MAVLINK_HEARTBEAT_TIMEOUT_SEC", _safe_float)
     PX4_PARAMETER_MAVLINK_SNAPSHOT_TIMEOUT_SEC = _registered_env_number("MDS_PX4_PARAMETER_MAVLINK_SNAPSHOT_TIMEOUT_SEC", _safe_float)
-    PX4_PARAMETER_MAVLINK_IDLE_TIMEOUT_SEC = _registered_env_number("MDS_PX4_PARAMETER_MAVLINK_IDLE_TIMEOUT_SEC", _safe_float)
     PX4_PARAMETER_METADATA_CATALOG_PATHS = os.environ.get("MDS_PX4_PARAMETER_METADATA_CATALOG_PATHS", "")
     PX4_PARAMETER_ONLINE_DOCS_METADATA_ENABLED = _env_flag("MDS_PX4_PARAMETER_ONLINE_DOCS_METADATA_ENABLED", True)
     PX4_PARAMETER_METADATA_CACHE_DIR = os.environ.get("MDS_PX4_PARAMETER_METADATA_CACHE_DIR", "~/.cache/mds/px4-param-docs")

@@ -24,6 +24,13 @@ the displayed aircraft snapshot, not a continuous live read. A stale snapshot
 remains inspectable; Refresh obtains a new read, and a failed first read offers
 **Retry read**.
 
+A timeout under **Snapshot refresh failed** means the companion did not finish
+reading the parameter list. Check the aircraft link, then select **Retry read**
+or **Refresh**. The timeout shown here was configured for an isolated simulator
+test that dropped one PX4 parameter reply.
+
+![PX4 Parameters offers Retry read after an incomplete simulator snapshot times out](../assets/px4-parameters/px4-snapshot-incomplete.png)
+
 ![Inspect an aircraft parameter](../assets/px4-parameters/guide-01-inspect-1440-dark.png)
 
 ![Grouped browsing with a shared scroll surface](../assets/px4-parameters/guide-06-groups-1440-dark.png)
