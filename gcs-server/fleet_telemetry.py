@@ -178,7 +178,8 @@ class FleetTelemetryPoller:
     @staticmethod
     async def _wait_for_change(state, delay=None):
         try:
-            await asyncio.wait_for(state.changed.wait(), timeout=delay)
+            async with asyncio.timeout(delay):
+                await state.changed.wait()
         except asyncio.TimeoutError:
             pass
         finally:
@@ -308,12 +309,14 @@ class FleetTelemetryPoller:
                 address = paths.policy.backup_ip
             host = f'[{address}]' if ':' in address else address
             try:
-                async with self.probes:
+                # Keep the handshake in the worker task. A separate wait_for
+                # task can consume a concurrent cancellation and strand a peer.
+                async with self.probes, asyncio.timeout(self.connect_timeout):
                     connection_started = monotonic_ms()
-                    socket = await asyncio.wait_for(self.ws_connect(
+                    socket = await self.ws_connect(
                         f"http://{host}:{self.params.drone_api_port}{DRONE_WS_STATE_ROUTE}?px4_reports=1",
                         max_msg_size=1024 * 1024,
-                    ), timeout=self.connect_timeout)
+                    )
                 deadline = loop.time() + self.idle_timeout
                 clock_sample = None
                 while self._current_target(key) is not None:
@@ -321,7 +324,8 @@ class FleetTelemetryPoller:
                     if remaining <= 0:
                         raise TimeoutError('No valid drone state before stream idle deadline')
                     try:
-                        payload = await asyncio.wait_for(socket.receive_json(), timeout=remaining)
+                        async with asyncio.timeout(remaining):
+                            payload = await socket.receive_json()
                     except ValueError:
                         # Bad JSON/frames do not keep an otherwise dead stream
                         # alive. Only accepted state moves the valid-data clock.
@@ -386,7 +390,8 @@ class FleetTelemetryPoller:
                 state.changed.set()
                 if socket is not None:
                     try:
-                        await asyncio.wait_for(socket.close(), timeout=1.0)
+                        async with asyncio.timeout(1.0):
+                            await socket.close()
                     except (aiohttp.ClientError, OSError, TimeoutError):
                         pass
             if self._current_target(key) is None:
