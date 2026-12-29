@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -91,7 +92,7 @@ async def test_connected_action_uses_inherited_row_before_sdk_start(context, mon
         seen.append(original(hw_id, **kwargs))
         return seen[-1]
     monkeypatch.setattr(actions.ConfigLoader, "read_config", read)
-    monkeypatch.setattr(actions, "start_mavsdk_server", lambda *a: None)
+    monkeypatch.setattr(actions, "start_mavsdk_server", AsyncMock(return_value=None))
     await actions.perform_action("hold")
     assert seen == [context.fleet_entry()]
     assert actions.HW_ID == 1
@@ -103,7 +104,7 @@ async def test_managed_asset_execution_entry_rejects_before_sdk(context, monkeyp
     from unittest.mock import Mock
     module = importlib.import_module(name)
     monkeypatch.setattr(module, "NATIVE_CONTEXT", context)
-    sdk = Mock(side_effect=AssertionError("SDK started before managed assets were resolved"))
+    sdk = AsyncMock(side_effect=AssertionError("SDK started before managed assets were resolved"))
     monkeypatch.setattr(module, "start_mavsdk_server", sdk)
     with pytest.raises(ValueError, match="[Mm]anaged.*[Aa]sset|Selected trajectory is unavailable"):
         if name == "drone_show":

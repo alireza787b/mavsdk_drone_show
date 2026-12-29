@@ -9,6 +9,12 @@ and this project uses simple two-part versioning: `X.Y` (Major.Minor).
 
 ## [Unreleased]
 
+### Fixed
+
+- Verify local MAVSDK server ownership across mission launchers and node API
+  helpers. Leave unrelated listeners running and keep direct recovery able to
+  release API-owned connections.
+
 ## [6.7] - 2026-12-28
 
 - Smart Swarm shows Joining as soon as the station accepts Start. The next

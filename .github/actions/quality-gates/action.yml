@@ -104,6 +104,12 @@ runs:
           tests/test_receiver_publication_worker.py \
           tests/test_fleet_data_settings.py \
           tests/test_companion_runtime_lifecycle.py \
+          tests/test_companion_child_context.py \
+          tests/test_installed_entry_custody.py \
+          tests/test_mavsdk_runtime_contract.py \
+          tests/test_mavsdk_server_ownership.py \
+          tests/test_mission_process_group.py \
+          tests/test_native_ulog_disarm.py \
           tests/test_managed_dashboard.py \
           tests/test_station_dashboard.py \
           tests/test_mds_logging/test_log_proxy_approved*.py \
