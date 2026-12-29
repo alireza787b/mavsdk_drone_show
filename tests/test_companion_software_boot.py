@@ -60,3 +60,25 @@ def test_boot_prints_the_exact_reviewed_target(monkeypatch, capsys):
         "approved", APPROVAL["branch"], APPROVAL["commit"],
         APPROVAL["source_ref"], APPROVAL["repository"],
     ]
+
+
+def test_boot_rereads_after_a_transport_failure(monkeypatch, capsys):
+    from unittest.mock import Mock
+    from src.software_approval import SoftwareApproval
+    monkeypatch.setenv("MDS_SOFTWARE_UPDATE_POLICY", "automatic")
+    monkeypatch.setattr("src.companion_software.time.sleep", lambda _: None)
+    fetch = Mock(side_effect=[httpx.ConnectError("no route"), SoftwareApproval.model_validate(APPROVAL)])
+    monkeypatch.setattr("src.companion_software.fetch_station_approval", fetch)
+    assert main() == 0
+    assert fetch.call_count == 2
+    assert capsys.readouterr().out.splitlines() == [
+        "approved", APPROVAL["branch"], APPROVAL["commit"], APPROVAL["source_ref"], APPROVAL["repository"]]
+
+
+def test_boot_never_retries_invalid_approval(monkeypatch):
+    from unittest.mock import Mock
+    monkeypatch.setenv("MDS_SOFTWARE_UPDATE_POLICY", "automatic")
+    fetch = Mock(side_effect=ValueError("Invalid response"))
+    monkeypatch.setattr("src.companion_software.fetch_station_approval", fetch)
+    assert main() == 1
+    fetch.assert_called_once()

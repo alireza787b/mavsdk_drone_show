@@ -94,7 +94,10 @@ runs:
           tests/test_approved_administrative_paths.py \
           tests/test_normal_configuration_publication.py \
           tests/test_automatic_node_settings.py \
+          tests/test_converted_service_callers.py \
           tests/test_automatic_software_sync.py \
+          tests/test_companion_software_boot.py \
+          tests/test_led_backend_selection.py \
           tests/test_node_env_install.py \
           tests/test_installed_companion_entry.py \
           tests/test_installed_idle_handover.py \

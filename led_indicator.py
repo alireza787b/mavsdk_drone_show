@@ -36,20 +36,23 @@ Author: Alireza Ghaderi
 Updated: 2025 - Added unified LED color system support
 """
 
+from __future__ import annotations
+
 import sys
 import argparse
 
 from mds_logging import get_logger
+from src.led_backends import legacy_pwm_backend_supported
 
 logger = get_logger("led_indicator")
 
-# Try to import LED library (may not be available on non-Pi systems)
-try:
-    from rpi_ws281x import PixelStrip, Color
-    LED_AVAILABLE = True
-except ImportError:
-    LED_AVAILABLE = False
-    print("[LED] Warning: rpi_ws281x not available, running in dry-run mode")
+LED_AVAILABLE = False
+if legacy_pwm_backend_supported():
+    try:
+        from rpi_ws281x import PixelStrip, Color
+        LED_AVAILABLE = True
+    except ImportError:
+        logger.info("Legacy LED driver unavailable, using dry-run mode")
 
 # Import unified color definitions
 try:

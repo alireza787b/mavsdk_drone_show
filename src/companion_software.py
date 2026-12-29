@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import time
 
 import httpx
 
@@ -147,7 +148,13 @@ def main():
             print("manual")
             return 0
         with httpx.Client(timeout=4, trust_env=False) as client:
-            approval = fetch_station_approval(client)
+            try:
+                approval = fetch_station_approval(client)
+            except httpx.TransportError:
+                # The interface can come up before the station route. Only
+                # repeat the read, within the updater's existing total timeout.
+                time.sleep(0.5)
+                approval = fetch_station_approval(client)
         if approval is None:
             print("pending")
             return 0
