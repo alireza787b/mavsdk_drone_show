@@ -81,7 +81,7 @@ def build_preview(deps):
             member['position_alt'] = state.get('position_alt')
             member['global_position_valid'] = state.get('global_position_valid')
             launch = state.get('launch_reference') or {}
-            if (isinstance(launch, dict) and launch.get('source') == 'GLOBAL_POSITION_INT'
+            if (isinstance(launch, dict) and launch.get('source') in ('GLOBAL_POSITION_INT', 'HOME_POSITION')
                     and launch.get('flight_id') and launch.get('boot_epoch') and available and member['armed']):
                 member['launch_position'] = {key: launch.get(key) for key in ('latitude', 'longitude')}
             if not available:

@@ -425,6 +425,12 @@ disarm for every selected aircraft.
 
 #### Control and recovery
 
+- Return freezes the horizontal PX4 Home recorded at arming when the aircraft
+  can match it to its ground fix and the current flight. Later changes to Home
+  or the local navigation origin do not move the target. Ground altitude comes
+  from the observed ground fix. Without a verified arming Home, MDS uses the
+  last stable fix before liftoff. A delayed airborne message can be reconciled
+  with the flight controller's takeoff time.
 - The leader needs a current flight record, a known launch point and active
   Smart Swarm control. The move must fit the Precision Move limits and return
   time budget. **Maximum Swarm Return duration (s)** defaults to 600 seconds

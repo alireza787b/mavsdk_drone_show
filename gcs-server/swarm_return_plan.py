@@ -309,7 +309,7 @@ async def build_plan(deps, ids, *, reviewed=None):
     except ValueError as exc:
         raise ReturnProblem("airborne_unconfirmed", "Airborne position unconfirmed.", leader) from exc
     launch_fields = ("observed_at_ms", "airborne_at_ms", "altitude_msl_m", "latitude", "longitude")
-    if (launch.get("source") != "GLOBAL_POSITION_INT" or launch.get("datum") != "MSL"
+    if (launch.get("source") not in ("GLOBAL_POSITION_INT", "HOME_POSITION") or launch.get("datum") != "MSL"
             or not all(type(launch.get(key)) in (int, float) and math.isfinite(launch[key]) for key in launch_fields)
             or not launch.get("boot_epoch") or not 0 < launch["observed_at_ms"] <= launch["airborne_at_ms"]
             or not -90 <= launch["latitude"] <= 90

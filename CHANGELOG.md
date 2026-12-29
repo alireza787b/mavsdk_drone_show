@@ -11,6 +11,8 @@ and this project uses simple two-part versioning: `X.Y` (Major.Minor).
 
 ### Fixed
 
+- Preserve the leader's verified PX4 arming Home for Swarm Return and recover
+  a stable pre-lift fix when the first airborne report arrives late.
 - Keep Return visible when a follower is recovering. Rejoin shows status or
   reviews the affected followers, including a stopped session with fresh
   airborne Hold and a running leader. Recheck the selection before sending.

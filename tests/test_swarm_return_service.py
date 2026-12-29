@@ -234,12 +234,14 @@ async def request(service, ids):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("radius, configured_timeout", [(0.8, 30.0), (1.2, 90.0)])
+@pytest.mark.parametrize("launch_source", ["GLOBAL_POSITION_INT", "HOME_POSITION"])
 async def test_leader_move_uses_reviewed_arrival_radius_and_managed_time_budget(
-    tmp_path, monkeypatch, radius, configured_timeout,
+    tmp_path, monkeypatch, radius, configured_timeout, launch_source,
 ):
     from src.command_contract import PrecisionMoveRequest
 
     service, calls, rows, ids, freshen = make_service(tmp_path, monkeypatch)
+    rows["1"]["launch_reference"]["source"] = launch_source
     service.params.SWARM_RETURN_PAD_RADIUS_M = radius
     service.params.PRECISION_MOVE_DEFAULT_TIMEOUT_SEC = configured_timeout
     distance = math.hypot(*position(rows["1"], (
