@@ -51,6 +51,15 @@
 .swarm-ops__actions > button, .swarm-ops__actions > .swarm-sequential-return { flex: 1; }
 .swarm-ops .swarm-sequential-return__toolbar > button { width: 100%; }
 .swarm-ops__actions > .swarm-sequential-return { display: contents; }
+.swarm-ops__actions > button[data-rejoin-attention] { flex: 0 0 7.5rem; min-height: 46px; }
+.swarm-ops__actions > button[data-rejoin-attention="true"] {
+  color: var(--color-warning-text);
+  border-color: var(--color-warning);
+  font-weight: 600;
+}
+.swarm-rejoin-status { max-width: 20rem; padding: var(--spacing-base); overflow-wrap: anywhere; }
+.swarm-rejoin-status > * { display: block; margin-block: 0 var(--spacing-sm); }
+.swarm-rejoin-status > button { margin: 0; }
 .swarm-ops__actions .operator-button { display: inline-flex; align-items: center; justify-content: center; gap: var(--spacing-sm); border-radius: 2px; }
 .swarm-ops .swarm-sequential-return__toolbar { flex: 1; }
 .swarm-ops .swarm-sequential-return__status { display: flex; flex-wrap: wrap; gap: var(--spacing-sm); flex-basis: 100%; grid-column: 1 / -1; font-size: var(--font-size-sm); }

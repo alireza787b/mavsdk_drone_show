@@ -1,3 +1,4 @@
+import Popover from '@mui/material/Popover';
 import SwarmOtherActions from './SwarmOtherActions';
 import { ActionButton } from './ui/ActionButton';
 import { AircraftMenuProvider } from './AircraftMenu';
@@ -57,14 +58,56 @@ const RETURN_NODE_LABELS = {
 const RETURN_ATTENTION = new Set(['takeover', 'unconfirmed', 'rtl_unconfirmed', 'rtl_rejected']);
 const REJOIN_SCOPE_CHANGED = 'Rejoin targets changed. Review again.';
 
+// A terminal receipt can miss Hold by one heartbeat. A later observation
+// may offer a new, reviewed Start. Never turn reconnection into a command.
+function stoppedFollower(member, cluster, preview) {
+  const node = preview?.runtime_nodes?.[member?.hw_id];
+  if (!member?.available || member.smart_swarm_active !== false || !node?.command_id
+      || member.last_control_command_id !== node.command_id || String(member.follow) === '0'
+      || memberFlightState(member) !== 'Airborne') return false;
+  const report = node.report;
+  if (!report) return true;
+  const upstream = cluster.members.find(m => m.hw_id === String(member.follow));
+  const source = preview.runtime_nodes[member.follow];
+  return report.phase === 'failed' && report.role === 'follower' && report.revision === preview.revision
+    && String(report.follow) === String(member.follow) && Number(member.flight_mode) === 0x03040000
+    && Number.isFinite(member.landed_state_age_ms) && member.landed_state_age_ms >= 0
+    && member.landed_state_age_ms < GROUND_OBSERVATION_MAX_AGE_MS
+    && upstream?.available && upstream.smart_swarm_active === true && memberFlightState(upstream) === 'Airborne'
+    && !source?.stale && FOLLOWING_PHASES.has(source?.report?.phase);
+}
+
 function rejoinScopeCurrent(reviewed, data) {
   return !reviewed.rejoin || Object.entries(reviewed.rejoin).every(([id, commandId]) => {
     const node = data.runtime_nodes?.[id];
-    const member = data.clusters.find(c => c.cluster_id === reviewed.clusterId)?.members.find(m => m.hw_id === id);
-    const stopped = member?.available && member.smart_swarm_active === false
-      && member.last_control_command_id === commandId && !node?.report;
+    const cluster = data.clusters.find(c => c.cluster_id === reviewed.clusterId);
+    const member = cluster?.members.find(m => m.hw_id === id);
+    const stopped = stoppedFollower(member, cluster, data);
     return (node?.review_required || node?.retry_available || stopped) && node?.command_id === commandId;
   });
+}
+
+function RejoinStatus({ followers, rows, members }) {
+  const [anchor, setAnchor] = useState(null);
+  const attention = followers.filter(member => !rows[member.hw_id]?.tracking);
+  return <>
+    <button type="button" className="operator-button operator-button--ghost" aria-label="Rejoin status"
+      aria-haspopup="dialog" aria-expanded={Boolean(anchor)} data-rejoin-attention={attention.length > 0}
+      onClick={event => setAnchor(event.currentTarget)}>
+      <FaRedoAlt aria-hidden="true" /> Rejoin
+    </button>
+    {anchor && <Popover disableScrollLock open anchorEl={anchor} onClose={() => setAnchor(null)}
+      anchorOrigin={{ vertical: 'bottom', horizontal: 'left' }}>
+      <section role="dialog" aria-label="Rejoin status" className="swarm-rejoin-status">
+        <strong>{attention.length ? 'Rejoin unavailable' : 'All selected followers are following'}</strong>
+        {attention.map(member => <div key={member.hw_id}>
+          {memberLabel(member, members)} · {rows[member.hw_id]?.label}
+        </div>)}
+        {attention.length > 0 && <p>Check PX4 mode and Activity. A failed session needs fresh Hold and an active leader.</p>}
+        <button type="button" className="operator-button operator-button--ghost" onClick={() => setAnchor(null)}>Close</button>
+      </section>
+    </Popover>}
+  </>;
 }
 
 export default function SwarmOperations({ aircraftIntent, onAircraftIntentConsumed, onDesignAction }) {
@@ -309,6 +352,10 @@ export default function SwarmOperations({ aircraftIntent, onAircraftIntentConsum
       return [member.hw_id, { tone: 'info', label: 'Joining', symbol: '…' }];
     }
     if (evidence?.retry_available) return [member.hw_id, { tone: 'warning', symbol: '↻', label: 'Retry available' }];
+    if (evidence?.report?.phase === 'failed' && !evidence.review_required && flight === 'Airborne'
+        && String(member.follow) !== '0' && member.last_control_command_id === evidence.command_id) {
+      return [member.hw_id, { tone: 'warning', symbol: '?', label: 'Check mode', checkMode: true }];
+    }
     // A previous flight's session remains in Activity after a fresh Takeoff.
     if (!previewError && flight === 'Airborne' && inactiveIds.has(member.hw_id)
         && evidence?.command_id && member.last_control_command_id === evidence.command_id
@@ -340,10 +387,8 @@ export default function SwarmOperations({ aircraftIntent, onAircraftIntentConsum
   const holdConfirmed = Object.values(holdStatuses).filter((node) => node.label !== 'Hold unconfirmed').length;
   const leader = members.find(member => String(member.follow) === '0');
   const leaderRunning = leader && flightContext[leader.hw_id]?.following && !heldScope;
-  const released = members.filter(m => leaderRunning && inactiveIds.has(m.hw_id)
-    && String(m.follow) !== '0' && states[m.hw_id] === 'Airborne'
-    && m.last_control_command_id && m.last_control_command_id === preview.runtime_nodes?.[m.hw_id]?.command_id
-    && !preview.runtime_nodes[m.hw_id].report).map(m => m.hw_id);
+  const released = members.filter(m => leaderRunning && !previewError && inactiveIds.has(m.hw_id)
+    && stoppedFollower(m, cluster, preview)).map(m => m.hw_id);
   const rejoinTargets = returnOwnsTargets || heldScope ? [] : commandScope.ids.filter(id => {
     if (starting(id)) return false;
     if (released.includes(id)) return true;
@@ -585,8 +630,7 @@ export default function SwarmOperations({ aircraftIntent, onAircraftIntentConsum
   const toolbarOperation = toolbarRejoining ? 'Rejoin' : 'Start';
   const toolbarLabel = pendingStart
     ? (pendingStart.needsReview ? `Review ${toolbarOperation}` : `Check ${toolbarOperation} command`)
-    : rejoinTargets.some(id => preview.runtime_nodes?.[id]?.retry_available) ? 'Retry followers'
-      : toolbarRejoining ? 'Rejoin' : 'Start Swarm';
+    : toolbarRejoining ? 'Rejoin' : 'Start Swarm';
   const StartActionIcon = toolbarRejoining ? FaRedoAlt : FaPlay;
   const waitingForFollowers = activeReturn?.state === 'rejoining';
   const holdButton = <ActionButton phase={holdBusyLabel ? 'pending' : 'idle'} pendingLabel={holdBusyLabel} type="button" className="operator-button operator-button--ghost"
@@ -643,13 +687,14 @@ export default function SwarmOperations({ aircraftIntent, onAircraftIntentConsum
   const flightRows = Object.fromEntries(members.map(m => {
     const id = m.hw_id;
     const node = heldScope ? holdStatuses[id] : nodeStatuses[id];
-    const label = takeoff.statuses[id] || (released.includes(id) ? 'Independent'
+    const label = takeoff.statuses[id] || (released.includes(id) ? (node.checkMode ? 'Rejoin required' : 'Independent')
       : node.returnOwned || heldScope || node.tone !== 'neutral' ? node.label : states[id]);
     return [id, { ...node, label, tracking: node.tracking && !released.includes(id) && !takeoff.statuses[id] }];
   }));
   const { value: displayInspected, retained: lastSeen } = useBriefLossGrace(
     { member: inspected, phase: flightRows[inspectedId]?.label }, inspected?.available === false, String(inspectedId || ''));
-  const startAction = <ActionButton pendingLabel="Checking…" type="button" className={`operator-button operator-button--${primary === 'start' ? 'primary' : 'ghost'}`}
+  const selectedFollowers = members.filter(m => String(m.follow) !== '0' && commandScope.ids.includes(m.hw_id));
+  const startAction = <ActionButton data-rejoin-attention={toolbarRejoining} pendingLabel="Checking…" type="button" className={`operator-button operator-button--${primary === 'start' ? 'primary' : 'ghost'}`}
     disabled={busy || (!canCommand && !pendingStart)} onClick={() => review('start')}><StartActionIcon aria-hidden="true" /> {toolbarLabel}</ActionButton>;
   const previewChoice = confirmation && !confirmation.rejoin && !pendingStart
     && ['start', 'takeoff'].includes(confirmation.action) && (
@@ -703,11 +748,13 @@ export default function SwarmOperations({ aircraftIntent, onAircraftIntentConsum
         {primary === 'takeoff' && <ActionButton pendingLabel="Checking…" type="button" className="operator-button operator-button--primary"
           disabled={busy || !canCommand} onClick={() => review('takeoff')}><FaArrowUp aria-hidden="true" /> Takeoff</ActionButton>}
         {primary === 'takeoffProgress' && takeoff.progress}
-        {primary === 'start' && startAction}
+        {(primary === 'start' || (primary === 'return' && !returning && toolbarRejoining)) && startAction}
         {primary === 'progress' && <strong role="status">{progress === 'Joining' ? 'Joining formation' : progress}</strong>}
         {primary === 'following' && <strong role="status">Following</strong>}
         {primary === 'select' && <button type="button" className="operator-button operator-button--primary"
           disabled={!commandScope.initialized} onClick={() => setChoosingRecipients(true)}>Select aircraft</button>}
+        {primary === 'return' && !returning && !toolbarRejoining && selectedFollowers.length > 0 &&
+          <RejoinStatus followers={selectedFollowers} rows={flightRows} members={members} />}
         <SequentialReturnControl targetIds={commandScope.ids} targetNames={aircraftNames(commandScope.ids)}
           compact contextKey={contextKey} buttonLabel="Sequential RTL" disabled={!canCommand}
           toolbarTarget={secondaryToolbar}
@@ -760,6 +807,7 @@ export default function SwarmOperations({ aircraftIntent, onAircraftIntentConsum
         <strong>{memberLabel(inspected, members)}</strong><span>{movementSummary(inspected, members)}</span>
         <span>Flight · {lastSeen && 'Last seen · '}{displayInspected.phase}</span>
         <p>PX4 mode: {displayInspected.member?.available ? getFlightModeName(displayInspected.member.flight_mode) : 'Unknown'}</p>
+        {flightRows[inspectedId]?.label === 'Check mode' && <p>Rejoin unavailable. Check PX4 Hold, leader activity and the last command.</p>}
         {preview?.runtime_nodes?.[inspectedId]?.report?.detail && <p>{preview.runtime_nodes[inspectedId].report.detail}</p>}
         <LeaderLinkDetails follow={inspected.follow} observation={links[inspectedId]}
           holding={inspected.available === true ? inspected.armed === true && Number(inspected.flight_mode) === 0x03040000 : null} />

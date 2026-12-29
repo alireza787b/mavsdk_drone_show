@@ -208,7 +208,7 @@ delayed**. Leave it visible. No reconnection is needed for this pair.
 | --- | --- | --- |
 | Launch or start | **Takeoff** or **Start Swarm** | The reviewed pair |
 | Pause the pair | **⋯ → Stop following** or **Hold selection** | The pair in **To** |
-| Recover a failed join | **Retry followers** or **Rejoin** | Only the eligible followers named in the review |
+| Recover a failed join | **Rejoin** | Only the eligible followers named in the review |
 | Return together | **Return** | The selected leader and follower |
 | Land or return independently | **Land here** or **RTL** | The reviewed selection |
 | Stop the entire cluster | **Hold all** | Everyone in that cluster, including the third aircraft |
@@ -373,8 +373,11 @@ original Rejoin command.
 
 The main action changes from **Takeoff** to **Start Swarm** once the chosen
 aircraft are airborne. **Return** appears when the formation is active.
-Rejoin is offered for interrupted followers while their leader remains in an
-ongoing flight context. Confirmed landing restores Takeoff.
+**Rejoin** stays beside **Return** during formation flight. Select it to
+see follower status or review an eligible retry. After a failed handoff,
+the aircraft must report an inactive session and airborne PX4 Hold with
+the same assignment and an active leader. Confirm the named followers.
+A link returning by itself never sends a new Start. Confirmed landing restores Takeoff.
 Missing observations alone do not turn an ongoing flight into a ground setup.
 The inspector still shows current observation availability. Pending command and
 Return receipts stay accessible for checking, even if the current job is missing.

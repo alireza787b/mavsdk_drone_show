@@ -22,6 +22,11 @@ function stationSettings(context, id, revision, pending = false) {
   const station = revision ?? context.revision;
   const heartbeat = context.reports.get(String(id));
   let status = classifyDataSettings(heartbeat, heartbeat?.online, context.current);
+  // Older stations also use activation for missing controller evidence.
+  if (status.state === 'pending' && ['formation_readback', 'formation_activation'].includes(status.reason)) {
+    status = { ...status, tone: 'muted', state: 'unknown', label: 'Unconfirmed',
+      detail: 'Waiting for the aircraft to confirm its active roles and offsets.' };
+  }
   // A cached green receipt can refer to the layout before Apply.
   if (status.state === 'current' && (!station || !status.formation_revision)) {
     status = { ...classifyDataSettings(null, false), detail: 'No confirmed station formation revision.' };

@@ -336,7 +336,7 @@ informational; separately verify the new Hold/Return result on every aircraft.
 **Operate** shows current measured positions, heading when available and individual
 flight status. Select an aircraft for details. The main action changes from
 **Takeoff** to **Start Swarm** and then **Return**. Airborne aircraft may still
-be operating independently. **Retry followers** keeps the leader running.
+be operating independently. **Rejoin** keeps the leader running.
 
 Below the formation, **Hold all** targets the whole cluster. **Land here** and
 **RTL** use the reviewed selection. **Jog** selects one aircraft from **To**.
@@ -550,7 +550,7 @@ retains fleet awareness and general aircraft actions, not a second swarm launche
 
 Confirm the recipients once. **Connecting** means the follower is still
 collecting leader observations. After a confirmed failed attempt releases
-control, **Retry followers** sends a new request only to those followers.
+control, **Rejoin** sends a new request only to those followers.
 An active leader continues running. **Jog** opens an aircraft picker.
 
 Operate also shows a yellow master-caution style advisory when fresh fused

@@ -48,11 +48,10 @@ function FlightRow({ msl, label, parentName, expanded, toggle, revision, pending
 
 function pendingLiveUpdate(node, revision) {
   if (!node?.has_session || node.stale || !node.report) return false;
-  // During entry the follower has no live controller receipt yet. The
-  // station heartbeat still decides whether the installed settings match.
-  if (node.report.applied_revision == null && (node.report.phase === 'acquiring'
-      || (node.retry_available && node.report.phase === 'stopped'))) return false;
-  return node.report.applied_revision !== revision;
+  // Loss of controller authority can clear the live revision without a
+  // settings change. Only a known mismatch overrides the station receipt.
+  const applied = node.report.applied_revision;
+  return applied != null && applied !== revision;
 }
 
 export default function SwarmFlightRows({ simulated, revision, nodes, members, statuses, links, inspected, branch, onInspect }) {
