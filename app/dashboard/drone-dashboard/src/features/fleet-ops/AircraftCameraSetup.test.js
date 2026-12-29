@@ -1,5 +1,5 @@
 import React from 'react';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import axios from 'axios';
 import { useAuth } from '../../contexts/AuthContext';
@@ -96,7 +96,7 @@ test('only watches an open, unfinished setup, then clears the approval link and 
   expect(await screen.findByText(/Camera connected/)).toBeVisible();
   expect(screen.queryByText('A592B4')).not.toBeInTheDocument();
   expect(link).not.toBeInTheDocument();
-  expect(screen.getByRole('dialog')).toContainElement(document.activeElement);
+  expect(within(screen.getByRole('dialog')).getByRole('status')).toHaveFocus();
   await tick(6000);
   expect(axios.get).toHaveBeenCalledTimes(3);
 });
@@ -316,9 +316,9 @@ test('the setup link keeps focus in the dialog and Escape returns to Camera', as
   axios.get.mockResolvedValueOnce({ data: off });
   inspect(heartbeat, { action: 'camera' });
   await screen.findByText(/for viewing only/);
-  expect(screen.getByRole('dialog')).toContainElement(document.activeElement);
+  expect(button('Close')).toHaveFocus();
   expect(axios.post).not.toHaveBeenCalled();
-  fireEvent.keyDown(document.activeElement, { key: 'Escape' });
+  fireEvent.keyDown(button('Close'), { key: 'Escape' });
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   expect(button('Camera')).toHaveFocus();
 });
@@ -343,7 +343,7 @@ test('disconnect is visible, requires confirmation, and Back keeps the connectio
   click('Camera');
   await screen.findByText(/Camera connected/);
   expect(button('Disconnect')).toBeVisible();
-  expect(button('Disconnect').closest('details')).toBeNull();
+  expect(within(screen.getByRole('dialog')).queryByRole('group', { hidden: true })).not.toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'Overview' })).toHaveAttribute('href', '/');
   expect(screen.getByText(/select the camera icon to watch/)).toBeVisible();
   click('Disconnect');
