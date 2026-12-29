@@ -3151,7 +3151,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.fleet_ops/markdown",
-      "content_hash": "cea6d0e3bc1703043d30e997b6d1cd7537914ee3e20b8d26ee506d7833fda15a",
+      "content_hash": "23b7f758f4670cb2552a6b7c7b3c54a2e99b8843ab48a79638a75187456dfe5f",
       "heading": "Connect a PixEagle camera",
       "id": "mds.fleet_ops:011-03-connect-a-pixeagle-camera",
       "links": [],
@@ -3164,7 +3164,7 @@
         "fleet",
         "operations"
       ],
-      "text": "To end sharing, open **Fleet Ops → ⋯ → Camera**, choose **Disconnect** and\nconfirm. **Back** cancels the request before it is sent.\nMDS blocks access immediately and waits for acknowledgment if the companion\nis offline. Local PixEagle video and tracking can keep running. Once the\ndialog says **Camera off**, an advertised camera can still show **Set up**.\n\nBefore replacing a companion and reusing its hardware ID, disconnect its camera\nwhile the original device is reachable. Wait for the confirmation before\nenrolling the replacement. A pending removal stays linked to the original\ncompanion until that device acknowledges it.",
+      "text": "To end sharing, open **Fleet Ops → ⋯ → Camera** and choose **Disconnect**.\n[Review the confirmation](../assets/fleet-ops/pixeagle-camera-disconnect.png).\n**Back** keeps the connection. Confirming removes station access and clears\nthe project’s camera setting for that aircraft, including any port override.\nLocal PixEagle video and tracking can keep running.\n\nMDS blocks access immediately and waits for acknowledgment if the companion\nis offline. Once the dialog says **Camera off**, an advertised camera can\nstill show **Set up**.\n\nBefore replacing a companion and reusing its hardware ID, disconnect its camera\nwhile the original device is reachable. Wait for the confirmation before\nenrolling the replacement. A pending removal stays linked to the original\ncompanion until that device acknowledges it.",
       "title": "Fleet Ops guide"
     },
     {
@@ -20465,7 +20465,7 @@
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.fleet_ops/markdown",
       "chunk_count": 23,
-      "content_hash": "62224866a0cf787206eaece0299298e998f970d136e0303b76faa02b4aed54ca",
+      "content_hash": "57aff62a40944271d2321b9355bc36893b0064ec86b7de55ce393e4d2a628a10",
       "id": "mds.fleet_ops",
       "mime_type": "text/markdown",
       "path": "docs/guides/fleet-ops.md",

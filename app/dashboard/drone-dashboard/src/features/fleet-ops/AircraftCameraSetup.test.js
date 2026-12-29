@@ -311,8 +311,11 @@ test('disconnect is visible, requires confirmation, and Back keeps the connectio
   await screen.findByText(/Camera connected/);
   expect(button('Disconnect')).toBeVisible();
   expect(button('Disconnect').closest('details')).toBeNull();
+  expect(screen.getByRole('link', { name: 'Overview' })).toHaveAttribute('href', '/');
+  expect(screen.getByText(/select the camera icon to watch/)).toBeVisible();
   click('Disconnect');
-  expect(screen.getByText(/Remove camera access/)).toBeVisible();
+  expect(screen.getByText(/Remove camera access for this station and disable the project preview/)).toBeVisible();
+  expect(screen.getByText(/This leaves PixEagle and the camera running/)).toBeVisible();
   click('Back');
   expect(button('Reconnect')).toBeVisible();
   expect(axios.post).not.toHaveBeenCalled();

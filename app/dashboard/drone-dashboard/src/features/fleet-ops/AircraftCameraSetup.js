@@ -162,13 +162,16 @@ function CameraDialog({ hwId, name, runtimeMode, onClose }) {
     onConfirm={confirm} confirmLabel={label} confirmDisabled={!removing && canConnect && !validPort}
     busy={saving} busyLabel={removing ? 'Disconnecting…' : 'Requesting access…'} tone={removing ? 'danger' : 'neutral'}
     message={removing ? <div ref={statusText} tabIndex={-1}>
-      Remove camera access for this station and turn off the camera in this project?
+      Remove camera access for this station and disable the project preview?
+      This leaves PixEagle and the camera running.
     </div> : <>
       {notice && <p role="alert">{notice}</p>}
       <div ref={statusText} role="status" tabIndex={-1}>{message || 'Checking camera status…'}</div>
       {!offline && state === 'approve' && <CameraApproval key={status.comparison} code={status.comparison}
         hwId={hwId} origin={status.camera_origin} />}
-      {!offline && state === 'connected' && <p>Watch in <Link to="/">Overview</Link>.{!renewed && ' Reconnect renews access.'}</p>}
+      {!offline && state === 'connected' && <p>
+        In <Link to="/">Overview</Link>, select the camera icon to watch.{!renewed && ' Reconnect renews access.'}
+      </p>}
       {canConnect && <details open={state === 'review_port' || undefined}>
         <summary>Advanced · Port {port || 'Auto'}</summary>
         <p>Leave blank for Auto unless PixEagle uses a custom port.</p>

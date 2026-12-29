@@ -312,11 +312,15 @@ To renew working access, choose **Reconnect** once. Wait for
 before returning to **Overview**. If PixEagle requests approval again,
 compare the new details and wait for **Camera connected**.
 
-To end sharing, open **Fleet Ops → ⋯ → Camera**, choose **Disconnect** and
-confirm. **Back** cancels the request before it is sent.
+To end sharing, open **Fleet Ops → ⋯ → Camera** and choose **Disconnect**.
+[Review the confirmation](../assets/fleet-ops/pixeagle-camera-disconnect.png).
+**Back** keeps the connection. Confirming removes station access and clears
+the project’s camera setting for that aircraft, including any port override.
+Local PixEagle video and tracking can keep running.
+
 MDS blocks access immediately and waits for acknowledgment if the companion
-is offline. Local PixEagle video and tracking can keep running. Once the
-dialog says **Camera off**, an advertised camera can still show **Set up**.
+is offline. Once the dialog says **Camera off**, an advertised camera can
+still show **Set up**.
 
 Before replacing a companion and reusing its hardware ID, disconnect its camera
 while the original device is reachable. Wait for the confirmation before
