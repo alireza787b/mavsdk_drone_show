@@ -352,7 +352,7 @@ test('the previous flight does not turn a verified new launch into an unconfirme
   }]));
   previewMembers = members.map(m => ({ ...m, smart_swarm_active: false, last_control_command_id: 'takeoff' }));
   await mount();
-  expect(screen.getByRole('button', { name: 'H2' })).toHaveAccessibleDescription('Airborne');
+  expect(screen.getByRole('button', { name: 'H2' })).toHaveAccessibleDescription(expect.stringContaining('Airborne'));
   expect(screen.queryByText('Unconfirmed')).toBeNull();
   expect(screen.getByRole('button', { name: 'Start Swarm' })).toBeVisible();
 });
@@ -395,7 +395,7 @@ test('one recovering follower keeps Return primary for the active formation', as
   }]));
   await mount();
   expect(screen.getByRole('button', { name: 'Swarm Return' })).toHaveClass('operator-button--primary');
-  expect(screen.getByRole('button', { name: 'H2' })).toHaveAccessibleDescription('Joining');
+  expect(screen.getByRole('button', { name: 'H2' })).toHaveAccessibleDescription(expect.stringContaining('Joining'));
   expect(screen.queryByRole('button', { name: 'Rejoin' })).toBeNull();
 });
 
@@ -443,7 +443,7 @@ test('an accepted follower opening its controller cannot be offered a second Sta
   previewMembers = members.map(m => ({ ...m, smart_swarm_active: m.hw_id !== '2', last_control_command_id: 'formation' }));
   await mount();
   expect(screen.getByRole('button', { name: 'Swarm Return' })).toBeVisible();
-  expect(screen.getByRole('button', { name: 'H2' })).toHaveAccessibleDescription('Joining');
+  expect(screen.getByRole('button', { name: 'H2' })).toHaveAccessibleDescription(expect.stringContaining('Joining'));
   expect(screen.queryByText('Independent')).toBeNull();
   expect(screen.queryByRole('button', { name: /^(Rejoin|Start Swarm)$/ })).toBeNull();
 });
@@ -567,7 +567,7 @@ test.each([true, false])('failed handoff explains unavailable Rejoin, stale repo
   fireEvent.click(screen.getByRole('button', { name: 'Close' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   const follower = screen.getByRole('button', { name: 'H3' });
-  expect(follower).toHaveAccessibleDescription('Check mode');
+  expect(follower).toHaveAccessibleDescription(expect.stringContaining('Check mode'));
   fireEvent.click(follower);
   expect(await screen.findByText(/Rejoin unavailable/)).toBeVisible();
   expect(submitCommandWithLifecycleFeedback).not.toHaveBeenCalled();

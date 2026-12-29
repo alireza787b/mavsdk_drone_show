@@ -7,6 +7,8 @@ import { heightStatusById, summarizeHeightReadings } from './SwarmHeightAdvisory
 import { FaCheck, FaHourglassHalf, FaLayerGroup, FaRedo, FaRegClock, FaStopCircle, FaTimes, FaArrowUp } from 'react-icons/fa';
 import { Px4ArmingDetails, Px4ArmingReportButton, usePx4Fleet } from './ui/Px4ArmingStatus';
 import { px4ArmingVerdict } from '../utilities/px4Arming';
+import { getBatteryPresentation } from '../utilities/batteryPresentation';
+import { BatteryGauge } from '../features/fleet-overview/FleetStatusInstruments';
 import React, { useId, useRef, useState } from 'react';
 import { ConfirmDialog } from './ui';
 import AircraftChoiceRow from './ui/AircraftChoiceRow';
@@ -46,7 +48,7 @@ function StandaloneTakeoff(props) {
 }
 
 function TakeoffReview({ command, aircraft = [], heightAdvisory, advisoryReceivedAtMs,
-  beforeSubmit, onAccepted, onSubmitted, onClose, operation, reviewOption }) {
+  beforeSubmit, onAccepted, onSubmitted, onClose, operation, reviewOption, onTargetsChange }) {
   const [roster] = useState(() => command.target_drone_ids.map(String));
   const [intent] = useState(() => operation.failure
     ? { ...operation.payload, idempotency_key: createCommandIdempotencyKey() }
@@ -82,7 +84,9 @@ function TakeoffReview({ command, aircraft = [], heightAdvisory, advisoryReceive
     const checkSupport = coordinated && native?.coordinated_takeoff_supported === false;
     const pending = fleet.loading && fleet.now - openedAt < INITIAL_GROUND_WAIT_MS;
     const status = unsafeState ? 'blocked' : currentGround ? 'ready' : pending ? 'checking' : 'unavailable';
-    return { id, name, selected, status,
+    const battery = getBatteryPresentation(native || {});
+    const batteryCurrent = observed && battery.ageMs != null && battery.ageMs >= 0 && battery.ageMs + elapsed < 5000;
+    return { id, name, selected, status, battery, batteryCurrent,
       reason: unsafeState ? 'Aircraft must be disarmed and on the ground' : checkSupport ? 'Coordinated support unconfirmed' : null,
       px4Report: px4ArmingVerdict(native, fleet.now, true) };
   });
@@ -94,7 +98,11 @@ function TakeoffReview({ command, aircraft = [], heightAdvisory, advisoryReceive
   // exact intent to the shared command preparation owner; it performs the live
   // ground/arming checks and reports progress without a second operator click.
   const ready = targets.length > 0 && !selectedRows.some(row => row.status === 'blocked');
-  const selectTargets = next => setTargets(roster.filter(id => next.includes(id)));
+  const selectTargets = next => {
+    const selected = roster.filter(id => next.includes(id));
+    if (selected.join(',') !== targets.join(',')) onTargetsChange?.();
+    setTargets(selected);
+  };
   const submit = () => {
     if (!ready || !validHeight || submitLock.current) return;
     submitLock.current = true;
@@ -151,12 +159,15 @@ function TakeoffReview({ command, aircraft = [], heightAdvisory, advisoryReceive
               onChange={include => selectTargets(include ? [...targets, row.id] : targets.filter(id => id !== row.id))} />
             <div className="takeoff-review__row-status">
               {row.selected ? <div className="takeoff-observations">
+                <InfoHint hoverable label={`${row.name} battery: ${row.battery.detailText}`} content={`${row.battery.detailText}${row.batteryCurrent ? '' : ' · last reported'} · ${row.battery.help}`}
+                  icon={<BatteryGauge battery={row.battery} />} />
                 <InfoHint hoverable label={`${row.name} · ${groundLabel}`} content={groundLabel}
                   className={`ground-${row.status}`} icon={<GroundIcon aria-hidden="true" />} />
                 {reading && <InfoHint hoverable label={reading.ariaLabel} content={reading.ariaLabel}
                   className={`height-${reading.tone}`} icon={<><FaRulerVertical aria-hidden="true" />{reading.symbol}</>} />}
               </div> : <small>Not included</small>}
               {row.selected && row.reason && <small>{row.reason}</small>}
+              {row.selected && row.battery.tone === 'danger' && <small>Battery: {row.battery.label}{row.batteryCurrent ? '' : ' · last reported'}</small>}
             </div>
             {row.selected && <Px4ArmingReportButton hwId={row.id} name={row.name} verdict={row.px4Report}
               observation={fleet.rows[row.id] || null} takeoff

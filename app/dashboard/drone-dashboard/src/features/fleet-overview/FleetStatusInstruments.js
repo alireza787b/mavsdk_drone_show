@@ -1,5 +1,6 @@
 import React from 'react';
 import { FaBolt } from 'react-icons/fa';
+import './FleetStatusInstruments.css';
 
 /** Measured radio strength only, not packet loss or Internet/VPN quality. */
 export function WifiStrength({ percent }) {

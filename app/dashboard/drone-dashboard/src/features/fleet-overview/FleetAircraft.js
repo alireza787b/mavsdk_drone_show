@@ -1,6 +1,6 @@
 import React, { memo, useEffect, useId, useRef } from 'react';
 import { Link } from 'react-router-dom';
-import { FaExclamationTriangle, FaExclamationCircle, FaHourglassHalf, FaRegClock, FaUnlink, FaTimes, FaBatteryHalf, FaArrowsAltV, FaSatellite, FaBroadcastTower, FaRoute, FaWifi, FaEthernet, FaUsb } from 'react-icons/fa';
+import { FaMicrochip, FaExclamationTriangle, FaExclamationCircle, FaHourglassHalf, FaRegClock, FaUnlink, FaTimes, FaBatteryHalf, FaArrowsAltV, FaSatellite, FaBroadcastTower, FaRoute, FaWifi, FaEthernet, FaUsb } from 'react-icons/fa';
 import { DRONE_MISSION_TYPES } from '../../constants/droneConstants';
 import { normalizeRuntimeIp } from '../../utilities/missionIdentityUtils';
 import { Px4ArmingDetails, usePx4Presentation } from '../../components/ui/Px4ArmingStatus';
@@ -94,6 +94,8 @@ export const AircraftTile = memo(function AircraftTile({ item, selected, inspect
     ? `${item.flightCondition.retained ? 'Last reported · ' : ''}${item.flightCondition.label}`
     : verdict ? `${retained ? 'Last reported · ' : ''}${verdict.label} · ${verdict.mode}` : 'PX4 report unavailable';
   const issue = item.issues[0];
+  const settings = observation.dataSettings || classifyDataSettings(null, false);
+  const software = observation.software;
   const networkDetails = item.network.current ? ` · ${item.network.label}${item.network.percent !== null ? ` ${Math.round(item.network.percent)}%` : item.network.type === 'wifi' ? ' · signal unavailable' : ''}`
     : item.network.reportedPercent != null ? ` · Last reported Wi-Fi ${Math.round(item.network.reportedPercent)}%` : '';
   const linkText = `${heartbeatText(item.availability)}${networkDetails}`;
@@ -117,7 +119,7 @@ export const AircraftTile = memo(function AircraftTile({ item, selected, inspect
       <span className="fleet-aircraft__identity"><span><strong title={item.label}>{item.label}</strong>
         {role && <small className="fleet-aircraft__formation-role">{role}</small>}
         {item.identity.alias && <small>H{item.id}{item.identity.posId ? ` · P${item.identity.posId}` : ''}</small>}</span>
-        <DataSettingsBadge compact status={observation.dataSettings || classifyDataSettings(null, false)} /></span>
+      </span>
       <span className="fleet-aircraft__flight">
         <AircraftPortrait item={item} />
         <span className="fleet-aircraft__state">
@@ -138,8 +140,16 @@ export const AircraftTile = memo(function AircraftTile({ item, selected, inspect
         <Metric kind="battery" label="Battery" value={item.battery.text}
           stale={item.battery.stale} tone={item.battery.current ? item.battery.tone : 'muted'} help={batteryHelp}><BatteryGauge battery={item.battery} /></Metric>
       </span>
+      <span className="fleet-aircraft__revisions">
+        <span className="data-settings-status" data-tone={software?.tone || 'muted'}
+          title={software?.detail} aria-label={`Software: ${software?.label || 'Unknown'}`}>
+          <FaMicrochip aria-hidden="true" />{software?.label || 'Unknown'}
+        </span>
+        <DataSettingsBadge status={settings} />
+      </span>
       <span id={hintId} className="fleet-aircraft__focus-help fleet-visually-hidden">
         {role && `${role}. `}
+        Software: {software?.label || 'Unknown'}. Settings: {settings.label}.
         {item.flightState}. Flight mode: {item.flightMode.label}{item.flightMode.stale ? ', last known' : ''}.
         {` ${armingLabel}.`}
         {issue ? ` ${issue.label}.` : ''} {altitudeHelp} {item.battery.available ? `Battery: ${batteryHelp}` : batteryHelp}. Link: {networkHelp}.
@@ -197,7 +207,7 @@ export function AircraftInspector({ item, onClose, onMove, onAction, onMore, onC
         <dt>Telemetry age</dt><dd>{item.runtime.telemetryAgeSec == null ? 'Never seen' : `${item.runtime.telemetryAgeSec}s ago`}</dd>
         <dt>Heartbeat</dt><dd>{heartbeatText(item.availability)}</dd>
         <dt>Arming</dt><dd>{item.armed === null ? 'Unknown' : item.armed ? 'Armed' : 'Disarmed'}</dd>
-        <dt>Battery</dt><dd>{item.battery.available ? item.battery.text : 'Battery unavailable'}{item.battery.stale ? ' · last known' : ''}</dd>
+        <dt>Battery</dt><dd><BatteryGauge battery={item.battery} /> {item.battery.available ? item.battery.text : 'Battery unavailable'}{item.battery.stale ? ' · last known' : ''}</dd>
         <dt>Altitude</dt><dd>{altitudeText(item.altitude)}{item.altitude.stale ? ' · last known' : ''}
           {item.altitude.value != null && <div>{altitudeReference(item.altitude)}</div>}</dd>
         <dt>Own-home height (REL)</dt><dd title="Relative to this aircraft’s PX4 home, not ground clearance">{item.altitudeSources.relative_home?.reference_status === 'verified'

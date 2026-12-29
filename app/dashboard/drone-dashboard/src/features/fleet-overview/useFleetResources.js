@@ -39,9 +39,12 @@ export default function useFleetResources(contextKey) {
   const boot = useObservationResource('boot', contextKey);
   const swarm = useObservationResource('swarm', contextKey);
   const heartbeats = useObservationResource('heartbeats', contextKey);
+  const git = useObservationResource('git', contextKey);
   const nowMs = useObservationClock();
   const dataFeedCurrent = !heartbeats.error && heartbeats.receivedAtMs > 0
     && nowMs - heartbeats.receivedAtMs <= 10000;
+  const revisions = !git.error && git.receivedAtMs > 0 && nowMs - git.receivedAtMs <= 20000
+    ? git.response?.data : null;
   const drones = useMemo(() => {
     const clock = { receivedAtMs: telemetry.receivedAtMs,
       serverNowMs: telemetry.response?.headers?.['x-mds-server-time'] ?? telemetry.response?.headers?.date ?? null };
@@ -51,9 +54,11 @@ export default function useFleetResources(contextKey) {
     return mergeFleetResources(config.response?.data, normalized, boot.response?.data, clock).map(row => {
       row.data_settings_heartbeat = heartbeatById.get(row.hw_id) || null;
       row.data_settings_feed_current = dataFeedCurrent;
+      row.software_revision = revisions?.git_status?.[row.hw_id];
+      row.station_revision = revisions?.gcs_status;
       return row;
     });
-  }, [config.response, telemetry.response, telemetry.receivedAtMs, boot.response, heartbeats.response, dataFeedCurrent]);
+  }, [config.response, telemetry.response, telemetry.receivedAtMs, boot.response, heartbeats.response, dataFeedCurrent, revisions]);
   const assignments = useMemo(() => unwrapSwarmConfigPayload(swarm.response?.data), [swarm.response]);
   return { drones, nowMs, config, telemetry, boot, heartbeats,
     displayPolicy: telemetry.response?.data?.display_policy || DEFAULT_FLEET_AVAILABILITY_POLICY,

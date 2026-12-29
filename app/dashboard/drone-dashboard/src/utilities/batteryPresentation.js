@@ -37,10 +37,11 @@ export function getBatteryPresentation(drone = {}) {
     };
   }
 
-  const parts = [];
-  if (remaining !== null) parts.push(`${Math.round(remaining)}%`);
-  if (voltage !== null && voltage > 0) parts.push(`${voltage.toFixed(1)}V`);
-  const text = parts.length > 0 ? parts.join(' · ') : 'N/A';
+  const percent = remaining === null ? null : `${Math.round(remaining)}%`;
+  const formatReading = value => [percent, value && `${value}V`].filter(Boolean).join(' · ') || 'N/A';
+  const compact = voltage > 0 ? voltage.toFixed(1) : null;
+  const text = formatReading(compact);
+  const detailText = voltage > 0 && voltage !== Number(compact) ? formatReading(voltage) : text;
   const ageText = ageMs !== null ? `${(Math.max(0, ageMs) / 1000).toFixed(1)}s old` : 'age unavailable';
   const help = remaining !== null
     ? `Autopilot state of charge; ${status.label}; sample ${ageText}. Voltage is informational and is not used to infer pack capacity.`
@@ -51,6 +52,7 @@ export function getBatteryPresentation(drone = {}) {
     tone: status.tone,
     label: status.label,
     text,
+    detailText,
     help,
     remaining,
     voltage,

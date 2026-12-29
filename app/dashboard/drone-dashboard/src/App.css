@@ -66,7 +66,6 @@ h1, h2, h3, h4, h5, h6 {
   min-height: 100vh;
   background: transparent;
   color: var(--color-text-primary);
-  transition: var(--transition-all);
 }
 
 .app-container.app-mobile {
@@ -83,7 +82,6 @@ h1, h2, h3, h4, h5, h6 {
   min-width: 0;
   width: 0;
   background: transparent;
-  transition: var(--transition-all);
 }
 
 .content.content-mobile {

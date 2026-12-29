@@ -301,6 +301,22 @@ test('single selected leader cannot invent a managed formation or expand the tar
   expect(postGcsResource).toHaveBeenCalledTimes(1);
 });
 
+test('a session without fixed guidance warns before submission and during the wait', async () => {
+  postGcsResource.mockResolvedValueOnce({ data: { ...plan, advisories: [{
+    code: 'guidance_unavailable', message: 'H2 · Fixed landing guidance unavailable.',
+  }] } });
+  const view = render(<SwarmReturnControl {...props} />);
+  const { dialog, start } = await review();
+  expect(dialog.getByRole('alert')).toHaveTextContent('H2 · Fixed landing guidance unavailable.');
+  expect(start).toBeEnabled();
+  view.unmount();
+  fetchGcsResource.mockResolvedValue({ data: { ...operation, state: 'rejoining',
+    waiting_reasons: { 2: 'guidance_unavailable' }, server_time_ms: 90000, rejoin_until_ms: 98000 } });
+  render(<SwarmReturnControl {...props} />);
+  expect(await screen.findByText(/H2 · Fixed landing guidance unavailable/)).toBeVisible();
+  expect(screen.getByRole('button', { name: /Land now/ })).toBeEnabled();
+});
+
 test('reload observes the station deadline and Land now addresses only that job', async () => {
   const waiting = { ...operation, state: 'rejoining', waiting_hw_ids: ['3'], server_time_ms: 90000, rejoin_until_ms: 98000 };
   fetchGcsResource.mockResolvedValue({ data: waiting });
@@ -413,4 +429,68 @@ test('a dropped Return preview retries the same selection without starting Retur
   await review();
   expect(postGcsResource.mock.calls.map(([path, body]) => [path, body.target_drone_ids]))
     .toEqual([[route + '/preview', ids], [route + '/preview', ids]]);
+});
+
+test('switching layout reviews a new station footprint and submits that plan exactly once', async () => {
+  const slots = ids.map((hw_id, i) => ({ hw_id, north_m: 3 * i, east_m: 0, launch_delta_m: i * 0.6 }));
+  const captured = { ...plan, slots, captured_available: true, layout: 'captured' };
+  postGcsResource.mockResolvedValueOnce({ data: captured }).mockResolvedValueOnce({ data: {
+    ...captured, layout: 'current', plan_id: 'rotated', slots: [slots[0]],
+  } });
+  render(<SwarmReturnControl {...props} />);
+  const { dialog, start } = await review();
+  expect(dialog.getByText('1.2 m from launch')).toBeVisible();
+  fireEvent.change(dialog.getByRole('combobox', { name: /Land in/ }), { target: { value: 'current' } });
+  expect(start).toBeDisabled();
+  await waitFor(() => expect(start).toBeEnabled());
+  expect(dialog.getAllByText('Estimate unavailable')).toHaveLength(2);
+  expect(postGcsResource.mock.calls[1][1]).toEqual({ target_drone_ids: ids, layout: 'current' });
+  fireEvent.click(start);
+  expect(postGcsResource.mock.calls.filter(([path]) => path === route).map(([, p]) => p.plan_id)).toEqual(['rotated']);
+});
+
+test('a later flight retires an interrupted return even if telemetry drops again', async () => {
+  const view = render(<SwarmReturnControl {...props} />);
+  const { start } = await review();
+  postGcsResource.mockImplementationOnce((path, payload) => Promise.resolve({ data: {
+    ...operation, state: 'interrupted', flight_ids: { '1': 'first' }, idempotency_key: payload.idempotency_key,
+  } }));
+  fireEvent.click(start);
+  await screen.findByRole('region', { name: 'Swarm Return progress' });
+  const rerender = flight_id => view.rerender(<SwarmReturnControl {...props}
+    members={props.members.map(m => ({ ...m, available: true, armed: true, flight_id }))} />);
+  rerender('first');
+  expect(screen.getByText(/Return interrupted/)).toBeVisible();
+  rerender('second');
+  view.rerender(<SwarmReturnControl {...props} />);
+  expect(screen.queryByRole('region', { name: 'Swarm Return progress' })).toBeNull();
+});
+
+test('finishing Jog refreshes the same review without sending Return', async () => {
+  postGcsResource.mockRejectedValueOnce({ response: { status: 409, data: { recovery: {
+    code: 'leader_moving', hw_ids: ['1'], message: 'Finishing movement.',
+  } } } });
+  render(<SwarmReturnControl {...props} onRecovery={jest.fn()} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Swarm Return' }));
+  expect(await screen.findByText(/Finishing movement/)).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Land here' })).toBeEnabled();
+  expect(await screen.findByRole('button', { name: 'Start Swarm Return' }, { timeout: 3500 })).toBeEnabled();
+  expect(postGcsResource.mock.calls.map(([url]) => url)).toEqual([route + '/preview', route + '/preview']);
+});
+
+test('a late disarm heartbeat keeps the completed receipt until the next takeoff', async () => {
+  const members = props.members.map(m => ({ ...m, available: true, armed: true, landed_state: 1 }));
+  const view = render(<SwarmReturnControl {...props} members={members} />);
+  const { start } = await review();
+  postGcsResource.mockImplementationOnce((path, payload) => Promise.resolve({ data: {
+    ...operation, state: 'completed', landed_hw_ids: ids, flight_ids: { '1': 'first' },
+    idempotency_key: payload.idempotency_key,
+  } }));
+  fireEvent.click(start);
+  const progress = await screen.findByRole('region', { name: 'Swarm Return progress' });
+  expect(progress).toHaveAttribute('data-landed', 'true');
+  view.rerender(<SwarmReturnControl {...props} members={members.map(m => ({ ...m, armed: false }))} />);
+  expect(progress).toBeVisible();
+  view.rerender(<SwarmReturnControl {...props} members={members.map(m => ({ ...m, landed_state: 3 }))} />);
+  expect(progress).not.toBeInTheDocument();
 });

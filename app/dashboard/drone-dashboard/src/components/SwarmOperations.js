@@ -156,8 +156,15 @@ export default function SwarmOperations({ aircraftIntent, onAircraftIntentConsum
       const seq = ++previewSequence.current;
       try {
         const response = await fetchGcsResource(PREVIEW, { signal: controller.signal, timeout: REVIEW_TIMEOUT_MS });
-        if (live && seq === previewSequence.current) { setPreview({ ...response.data, receivedAtMs: Date.now(), requestedAtMs }); setPreviewError(false); setPreviewDelayed(false); }
-      } catch (_) { if (live && seq === previewSequence.current) setPreviewError(true); }
+        if (live && seq === previewSequence.current) { setPreview({ ...response.data, receivedAtMs: Date.now(), requestedAtMs }); setPreviewError(false); setPreviewDelayed(false);
+          setConfirmation(current => current?.useLastPreview ? { ...current, useLastPreview: false } : current); }
+      } catch (error) {
+        if (live && seq === previewSequence.current) {
+          setPreviewError(true);
+          setPreviewDelayed(isPreviewTransportLoss(error));
+          if (!isPreviewTransportLoss(error) && error.response) latestPreview.current = null;
+        }
+      }
       finally { if (live) timer = setTimeout(poll, 2000); }
     };
     poll();
@@ -278,7 +285,8 @@ export default function SwarmOperations({ aircraftIntent, onAircraftIntentConsum
       && age + Math.max(0, now - preview.receivedAtMs) < GROUND_OBSERVATION_MAX_AGE_MS;
     const onGround = available && (member.armed === false || (observed && state === 'ON_GROUND'));
     const inAir = observed && member.armed === true && ['IN_AIR', 'LANDING', 'TAKING_OFF'].includes(state);
-    return { key: member.hw_id, value: onGround ? 'grounded' : inAir ? 'airborne' : 'unknown' };
+    return { key: member.hw_id, confirmed: observed && state === 'ON_GROUND' && member.armed === false,
+      value: onGround ? 'grounded' : inAir ? 'airborne' : 'unknown' };
   });
   const flightContextKey = JSON.stringify([returnStorageKey, cluster?.cluster_id, preview?.revision]);
   const takeoff = useTakeoffOperation({
@@ -687,16 +695,17 @@ export default function SwarmOperations({ aircraftIntent, onAircraftIntentConsum
   const flightRows = Object.fromEntries(members.map(m => {
     const id = m.hw_id;
     const node = heldScope ? holdStatuses[id] : nodeStatuses[id];
-    const label = takeoff.statuses[id] || (released.includes(id) ? (node.checkMode ? 'Rejoin required' : 'Independent')
+    const label = takeoff.statuses[id] || (node.label === 'Retry available' ? (m.available ? states[id] : 'Telemetry delayed') : released.includes(id) ? (node.checkMode ? 'Rejoin required' : 'Independent')
       : node.returnOwned || heldScope || node.tone !== 'neutral' ? node.label : states[id]);
-    return [id, { ...node, label, tracking: node.tracking && !released.includes(id) && !takeoff.statuses[id] }];
+    return [id, { ...node, label, tone: node.label === 'Retry available' && m.available ? 'neutral' : node.tone,
+      tracking: node.tracking && !released.includes(id) && !takeoff.statuses[id] }];
   }));
   const { value: displayInspected, retained: lastSeen } = useBriefLossGrace(
     { member: inspected, phase: flightRows[inspectedId]?.label }, inspected?.available === false, String(inspectedId || ''));
   const selectedFollowers = members.filter(m => String(m.follow) !== '0' && commandScope.ids.includes(m.hw_id));
   const startAction = <ActionButton data-rejoin-attention={toolbarRejoining} pendingLabel="Checking…" type="button" className={`operator-button operator-button--${primary === 'start' ? 'primary' : 'ghost'}`}
     disabled={busy || (!canCommand && !pendingStart)} onClick={() => review('start')}><StartActionIcon aria-hidden="true" /> {toolbarLabel}</ActionButton>;
-  const previewChoice = confirmation && !confirmation.rejoin && !pendingStart
+  const previewChoice = previewDelayed && confirmation && !confirmation.rejoin && !pendingStart
     && ['start', 'takeoff'].includes(confirmation.action) && (
       <label className="swarm-ops__preview-choice">
         <input type="checkbox" checked={Boolean(confirmation.useLastPreview)} disabled={busy}
@@ -704,7 +713,7 @@ export default function SwarmOperations({ aircraftIntent, onAircraftIntentConsum
             setConfirmation({ ...confirmation, useLastPreview: event.target.checked });
             setError('');
           }} />
-        <span>Use last preview <small>Skip refresh · Aircraft checks stay on</small></span>
+        <span>Skip station refresh for this attempt <small>Preview {Number.isFinite(preview?.receivedAtMs) ? `${Math.max(0, Math.floor((now - preview.receivedAtMs) / 1000))} s old` : 'age unknown'} · Aircraft checks stay on</small></span>
       </label>
     );
   const grounded = ids.filter(id => states[id] === 'Grounded');
@@ -765,7 +774,8 @@ export default function SwarmOperations({ aircraftIntent, onAircraftIntentConsum
             if (epoch !== intentEpoch.current) throw new Error('Newer recovery requested. Review Return again.');
             setHoldReceipt(null);
           }} />
-        <SwarmReturnControl observedAt={linkNow} holdButton={waitingForFollowers ? holdButton : null} key={returnStorageKey} storageKey={returnStorageKey} targetIds={commandScope.ids}
+        <SwarmReturnControl groundedIds={groundObservations.filter(item => item.confirmed).map(item => item.key)}
+          observedAt={linkNow} holdButton={waitingForFollowers ? holdButton : null} key={returnStorageKey} storageKey={returnStorageKey} targetIds={commandScope.ids}
           members={members} clusterId={cluster?.cluster_id} revision={preview?.revision}
           recoveryRevision={intentEpoch.current} disabled={!canCommand} primary={primary === 'return'} toolbarTarget={canReturn ? secondaryToolbar : null} onReceiptChange={setReturnPending}
           onRecovery={(action, reviewedIds) => {
@@ -827,7 +837,7 @@ export default function SwarmOperations({ aircraftIntent, onAircraftIntentConsum
         preset={{ label: 'Cluster', ariaLabel: 'Use entire cluster', ids, Icon: FaLayerGroup, title: 'Use the entire displayed formation' }}
         showAllConfigured={false} help="To applies to Takeoff, Start, Swarm Return, Sequential RTL and individual actions. Hold all stops the whole formation."
         onClose={() => setChoosingRecipients(false)} onApply={next => { commandScope.choose(next); setChoosingRecipients(false); }} />}
-      <TakeoffDialog reviewOption={previewChoice} operation={takeoff} onSubmitted={() => setConfirmation(null)} open={confirmation?.action === 'takeoff'}
+      <TakeoffDialog reviewOption={previewChoice} onTargetsChange={() => setConfirmation(current => current ? { ...current, useLastPreview: false } : current)} operation={takeoff} onSubmitted={() => setConfirmation(null)} open={confirmation?.action === 'takeoff'}
         command={confirmation ? { mission_type: 10, trigger_time: 0, target_drone_ids: confirmation.targets,
           idempotency_key: confirmation.key, takeoff_altitude: height,
           uiMeta: { operatorLabel: 'Takeoff', remainingOnly: confirmation.remainingOnly, targetLabel: `Cluster ${confirmation.clusterId}` } } : null}

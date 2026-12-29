@@ -56,3 +56,16 @@ test('one automatic retry reads reasons again even if the report revision is unc
   expect(refresh).toHaveBeenCalledTimes(1);
   expect(fetchGcsResource).toHaveBeenCalledTimes(2);
 });
+
+
+test('reasons from an earlier controller boot cannot appear as the current report', async () => {
+  const verdict = { label: 'PX4 cannot arm', mode: 'Hold', revision: 'same' };
+  fetchGcsResource.mockReset().mockResolvedValueOnce({ data: {
+    revision: 'same', mode_problems: [{ message: 'Old boot reason' }],
+  } }).mockImplementationOnce(() => new Promise(() => {}));
+  const { rerender } = render(<Px4ArmingDetails hwId="3" verdict={verdict} observation={{ node_boot_status: { boot_id: 'a' } }} />);
+  expect(await screen.findByText('Old boot reason')).toBeVisible();
+  rerender(<Px4ArmingDetails hwId="3" verdict={verdict} observation={{ node_boot_status: { boot_id: 'b' } }} />);
+  expect(screen.queryByText('Old boot reason')).not.toBeInTheDocument();
+  expect(screen.getByText('Loading PX4 reasons…')).toBeVisible();
+});

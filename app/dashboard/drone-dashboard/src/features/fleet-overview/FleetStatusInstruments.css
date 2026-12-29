@@ -1,0 +1,8 @@
+.fleet-battery-gauge { width:46px; height:22px; overflow:visible; }
+.fleet-battery-instrument { position:relative; display:inline-flex; align-items:center; }
+.fleet-battery-gauge__outline { fill:none; stroke:currentColor; stroke-width:1.5; }
+.fleet-battery-gauge__terminal { stroke:currentColor; stroke-width:3; stroke-linecap:round; }
+.fleet-battery-gauge__fill { fill:currentColor; opacity:.23; transition:width .15s linear; }
+.fleet-battery-gauge text { fill:currentColor; font:600 11px var(--font-family-mono); }
+.fleet-battery-instrument__charging { position:absolute; right:1px; top:-4px; width:9px; height:12px; background:var(--color-bg-primary); }
+@media (prefers-reduced-motion: reduce) { .fleet-battery-gauge__fill { transition: none; } }

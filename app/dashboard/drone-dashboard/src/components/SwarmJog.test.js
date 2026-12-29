@@ -32,7 +32,7 @@ test('Jog shows measured displacement only with fresh positions, separately from
   const { rerender } = render(chooser(47, 0));
   fireEvent.click(await screen.findByRole('button', { name: 'Open Jog' }));
   fireEvent.click(forward());
-  await screen.findByText('Horizontal change · 0.0 m');
+  await screen.findByText('Waiting for movement');
   rerender(chooser(47.000009, 300));
   expect(screen.getByText('Horizontal change · 1.0 m')).toBeVisible();
   rerender(chooser(47.000009, 4900));

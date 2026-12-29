@@ -127,3 +127,11 @@ test('one group covers 100 aircraft, clear all keeps evidence and escalation reo
   expect(screen.getByRole('button', { name: 'Alerts' })).toHaveTextContent('Last observed');
   expect(screen.queryByRole('button', { name: 'Clear all notices' })).not.toBeInTheDocument();
 });
+
+
+test('battery alert identifies the controller as its source', () => {
+  render(tree({ aircraft: [{ id: '1', label: 'Scout', current: true, issues: [
+    { key: 'battery', label: 'Battery: Emergency', tone: 'danger', source: 'PX4 battery' },
+  ] }] }));
+  expect(within(open()).getByText('Source: PX4 battery')).toBeVisible();
+});
