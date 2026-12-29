@@ -7,6 +7,80 @@ and this project uses simple two-part versioning: `X.Y` (Major.Minor).
 
 ---
 
+## [Unreleased]
+
+### Fixed
+
+- Verify local MAVSDK server ownership across mission launchers and node API
+  helpers. Leave unrelated listeners running and keep direct recovery able to
+  release API-owned connections.
+
+## [6.7] - 2026-12-28
+
+- Smart Swarm shows Joining as soon as the station accepts Start. The next
+  observation replaces that feedback without sending another command.
+- Design distinguishes station settings from unapplied edits. Missing or
+  offline reports show how many aircraft confirmed the current settings.
+- Activity identifies a completed follow-up command when the original
+  command points to it for every target. Partial and unconfirmed results
+  retain the individual aircraft records.
+
+## [6.6] - 2026-12-28
+
+- Open aircraft actions from Fleet Ops, Enrollment and Mission Config with
+  **⋯**, right-click, touch or keyboard. Expand compact rows for details.
+  Opening flight controls inspects the aircraft and keeps command selection separate.
+- Controls across the dashboard show requests in progress, outstanding
+  checks and confirmed outcomes. An uncertain receipt never resends a move.
+- Apply formation-only changes on eligible, idle, landed and disarmed
+  companions without restarting telemetry. Check the station and each aircraft
+  separately. Other updates retain their supervised handover.
+- During formation landing, identify the leader's original Swarm process
+  separately from its home move so it can stop cleanly before native Land.
+
+- Fleet Map copies Overview filters when opened. Inspect aircraft on demand,
+  switch projections, pan, rotate and compare spacing. Use the REL/MSL
+  toggle in Fleet Map and Smart Swarm to change the roster readings.
+- Tune captured offsets before saving, check the station and aircraft
+  separately, and preview landing positions in the chosen frame.
+- Launch a remaining aircraft separately. Move or dock Jog, prepare the
+  next step and check interrupted commands. Updated companions reject a
+  guarded move that arrives after control has changed.
+- Overview, Fleet Map and Smart Swarm share flight symbols. Hover a symbol,
+  focus the aircraft or open its details for the full state. Delayed reports
+  and actions that need attention stay visible in words.
+- Smart Swarm shows live positions, headings and individual progress. Retry
+  failed followers without restarting a healthy leader.
+- Capture retries delayed measurements, preserves verified previews and
+  separates draft editing from publishing a formation.
+- Managed Return moves only the leader. A shared 20-second recovery window
+  offers Land now and Hold all after arrival. Generic errors no longer
+  trigger an independent native Return.
+
+## [6.5] - 2026-12-27
+
+### Fixed
+
+- Use the reviewed Swarm Return arrival radius for the leader's native move instead of the tighter ordinary Precision Move default.
+- Allow at least 60 seconds of settling time in addition to estimated leader travel time, within the existing move and overall Return limits.
+
+---
+
+## [6.4] - 2026-12-27
+
+### Added
+
+- Show separate **Up to date** software and **Synced** Data & settings status in Overview, Fleet Ops and aircraft details.
+- Join current station assignment evidence with accepted receiver readback and offer idempotent **Resync data** without flight commands or aircraft restarts.
+- Make Smart Swarm Save to project and Apply to station outcomes explicit, with compact role actions and station/aircraft confirmation states.
+- Verify the served React dashboard at GCS startup and show dashboard verification separately from backend source approval.
+
+### Fixed
+
+- Prevent offline cached software and aircraft-reported stale desired/running values from appearing as current station data.
+
+---
+
 ## [6.3] - 2026-12-26
 
 ### Fixed
@@ -39,14 +113,6 @@ and this project uses simple two-part versioning: `X.Y` (Major.Minor).
   acknowledgment and the separate immediate PX4 home/rally action.
 
 ---
-
-## [Unreleased]
-
-### Fixed
-
-- Verify local MAVSDK server ownership across mission launchers and node API
-  helpers. Leave unrelated listeners running and keep direct recovery able to
-  release API-owned connections.
 
 ## [6.2] - 2026-12-26
 

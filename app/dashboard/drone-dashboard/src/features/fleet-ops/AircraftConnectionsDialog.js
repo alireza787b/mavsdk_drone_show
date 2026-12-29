@@ -1,3 +1,4 @@
+import { ActionButton } from '../../components/ui/ActionButton';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { FaCheck, FaRedo, FaSearch, FaTrashAlt } from 'react-icons/fa';
 import { ConfirmDialog } from '../../components/ui/OperatorPrimitives';
@@ -199,7 +200,8 @@ export default function AircraftConnectionsDialog({ candidateId, nodeUuid, hwId,
 
   return <ConfirmDialog open appearance="console" title={`Aircraft H${hwId} connection`}
     headerAction={String(runtimeMode).toUpperCase()} confirmLabel="Save addresses" busyLabel="Saving…"
-    busy={pending === 'save'} confirmDisabled={!canSave || Boolean(pending)} onCancel={onClose} onConfirm={save}
+    busy={pending === 'save'} confirmPhase={saved ? 'success' : undefined} successLabel="Saved"
+    confirmDisabled={!canSave || Boolean(pending)} onCancel={onClose} onConfirm={save}
     message={<div className="aircraft-connections">
       {pending === 'read' && <p role="status">Reading station addresses…</p>}
       {review && <dl className="aircraft-connections__readings">
@@ -216,8 +218,8 @@ export default function AircraftConnectionsDialog({ candidateId, nodeUuid, hwId,
       {saved && <p role="status"><FaCheck aria-hidden="true" /> {review?.backup_ip && !review.enabled
         ? 'Saved · verify address' : 'Addresses saved'}</p>}
       {error && <p role="alert">{error}</p>}
-      {(requiresRead || (!review && error)) && <button type="button" className="operator-button" disabled={pending === 'read'}
-        onClick={reload}><FaRedo aria-hidden="true" /> Check saved addresses</button>}
+      {(requiresRead || (!review && error)) && <ActionButton pendingLabel="Checking…" type="button" className="operator-button" disabled={pending === 'read'}
+        onClick={reload}><FaRedo aria-hidden="true" /> Check saved addresses</ActionButton>}
       {review && !editing && <div className="aircraft-connections__actions">
         <button type="button" className="operator-button" disabled={locked} onClick={() => {
           setDraft({ ...draft, enabled: true });
@@ -234,12 +236,12 @@ export default function AircraftConnectionsDialog({ candidateId, nodeUuid, hwId,
           onChange={(choice, _address, _error, custom) => choose({ ...draft, choice, custom })} />
         {address && !valid && <p role="status">{address === review.primary_ip ? 'Choose a different address from preferred.' : 'Enter an assigned IPv4 address.'}</p>}
         <div className="aircraft-connections__actions">
-          <button type="button" className="operator-button" disabled={locked || pending === 'probe' || !valid}
-            onClick={() => probe([address])}><FaCheck aria-hidden="true" /> Verify address</button>
-          {detectable.length > 0 && <button type="button" className="operator-button operator-button--ghost"
+          <ActionButton pendingLabel="Verifying…" type="button" className="operator-button" disabled={locked || pending === 'probe' || !valid}
+            onClick={() => probe([address])}><FaCheck aria-hidden="true" /> Verify address</ActionButton>
+          {detectable.length > 0 && <ActionButton pendingLabel="Searching…" type="button" className="operator-button operator-button--ghost"
             disabled={locked || pending === 'probe'} onClick={() => probe(detectable, true)}>
             <FaSearch aria-hidden="true" /> Find backup
-          </button>}
+          </ActionButton>}
           {address && <button type="button" className="operator-button operator-button--ghost" disabled={locked}
             onClick={() => { choose(REMOVE_BACKUP); setEditing(false); }}><FaTrashAlt aria-hidden="true" /> Remove backup</button>}
         </div>

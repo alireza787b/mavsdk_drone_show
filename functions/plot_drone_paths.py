@@ -8,6 +8,11 @@ import numpy as np
 import pandas as pd
 from src.params import Params
 
+def expected_plot_files(drone_count: int) -> int:
+    """One view per aircraft and one combined view, each in light and dark."""
+    return 2 * (drone_count + 1)
+
+
 def save_plot_variants(figure, filename: str, dpi: int, **save_options) -> None:
     """Render the same figure in light/dark palettes without changing path colors.
 
@@ -271,7 +276,7 @@ def plot_drone_paths(
     # ====================================================================
     # CRITICAL VALIDATION: Verify all plots were generated
     # ====================================================================
-    expected_plot_count = 2 * (len(processed_files) + 1)  # Light and dark per view
+    expected_plot_count = expected_plot_files(len(processed_files))
     actual_plots = [f for f in os.listdir(plots_dir) if f.endswith('.jpg')]
     actual_plot_count = len(actual_plots)
 

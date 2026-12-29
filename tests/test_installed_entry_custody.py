@@ -249,10 +249,11 @@ async def test_cancelled_claim_drains_storage_before_releasing_installation_lock
     assert custody.status()['state'] == 'active'
 
 
-async def test_api_sdk_spawn_also_prevents_false_clean_custody(setup, tmp_path):
+async def test_api_sdk_spawn_also_prevents_false_clean_custody(setup, tmp_path, unused_udp_port):
     _, custody = prepared(setup)
     probe = tmp_path / 'inert-sdk-helper'
-    probe.write_text('#!/bin/sh\nexit 0\n')
+    # Keep the interpreter alive until the SDK verifies executable identity.
+    probe.write_text('#!/bin/sh\nexec sleep 30\n')
     probe.chmod(0o700)
     hook = f'''
 import asyncio, socket
@@ -264,15 +265,18 @@ def inert_probe_then_stop(**kwargs):
         vacant.bind(('127.0.0.1',0))
         grpc_port=vacant.getsockname()[1]
     try:
-        asyncio.run(api._ensure_live_probe_server(grpc_port,14540))
+        asyncio.run(api._ensure_live_probe_server(grpc_port,{unused_udp_port}))
     except RuntimeError as error:
-        assert 'exited before' in str(error)
+        assert 'executable does not match' in str(error)
+        assert api.native_helper_spawn_attempted and not api._unreaped_probe_helpers
+        print('Rejected and reaped inert SDK helper', flush=True)
     else:
         raise AssertionError('inert helper unexpectedly became a server')
 coordinator.main_loop=inert_probe_then_stop
 '''
     with installed_process(setup, tmp_path, prepare_storage=False, before_entry=hook) as (child, api, output):
         assert await asyncio.to_thread(child.wait, 8) == 1, failure_log(output)
+        assert 'Rejected and reaped inert SDK helper' in failure_log(output)
         assert not listening(api)
     assert custody.status()['state'] == 'active'
 

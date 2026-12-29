@@ -98,7 +98,14 @@ runs:
           tests/test_installed_idle_handover.py \
           tests/test_idle_candidate_admission.py \
           tests/test_idle_command_admission.py \
+          tests/test_idle_formation_activation.py \
+          tests/test_api_probe_process_custody.py \
           tests/test_receiver_configuration*.py \
+          tests/test_receiver_publication_worker.py \
+          tests/test_fleet_data_settings.py \
+          tests/test_companion_runtime_lifecycle.py \
+          tests/test_managed_dashboard.py \
+          tests/test_station_dashboard.py \
           tests/test_mds_logging/test_log_proxy_approved*.py \
           tests/test_mds_logging/test_log_proxy_reviewed*.py \
           tests/test_drone_config_components.py \

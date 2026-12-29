@@ -2,12 +2,12 @@ import React from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import FleetMoveControl from './FleetMoveControl';
 import { DRONE_ACTION_TYPES } from '../../constants/droneConstants';
-import { fetchGcsResource, getPrecisionMovePolicyResponse } from '../../services/gcsApiService';
+import { fetchGcsResource, getFleetNodeEnvResponse, getPrecisionMovePolicyResponse } from '../../services/gcsApiService';
 import { sendDroneCommand } from '../../services/droneApiService';
 import { trackCommandReceipt } from '../../utilities/commandLifecycleFeedback';
 
 jest.mock('../../services/gcsApiService', () => ({ ...jest.requireActual('../../services/gcsApiService'),
-  fetchGcsResource: jest.fn(), getPrecisionMovePolicyResponse: jest.fn() }));
+  fetchGcsResource: jest.fn(), getFleetNodeEnvResponse: jest.fn(), getPrecisionMovePolicyResponse: jest.fn() }));
 jest.mock('../../services/droneApiService', () => ({ ...jest.requireActual('../../services/droneApiService'), sendDroneCommand: jest.fn() }));
 jest.mock('../../utilities/commandLifecycleFeedback', () => ({ trackCommandReceipt: jest.fn() }));
 const mockMonitors = [];
@@ -20,6 +20,7 @@ function setup(overrides = {}) {
 }
 beforeEach(() => {
   jest.restoreAllMocks(); jest.clearAllMocks(); sessionStorage.clear(); mockMonitors.length = 0;
+  getFleetNodeEnvResponse.mockResolvedValue({ data: {} });
   getPrecisionMovePolicyResponse.mockResolvedValue({ data: {} });
   sendDroneCommand.mockResolvedValue(receipt);
 });
@@ -35,17 +36,30 @@ test('Planned stages without a POST, then dispatches once and closes on acceptan
   expect(sendDroneCommand).toHaveBeenCalledTimes(1);
 });
 
-test('Live Jog sends each tap immediately, stays open and Hold stays immediate', async () => {
-  const { props } = setup();
+test('Live Jog waits through execution, allows edits and keeps Hold immediate', async () => {
+  const { props, rerender } = setup();
   fireEvent.click(screen.getByRole('radio', { name: 'Live Jog' }));
   fireEvent.click(forward());
-  await waitFor(() => expect(forward()).toBeEnabled());
-  expect(sendDroneCommand).toHaveBeenCalledTimes(1);
+  await waitFor(() => expect(trackCommandReceipt).toHaveBeenCalledTimes(1));
+  expect(forward()).toBeDisabled();
   expect(props.onClose).not.toHaveBeenCalled();
-  expect(screen.getByText('Each tap sends one move.')).toBeInTheDocument();
+  mockMonitors.push({ commandId: 'move-1', missionType: 112, targetDrones: ['7'], isTerminal: false,
+    progress: { stage: 'executing', label: 'Executing' } });
+  rerender(<FleetMoveControl {...props} />);
+  expect(screen.getByRole('status', { name: 'Move status' })).toHaveTextContent('Executing');
+  fireEvent.click(forward());
+  expect(sendDroneCommand).toHaveBeenCalledTimes(1);
+  fireEvent.change(screen.getByLabelText('Move step'), { target: { value: '5' } });
+  expect(forward()).toBeDisabled();
+  mockMonitors[0] = { ...mockMonitors[0], isTerminal: true, progress: { label: 'Completed' } };
+  rerender(<FleetMoveControl {...props} />);
+  expect(forward()).toBeEnabled();
+  expect(sendDroneCommand).toHaveBeenCalledTimes(1);
+  sendDroneCommand.mockResolvedValueOnce({ ...receipt, command_id: 'move-2' });
   fireEvent.click(forward());
   await waitFor(() => expect(sendDroneCommand).toHaveBeenCalledTimes(2));
-  await waitFor(() => expect(screen.getByRole('button', { name: 'Dispatch Hold' })).toBeEnabled());
+  expect(sendDroneCommand.mock.calls[1][0].precision_move.translation_m.forward).toBe(5);
+  expect(screen.getByRole('button', { name: 'Dispatch Hold' })).toBeEnabled();
   fireEvent.click(screen.getByRole('button', { name: 'Dispatch Hold' }));
   await waitFor(() => expect(sendDroneCommand).toHaveBeenCalledTimes(3));
   expect(sendDroneCommand.mock.calls[2][0]).toMatchObject({ mission_type: DRONE_ACTION_TYPES.HOLD, target_drone_ids: ['7'], trigger_time: 0 });
@@ -61,7 +75,7 @@ test('uncertain movement survives remount and only GET recovery is offered; Hold
   await screen.findByRole('button', { name: 'Check receipt' });
   const sent = sendDroneCommand.mock.calls[0][0];
   first.unmount(); setup();
-  expect(screen.getByRole('button', { name: 'Hold now' })).toBeEnabled();
+  expect(screen.getByRole('button', { name: 'Dispatch Hold' })).toBeEnabled();
   fetchGcsResource.mockResolvedValue({ data: receipt });
   fireEvent.click(screen.getByRole('button', { name: 'Check receipt' }));
   await waitFor(() => expect(fetchGcsResource).toHaveBeenCalledWith('/api/v1/commands/lookup', { params: { idempotency_key: sent.idempotency_key } }));

@@ -1,3 +1,4 @@
+import { ActionButton } from './ui/ActionButton';
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { MdFolderOpen } from 'react-icons/md';
@@ -18,7 +19,7 @@ export default function ShowDesignSetup({ revision, onRefresh, station }) {
     const denied = error?.response?.status === 403;
     return <div className="show-design__feedback" role="status">
       {denied ? 'Sign in as a project administrator to edit this show.' : failed ? 'Could not read the show workspace.' : 'Loading show…'}
-      {failed && <button className="operator-button" onClick={onRefresh}>Retry</button>}
+      {failed && <ActionButton pendingLabel="Checking…" className="operator-button" onClick={onRefresh}>Retry</ActionButton>}
     </div>;
   }
   const project = data.source === 'project';

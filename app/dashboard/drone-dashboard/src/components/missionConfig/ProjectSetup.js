@@ -1,3 +1,4 @@
+import { ActionButton } from '../ui/ActionButton';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'react-toastify';
 import { FaFileImport, FaSatelliteDish } from 'react-icons/fa';
@@ -37,7 +38,8 @@ export default function ProjectSetup({ mode, aircraftId, onStation }) {
   const [reload, setReload] = useState(0);
   const [restore, setRestore] = useState(false);
   const [candidate, setCandidate] = useState('');
-  const [busy, setBusy] = useState(false);
+  const [operation, setOperation] = useState('');
+  const busy = Boolean(operation);
   const [notice, setNotice] = useState('');
   const [showRecovery, setShowRecovery] = useState(true);
   const key =
@@ -114,7 +116,7 @@ export default function ProjectSetup({ mode, aircraftId, onStation }) {
       return false;
     }
     running.current = true;
-    setBusy(true);
+    setOperation(recovery ? 'check' : job.kind);
     setNotice('');
     try {
       if (!recovery) {
@@ -168,7 +170,7 @@ export default function ProjectSetup({ mode, aircraftId, onStation }) {
       return false;
     } finally {
       running.current = false;
-      if (active.current) setBusy(false);
+      if (active.current) setOperation('');
     }
   }
   function choose(job, stage) {
@@ -220,14 +222,14 @@ export default function ProjectSetup({ mode, aircraftId, onStation }) {
                   ))}
                 </select>
               </label>
-              <button
+              <ActionButton phase={operation === 'existing' ? 'pending' : 'idle'} pendingLabel="Opening…"
                 type="button"
                 className="operator-button operator-button--primary"
                 disabled={!candidate || busy}
                 onClick={selectLegacySetup}
               >
                 Use selected setup
-              </button>
+              </ActionButton>
             </div>
           ) : null}
           <div className="project-actions">
@@ -251,11 +253,12 @@ export default function ProjectSetup({ mode, aircraftId, onStation }) {
           Check pending setup
         </button>
       )}
-      {pending && showRecovery && !busy && workspace && (
+      {pending && showRecovery && (!busy || operation === 'check') && workspace && (
         <ConfirmDialog
           open
           appearance="console"
           title="Pending setup"
+          busy={busy} confirmPhase={busy ? 'checking' : 'idle'}
           message="Check whether your last save reached this station."
           cancelLabel="Close"
           confirmLabel="Check saved setup"

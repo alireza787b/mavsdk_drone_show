@@ -1,5 +1,6 @@
 import React, { useState, useEffect, memo } from 'react';
 import PropTypes from 'prop-types';
+import { AircraftActions, flightControls, useAircraftMenu } from './AircraftMenu';
 import DroneGitStatus from './DroneGitStatus';
 import InfoHint from './InfoHint';
 import LegacyGcsAddress from './missionConfig/LegacyGcsAddress';
@@ -8,12 +9,14 @@ import { toast } from 'react-toastify';
 import {
   FaCheckCircle,
   FaCircle,
+  FaChevronRight,
   FaCodeBranch,
   FaEdit,
   FaExchangeAlt,
   FaExclamationCircle,
   FaExclamationTriangle,
   FaInfoCircle,
+  FaLink,
   FaPlusCircle,
   FaSave,
   FaSignal,
@@ -135,13 +138,16 @@ const DroneReadOnlyView = memo(function DroneReadOnlyView({
   onEdit,
   onRemove,
   onReplace,
+  navigationLocked,
   configPosId,
   assignedPosId,
   autoPosId,
   onAcceptConfigFromAuto,
   onAcceptConfigFromHb,
 }) {
+  const menu = useAircraftMenu();
   const slotPresentation = buildMissionSlotStatusPresentation(configPosId, assignedPosId, autoPosId);
+  const [expanded, setExpanded] = useState(!menu.rowMenus || slotPresentation.tone === 'review');
   const [activeInspector, setActiveInspector] = useState(slotPresentation.tone === 'review' ? 'slot' : null);
 
   /**
@@ -225,6 +231,15 @@ const DroneReadOnlyView = memo(function DroneReadOnlyView({
   };
 
   const normalizedHwId = normalizeComparableId(drone.hw_id);
+  const canReplace = ['offline', 'unknown'].includes(heartbeatStatusClass) && onReplace;
+  const items = [
+    { label: 'Aircraft details', icon: FaInfoCircle, onSelect: () => { setExpanded(true); setActiveInspector('slot'); } },
+    { label: 'Edit aircraft', icon: FaEdit, onSelect: onEdit },
+    { label: 'Enrollment', icon: FaLink, to: '/fleet-enrollment?aircraft=' + encodeURIComponent(normalizedHwId), disabled: navigationLocked },
+    canReplace && { label: 'Replace aircraft', icon: FaExchangeAlt, onSelect: onReplace, disabled: navigationLocked },
+    flightControls(normalizedHwId, navigationLocked),
+    { label: 'Remove aircraft', icon: FaTrash, onSelect: onRemove },
+  ];
   const normalizedPosId = normalizeComparableId(drone.pos_id, normalizedHwId);
   const compactIdentity = formatCompactDroneIdentity(normalizedPosId, normalizedHwId, 'Unassigned');
   const isRoleSwap = normalizedHwId !== normalizedPosId;
@@ -657,11 +672,24 @@ const DroneReadOnlyView = memo(function DroneReadOnlyView({
 
       {/* Card Header */}
       <div className="drone-card-header">
-        <div className="drone-id-section">
-          <div className="identity-kicker">{formatDroneLabel(normalizedHwId)}</div>
-          <div className="drone-title-row">
-            <h3 className="drone-title">{compactIdentity}</h3>
-          </div>
+        <button type="button" className="drone-card-summary" {...menu.bind(normalizedHwId)}
+          aria-expanded={expanded} onClick={() => setExpanded(current => !current)}>
+          <span className="drone-id-section">
+            <strong className="drone-title" title={drone.callsign}>{drone.callsign || compactIdentity}</strong>
+            <span className="identity-kicker">{drone.callsign ? compactIdentity : formatDroneLabel(normalizedHwId)}
+              {slotPresentation.tone === 'review' && ' · Review slot'}
+            </span>
+          </span>
+          <span className={`status-badge ${heartbeatStatusClass}`} title={heartbeatAgeSec !== null ? `Last heartbeat ${heartbeatAgeSec}s ago` : undefined}>
+            {getHeartbeatIcon()}
+            <span className="status-text">{heartbeatStatus}</span>
+          </span>
+          <FaChevronRight aria-hidden="true" />
+        </button>
+        <AircraftActions id={normalizedHwId} items={items} />
+      </div>
+      {expanded && <>
+        <div className="drone-content">
           <div className="identity-meta-row">
             <span
               className={`assignment-badge ${isRoleSwap ? 'role-swap' : 'default'}`}
@@ -675,87 +703,78 @@ const DroneReadOnlyView = memo(function DroneReadOnlyView({
             >
               {runtimeModeLabel}
             </span>
-            {promotedField && (
+            {promotedField && promotedField.key !== 'callsign' && (
               <div className="promoted-field-chip">
                 <span className="promoted-field-label">{promotedField.label}</span>
                 <span className="promoted-field-value">{getCustomFieldValuePreview(promotedField)}</span>
               </div>
             )}
           </div>
-        </div>
-        <div className="card-actions">
-          <div className={`status-badge ${heartbeatStatusClass}`} title={heartbeatAgeSec !== null ? `Last heartbeat ${heartbeatAgeSec}s ago` : undefined}>
-            {getHeartbeatIcon()}
-            <span className="status-text">{heartbeatStatus}</span>
+          <div className="operator-indicator-grid" aria-label="Operator card indicators">
+            {inspectorButtons.map((indicator) => {
+              const IndicatorIcon = indicator.icon;
+              return (
+                <button
+                  key={indicator.key}
+                  type="button"
+                  className={`operator-indicator operator-indicator--${indicator.tone}${activeInspector === indicator.key ? ' is-active' : ''}`}
+                  onClick={() => toggleInspector(indicator.key)}
+                  aria-expanded={activeInspector === indicator.key}
+                  data-help={`${indicator.title} ${indicator.note || ''}`.trim()}
+                >
+                  <span className="operator-indicator__topline">
+                    <IndicatorIcon className="operator-indicator__icon" />
+                    <span className="operator-indicator__label">{indicator.label}</span>
+                  </span>
+                  <span className="operator-indicator__value">{indicator.value}</span>
+                </button>
+              );
+            })}
           </div>
-        </div>
-      </div>
-
-      {/* Main Content */}
-      <div className="drone-content">
-        <div className="operator-indicator-grid" aria-label="Operator card indicators">
-          {inspectorButtons.map((indicator) => {
-            const IndicatorIcon = indicator.icon;
-            return (
-              <button
-                key={indicator.key}
-                type="button"
-                className={`operator-indicator operator-indicator--${indicator.tone}${activeInspector === indicator.key ? ' is-active' : ''}`}
-                onClick={() => toggleInspector(indicator.key)}
-                aria-expanded={activeInspector === indicator.key}
-                data-help={`${indicator.title} ${indicator.note || ''}`.trim()}
-              >
-                <span className="operator-indicator__topline">
-                  <IndicatorIcon className="operator-indicator__icon" />
-                  <span className="operator-indicator__label">{indicator.label}</span>
-                </span>
-                <span className="operator-indicator__value">{indicator.value}</span>
-              </button>
-            );
-          })}
-        </div>
-        {hasSecondaryDetails && activeInspector && (
-          <div className="drone-card-details-rail">
-            <div className="drone-card-details-rail__header">
-              <strong>{inspectorButtons.find((indicator) => indicator.key === activeInspector)?.label || 'Details'}</strong>
+          {hasSecondaryDetails && activeInspector && (
+            <div className="drone-card-details-rail">
+              <div className="drone-card-details-rail__header">
+                <strong>{inspectorButtons.find((indicator) => indicator.key === activeInspector)?.label || 'Details'}</strong>
+              </div>
+              <div className="drone-card-details-rail__content">
+                {renderActiveInspectorPanel()}
+              </div>
             </div>
-            <div className="drone-card-details-rail__content">
-              {renderActiveInspectorPanel()}
-            </div>
-          </div>
-        )}
+          )}
 
-      </div>
+        </div>
 
-      {/* Edit / Remove / Replace action buttons */}
-      <div className="button-group">
-        <button
-          className="action-button secondary"
-          onClick={onEdit}
-          data-help="Edit drone configuration"
-          aria-label="Edit drone configuration"
-        >
-          <FaEdit /> Edit
-        </button>
-        {(['offline', 'unknown'].includes(heartbeatStatusClass)) && onReplace && (
+        {/* Edit / Remove / Replace action buttons */}
+        <div className="button-group">
           <button
-            className="action-button replace"
-            onClick={onReplace}
-            data-help="Replace this drone with a spare"
-            aria-label="Replace this drone"
+            className="action-button secondary"
+            onClick={onEdit}
+            data-help="Edit drone configuration"
+            aria-label="Edit drone configuration"
           >
-            <FaExchangeAlt /> Replace
+            <FaEdit /> Edit
           </button>
-        )}
-        <button
-          className="action-button danger"
-          onClick={onRemove}
-          data-help="Remove this drone"
-          aria-label="Remove this drone"
-        >
-          <FaTrash /> Remove
-        </button>
-      </div>
+          {canReplace && (
+            <button
+              className="action-button replace"
+              onClick={onReplace}
+              disabled={navigationLocked}
+              data-help="Replace this drone with a spare"
+              aria-label="Replace this drone"
+            >
+              <FaExchangeAlt /> Replace
+            </button>
+          )}
+          <button
+            className="action-button danger"
+            onClick={onRemove}
+            data-help="Remove this drone"
+            aria-label="Remove this drone"
+          >
+            <FaTrash /> Remove
+          </button>
+        </div>
+      </>}
     </>
   );
 });
@@ -1388,6 +1407,7 @@ export default function DroneConfigCard({
   saveChanges,
   removeDrone,
   onReplace,
+  navigationLocked,
   networkInfo,
   heartbeatData = null, // might be null or undefined
 }) {
@@ -1622,6 +1642,7 @@ export default function DroneConfigCard({
           configPosId={configPosId}
           assignedPosId={assignedPosId}
           autoPosId={autoPosId}
+          navigationLocked={navigationLocked}
           onEdit={() => setEditingDroneId(drone.hw_id)}
           onRemove={() => removeDrone(drone.hw_id)}
           onReplace={onReplace ? () => onReplace(drone.hw_id) : undefined}
@@ -1673,6 +1694,7 @@ DroneConfigCard.propTypes = {
 
   /** Optional: callback to open the Replace Drone wizard for this drone. */
   onReplace: PropTypes.func,
+  navigationLocked: PropTypes.bool,
 
   /** Optional: network info object, if available. */
   networkInfo: PropTypes.object,

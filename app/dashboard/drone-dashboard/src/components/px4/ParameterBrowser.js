@@ -6,7 +6,7 @@ const differsFromDefault = row => row.default_value != null && !parameterValuesM
 const groupName = row => row.group || row.category || 'Ungrouped';
 const PAGE_SIZES = [25, 50, 100, { value: -1, label: 'Show all' }];
 
-export default function ParameterBrowser({ rows, busy, selectedKey, onInspect, sessionChanges, aircraftId = '', readError = '', onRefresh }) {
+export default function ParameterBrowser({ rows, busy, selectedKey, onInspect, sessionChanges, aircraftId = '', readError = '' }) {
   const [query, setQuery] = useState(''), [filter, setFilter] = useState('all'), [view, setView] = useState('list');
   const [compact, setCompact] = useState(false), [expandedGroups, setExpandedGroups] = useState(() => new Set());
   const [pagination, setPagination] = useState({ page: 0, pageSize: 50 });
@@ -72,7 +72,6 @@ export default function ParameterBrowser({ rows, busy, selectedKey, onInspect, s
       <span className="px4-browser-count" role="status">{busy ? 'Refreshing…' : `${visible.length} parameter${visible.length === 1 ? '' : 's'}`}{view === 'groups' && deferred.trim() ? ' · Search results' : ''}</span>
     </div>
     {!visible.length ? <div className="px4-empty" role="status"><p>{emptyMessage}</p>
-      {!busy && readError && aircraftId && !rows.length && <button type="button" className="operator-button operator-button--ghost" onClick={onRefresh}>Retry read</button>}
       {!busy && rows.length > 0 && <button type="button" className="operator-button operator-button--ghost" onClick={() => { setQuery(''); setFilter('all'); }}>Clear filters</button>}
     </div> : <div className={`px4-grid${compact ? ' px4-grid--compact' : ''}`}><DataGrid rows={displayRows} columns={columns} loading={busy}
       density={compact ? 'standard' : 'compact'} rowHeight={compact ? 58 : 44} columnHeaderHeight={40}

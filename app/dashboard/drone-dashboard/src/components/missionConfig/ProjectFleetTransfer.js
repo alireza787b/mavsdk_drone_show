@@ -1,3 +1,4 @@
+import { ActionButton } from '../ui/ActionButton';
 import React, { useRef, useState } from 'react';
 import { FaDownload, FaFileImport } from 'react-icons/fa';
 import { ConfirmDialog } from '../ui';
@@ -62,9 +63,9 @@ export default function ProjectFleetTransfer({ fleet, busy, blocked, message, on
             <button type="button" className="project-backup-action" onClick={exportFleet} disabled={busy || !fleet.length}>
               <FaDownload aria-hidden="true" /> Export fleet
             </button>
-            <button type="button" className="project-backup-action" onClick={() => picker.current?.click()} disabled={busy || reading}>
+            <ActionButton phase={reading ? 'checking' : 'idle'} type="button" className="project-backup-action" onClick={() => picker.current?.click()} disabled={busy || reading}>
               <FaFileImport aria-hidden="true" /> Choose fleet JSON
-            </button>
+            </ActionButton>
             <input ref={picker} type="file" accept=".json,application/json" aria-label="Fleet JSON" hidden onChange={reviewFile} />
           </div>
           {incoming && (

@@ -1,4 +1,4 @@
-"""Read-only, stationary formation capture; owns no flight or configuration I/O."""
+"""Read-only formation measurements; owns no flight or configuration I/O."""
 from __future__ import annotations
 
 import asyncio
@@ -100,7 +100,9 @@ def validate_inactive_sample(record, hw):
 
 
 def validate_position_sample(record, hw, *, require_heading, max_age_ms):
-    sample = validate_inactive_sample(record, hw)
+    sample = record.get('sample') or {}
+    if str(sample.get('hw_id')) != hw:
+        reject('capture_telemetry_unavailable', 'Aircraft identity changed.', hw)
     elapsed = observation_age_ms(record)
     position_age = _source_age(sample, 'global_position_timestamp_ms', hw)
     if position_age + elapsed > max_age_ms:
@@ -114,10 +116,10 @@ def validate_position_sample(record, hw, *, require_heading, max_age_ms):
     except OriginReferenceError as exc:
         reject('capture_position_invalid', str(exc), hw)
     velocity = [_finite(sample.get(key)) for key in ('velocity_north', 'velocity_east', 'velocity_down')]
-    if any(v is None for v in velocity):
-        reject('capture_motion_unavailable', 'Current velocity evidence is unavailable.', hw)
-    if math.sqrt(sum(v * v for v in velocity)) > CAPTURE_MAX_SPEED_M_S:
-        reject('capture_aircraft_moving', 'Let every aircraft settle before capturing the formation.', hw)
+    speed = math.hypot(*velocity) if all(v is not None for v in velocity) else None
+    quality = []
+    if speed is None or speed > CAPTURE_MAX_SPEED_M_S:
+        quality.append("Motion unknown" if speed is None else f"Moving {speed:.1f} m/s")
     heading = _finite(sample.get('yaw_deg'))
     heading_time = _finite(sample.get('attitude_timestamp_ms'))
     emitted = float(sample['emitted_at_ms'])
@@ -125,13 +127,13 @@ def validate_position_sample(record, hw, *, require_heading, max_age_ms):
                      and 0 <= emitted - heading_time + elapsed <= max_age_ms
                      and emitted >= heading_time)
     if require_heading and not heading_fresh:
-        reject('capture_heading_stale', 'Body capture requires a fresh independent heading sample on every aircraft.', hw)
+        reject('capture_heading_stale', 'Waiting for parent heading.', hw)
     yaw_rate = _finite(sample.get('yaw_rate_deg_s'))
-    if heading_fresh and yaw_rate is not None and abs(yaw_rate) > CAPTURE_MAX_YAW_RATE_DEG_S:
-        reject('capture_aircraft_turning', 'Let aircraft headings settle before capturing.', hw)
+    if require_heading and yaw_rate is not None and abs(yaw_rate) > CAPTURE_MAX_YAW_RATE_DEG_S:
+        quality.append("Turning")
     return {**position, 'heading_deg': heading % 360 if heading_fresh else None,
             'attitude_timestamp_ms': int(heading_time) if heading_fresh else None,
-            'position_age_ms': position_age + elapsed}
+            'position_age_ms': position_age + elapsed, 'quality': quality, 'speed_m_s': speed}
 
 
 def inactive_scope(before, after, required):
@@ -195,7 +197,7 @@ def capture_scope(members, target_hw_ids, leader_hw_id):
     return sorted(selected, key=int), sorted(required - selected, key=int)
 
 
-def validate_sample_coherence(records, hw_ids, max_skew_ms):
+def sample_spread_ms(records, hw_ids):
     earliest, latest = [], []
     for hw in hw_ids:
         record = records[hw]
@@ -203,15 +205,13 @@ def validate_sample_coherence(records, hw_ids, max_skew_ms):
         source_age = _source_age(record['sample'], 'global_position_timestamp_ms', hw)
         earliest.append(received - source_age - record['round_trip_ms'])
         latest.append(received - source_age)
-    if max(latest) - min(earliest) > max_skew_ms:
-        reject('capture_samples_incoherent', 'Aircraft samples are too far apart in time. Refresh after links settle.')
+    return max(latest) - min(earliest)
 
 
 async def acquire_capture_samples(deps, targets, timing, *, require_heading):
     """Wait for two useful advancing native epochs within one fixed deadline.
 
-    Repeated HTTP reads do not imply a new PX4 sample. Transient missing/stale
-    observations retry; actual motion, action conflicts and identity changes do not.
+    Repeated HTTP reads do not imply a new PX4 sample.
     """
     ids = [str(d['hw_id']) for d in targets]
     deadline = time.monotonic() + timing.acquisition_sec
@@ -221,16 +221,18 @@ async def acquire_capture_samples(deps, targets, timing, *, require_heading):
     retry_codes = {'capture_position_stale', 'capture_heading_stale', 'capture_activity_stale',
                    'capture_samples_incoherent', 'capture_position_not_advancing', 'capture_heading_not_advancing'}
     while time.monotonic() < deadline:
-        await require_no_pending_swarm(deps, ids)
         try:
             records = await asyncio.wait_for(deps.get_fleet_rpc_service().read_swarm_samples(targets),
                                              timeout=max(0.001, deadline - time.monotonic()))
             for hw in ids:
                 if not (records.get(hw) or {}).get('sample'):
                     reject('capture_position_stale', 'Waiting for native aircraft telemetry. Retry if the link remains unavailable.', hw)
-            positions = {hw: validate_position_sample(records[hw], hw, require_heading=require_heading,
+            positions = {hw: validate_position_sample(records[hw], hw, require_heading=hw in require_heading,
                          max_age_ms=timing.max_source_age_ms) for hw in ids}
-            validate_sample_coherence(records, ids, timing.max_skew_ms)
+            spread = sample_spread_ms(records, ids)
+            for position in positions.values():
+                if spread > timing.max_skew_ms:
+                    position['quality'].append(f"Sample spread {spread / 1000:.1f} s")
             if first is None:
                 first, first_positions = records, positions
             else:
@@ -243,7 +245,7 @@ async def acquire_capture_samples(deps, targets, timing, *, require_heading):
                         reject('capture_epoch_changed', 'Native position clock restarted during capture. Refresh.', hw)
                     if positions[hw]['position_timestamp_ms'] == first_positions[hw]['position_timestamp_ms']:
                         reject('capture_position_not_advancing', 'Waiting for advancing native position samples.', hw)
-                    if (positions[hw]['heading_deg'] is not None and first_positions[hw]['heading_deg'] is not None
+                    if (hw in require_heading and positions[hw]['heading_deg'] is not None and first_positions[hw]['heading_deg'] is not None
                             and positions[hw]['attitude_timestamp_ms'] <= first_positions[hw]['attitude_timestamp_ms']):
                         reject('capture_heading_not_advancing', 'Waiting for advancing native heading samples.', hw)
                 return first, first_positions, records, positions
@@ -283,10 +285,14 @@ def capture_flight_state(first, second, hw_ids):
     states = []
     for records in (first, second):
         for hw in hw_ids:
-            activity = records[hw]['sample']['capture_activity']
-            if activity['landed_state'] == 1:
+            record = records[hw]
+            activity = record['sample'].get('capture_activity')
+            if (not isinstance(activity, dict) or activity.get('schema_version') != 1
+                    or (_finite(activity.get('valid_for_ms')) or 0) <= observation_age_ms(record)):
+                return 'mixed'
+            if activity.get('landed_state') == 1:
                 states.append('grounded')
-            elif activity['landed_state'] == 2 and activity['is_armed'] is True:
+            elif activity.get('landed_state') == 2 and activity.get('is_armed') is True:
                 states.append('airborne')
             else:
                 return 'mixed'
@@ -352,8 +358,12 @@ async def capture_preview(deps, request):
     heights = planned_heights(cluster['members'])
     targets = configured_targets(deps, ids)
     timing = CaptureTiming.from_params(deps.Params)
+    links = [dict(row) for row in cluster['members']]
+    reroot_members(links, leader)
+    parents = {str(row['follow']) for row in links if str(row['hw_id']) in captured_ids}
+    required_headings = parents - {'0'} if request.frame == 'body' else set()
     first, first_positions, second, positions = await acquire_capture_samples(
-        deps, targets, timing, require_heading=request.frame == 'body')
+        deps, targets, timing, require_heading=required_headings)
     # One immutable tangent reference for the entire snapshot. It is never
     # written to the mission origin, PX4 home, or the assignment resource.
     reference_position = positions[request.cluster_id]
@@ -362,16 +372,8 @@ async def capture_preview(deps, request):
     current_heights_reason = None
     for hw in ids:
         position, prior = positions[hw], first_positions[hw]
-        activity = second[hw]['sample']['capture_activity']
-        prior_activity = first[hw]['sample']['capture_activity']
-        # Keep-plan and level capture do not import GNSS/barometric height noise.
-        # Current heights are an explicit airborne-only option using one MSL datum,
-        # never unrelated local-down or above-home coordinates.
         height_reason = None
-        if any(a.get('is_armed') is not True or a.get('landed_state') != 2
-               for a in (activity, prior_activity)):
-            height_reason = 'Current heights require every aircraft hovering. On the ground, use Keep plan or Same height.'
-        elif abs(position['altitude_msl'] - prior['altitude_msl']) > CAPTURE_MAX_DRIFT_M:
+        if abs(position['altitude_msl'] - prior['altitude_msl']) > CAPTURE_MAX_DRIFT_M:
             height_reason = f'H{hw}: Height changed during capture. Let the aircraft settle and Refresh.'
         if current_heights_reason is None and height_reason:
             current_heights_reason = height_reason
@@ -380,12 +382,15 @@ async def capture_preview(deps, request):
         drift = navpy.lla2ned(position['latitude'], position['longitude'], position['altitude_msl'],
                             prior['latitude'], prior['longitude'], prior['altitude_msl'],
                             latlon_unit='deg', alt_unit='m', model='wgs84')
-        if math.hypot(float(drift[0]), float(drift[1])) > CAPTURE_MAX_DRIFT_M:
-            reject('capture_aircraft_moving', 'Aircraft position changed during capture. Let the formation settle.', hw)
+        position['drift_m'] = math.hypot(float(drift[0]), float(drift[1]))
+        quality = position['quality']
+        quality.extend(q for q in prior['quality'] if q not in quality)
+        if position['drift_m'] > CAPTURE_MAX_DRIFT_M:
+            quality.append(f"Drift {position['drift_m']:.2f} m")
         heading, old_heading = position['heading_deg'], prior['heading_deg']
-        if heading is not None and old_heading is not None:
+        if hw in required_headings and heading is not None and old_heading is not None:
             if abs((heading - old_heading + 180) % 360 - 180) > CAPTURE_MAX_YAW_CHANGE_DEG:
-                reject('capture_aircraft_turning', 'Aircraft heading changed during capture. Let the formation settle.', hw)
+                quality.append("Heading changed")
         observations[hw] = {**position, 'altitude_msl_m': position['altitude_msl'],
             'north_m': float(north), 'east_m': float(east), 'planned_up_m': heights[hw],
             'current_up_m': position['altitude_msl'] - reference[2],
@@ -399,7 +404,6 @@ async def capture_preview(deps, request):
     async with configuration_lock(deps):
         if topology_revision(deps.load_swarm() or []) != current_revision:
             reject('capture_revision_conflict', 'The saved formation changed during capture. Review it before retrying.')
-        await recheck_inactive_scope(deps, ids, second)
     return {'capture_id': str(uuid.uuid4()), 'captured_at_ms': int(time.time() * 1000),
             'revision': current_revision, 'cluster_id': leader, 'assignments': candidate,
             'captured_hw_ids': captured_ids, 'reference_hw_ids': reference_ids, 'unchanged_hw_ids': unchanged_ids,

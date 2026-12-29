@@ -71,7 +71,7 @@ test('admin erase is separately confirmed, pending-locked, frozen, and acceptanc
   fireEvent.change(within(review).getByRole('textbox', { name: 'Confirm aircraft erase' }), { target: { value: 'ERASE H1' } });
   fireEvent.click(within(review).getByRole('button', { name: 'Erase onboard logs' }));
   expect(service.eraseAllDroneUlogs).toHaveBeenCalledWith('1');
-  expect(within(review).getByRole('button', { name: /Working|Erasing|Applying|Erase onboard logs|Processing/ })).toBeDisabled();
+  expect(within(review).getByRole('button', { name: /Requesting erase/ })).toBeDisabled();
   resolve({ status: 'accepted' });
   expect(await screen.findByText(/Empty inventory has not been verified/)).toBeInTheDocument();
   expect(service.eraseAllDroneUlogs).toHaveBeenCalledTimes(1);
@@ -237,4 +237,23 @@ test('unchanged progress stays measurable and unknown progress does not spin', (
   records[0].job = { status: 'queued', phase: 'waiting' };
   view.rerender(<UlogTransferActivity transfers={ledger} userRole="operator" now={18000} />);
   expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
+});
+
+test('a lost erase receipt requires reading the same inventory before another review', async () => {
+  service.eraseAllDroneUlogs.mockRejectedValueOnce(new Error('Connection interrupted'));
+  render(<FlightLogsWorkspace droneId="1" sourceLabel="ALPHA · H1" userRole="admin" transfers={transfers()} />);
+  await screen.findByRole('button', { name: 'Get log 7' });
+  fireEvent.click(screen.getByText('Maintenance'));
+  fireEvent.click(screen.getByRole('button', { name: 'Erase onboard logs' }));
+  const review = screen.getByRole('dialog', { name: 'Erase onboard logs?' });
+  fireEvent.change(within(review).getByRole('textbox', { name: 'Confirm aircraft erase' }), { target: { value: 'ERASE H1' } });
+  fireEvent.click(within(review).getByRole('button', { name: 'Erase onboard logs' }));
+
+  expect(await screen.findByText(/Erase outcome not confirmed for ALPHA/)).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Erase onboard logs' })).toBeDisabled();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh logs' }));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Erase onboard logs' })).toBeEnabled());
+  expect(service.getDroneUlogFiles).toHaveBeenLastCalledWith('1');
+  expect(service.eraseAllDroneUlogs).toHaveBeenCalledTimes(1);
 });

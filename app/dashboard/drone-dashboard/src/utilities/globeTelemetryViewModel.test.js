@@ -43,6 +43,12 @@ describe('globeTelemetryViewModel', () => {
     expect(result[0].speed_mps).toBe(3);
   });
 
+  it('keeps callsigns without inventing a missing mission slot', () => {
+    const [row] = buildGlobeDroneViewModels({ 8: { hw_id: '8' } }, [{ hw_id: 8, callsign: 'WING' }]);
+    expect(row.operator_alias).toBe('WING');
+    expect(row.pos_id).toBeNull();
+  });
+
   it('marks GPS-only telemetry without valid global position as no-map-fix', () => {
     const result = buildGlobeDroneViewModels({
       1: {
@@ -130,4 +136,13 @@ test('missing altitude remains null in both the readout and 3D position', () => 
   expect(row.position[2]).toBeNull();
   expect(row.altitude_available).toBe(false);
   expect(row.noMapFix).toBe(true);
+});
+
+test('preserves a fresh horizontal map fix without inventing a common vertical datum', () => {
+  const nowMs = 1800000000000;
+  const [row] = buildGlobeDroneViewModels({ 2: { hw_id: '2', position_lat: 35, position_long: 51,
+    update_time: nowMs / 1000, global_position_valid: true, global_position_age_ms: 0,
+    altitude_report: { sources: { relative_home: { valid: true, value_m: 7 } } } } }, [], nowMs);
+  expect(row.noMapFix).toBe(false);
+  expect(row.position).toEqual([35, 51, null]);
 });

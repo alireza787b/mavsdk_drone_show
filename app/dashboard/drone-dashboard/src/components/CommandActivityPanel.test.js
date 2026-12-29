@@ -101,7 +101,7 @@ test('partial outcomes and bounded per-aircraft reasons remain visible', () => {
   renderPanel();
 
   expect(screen.getByRole('button', { name: /^Activity/ })).toHaveTextContent('Partial result');
-  expect(screen.getByText('1 need review')).toBeInTheDocument();
+  expect(screen.getByText('1 needs review')).toBeInTheDocument();
   openActivity();
   expect(commandItem(0)).toHaveTextContent('Partial result');
   expect(commandItem(0)).toHaveClass('command-activity__item--warning');
@@ -115,7 +115,7 @@ test.each(['timeout', 'unavailable'])('tracking issue %s stays highlighted when 
   provide([{ ...snapshot(), trackingIssue }]);
   renderPanel();
 
-  expect(screen.getByText('1 need review')).toBeInTheDocument();
+  expect(screen.getByText('1 needs review')).toBeInTheDocument();
   expect(screen.getByRole('button', { name: /^Activity/ })).toHaveTextContent(
     trackingIssue === 'timeout' ? 'Outcome unconfirmed' : 'Tracking unavailable'
   );
@@ -131,7 +131,7 @@ test('terminal timeouts are uncertain, while supersession is informational', () 
   expect(commandItem(0)).toHaveClass('command-activity__item--warning');
   expect(commandItem(1)).toHaveTextContent('Replaced');
   expect(commandItem(1)).toHaveClass('command-activity__item--neutral');
-  expect(screen.getByText('1 need review')).toBeInTheDocument();
+  expect(screen.getByText('1 needs review')).toBeInTheDocument();
 });
 
 test('disclosure never renders more than eight distinct command rows', () => {
@@ -141,7 +141,7 @@ test('disclosure never renders more than eight distinct command rows', () => {
   openActivity();
 
   expect(screen.getAllByRole('heading', { level: 3 })).toHaveLength(8);
-  expect(screen.getByText('10 active')).toBeInTheDocument();
+  expect(screen.getByText('10 commands active')).toBeInTheDocument();
 });
 
 test('unknown target counts remain unknown without exposing flight actions', () => {
@@ -215,7 +215,7 @@ test('newer request attribution names only its exact target without implying del
   provide([snapshot({ target_drones: ['1', '3'], superseded_by: { '3': 'new-land-intent', '4': 'unrelated-intent' } })]);
   renderPanel(); openActivity();
   fireEvent.click(disclosure());
-  expect(screen.getByText(/^H3 · Newer request/)).toHaveTextContent('new-land-intent · delivery unconfirmed by this record');
+  expect(screen.getByText(/^D3 · Newer request/)).toHaveTextContent('new-land-intent · delivery unconfirmed by this record');
   expect(screen.queryByText('unrelated-intent')).not.toBeInTheDocument();
   expect(sendDroneCommand).not.toHaveBeenCalled();
 });
@@ -230,7 +230,7 @@ test('active progress leads over a new partial result, stale readback is explici
   const view = renderPanel();
   const button = screen.getByRole('button', { name: /^Activity/ });
   expect(button).toHaveTextContent('Executing · 1/2');
-  expect(button).toHaveTextContent('1 need review');
+  expect(button).toHaveTextContent('1 needs review');
   useCommandActivity.mockReturnValue({ ...value, activeObservation: { receivedAtMs: Date.now() - 15000 } });
   view.rerender(<MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}><CommandActivityPanel /></MemoryRouter>);
   expect(button).toHaveTextContent('Status unavailable');
@@ -270,4 +270,103 @@ test('activity keeps one receipt open and restores focus without acknowledging o
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   expect(dismiss).not.toHaveBeenCalled();
   expect(sendDroneCommand).not.toHaveBeenCalled();
+});
+
+test('Smart Swarm owns normal live progress while Activity retains the command details', () => {
+  provide([{ ...snapshot({ mission_type: 2, mission_name: 'Smart Swarm' }), originPath: '/swarm-design' }]);
+  render(<MemoryRouter initialEntries={['/swarm-design']} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+    <CommandActivityPanel />
+  </MemoryRouter>);
+  expect(screen.getByRole('button', { name: /^Activity/ })).toHaveTextContent('1 command active');
+  expect(screen.queryByText(/Running/)).not.toBeInTheDocument();
+  openActivity();
+  expect(disclosure()).toHaveTextContent('Running');
+});
+
+test('a replaced follower with incomplete release proof names the aircraft and retains the failure', () => {
+  const row = snapshot({ mission_type: 2, mission_name: 'Smart Swarm', phase: 'terminal', outcome: 'failed',
+    executions: { expected: 2, failed: 1, details: {
+      1: { outcome: 'superseded' },
+      2: { outcome: 'failed', control_release: {
+        kind: 'control_release', producers_stopped: true, hold_accepted: false, external_control_preserved: false,
+      } },
+    } },
+  });
+  provide([row]);
+  renderPanel();
+  expect(row.outcome).toBe('failed');
+  expect(screen.getByRole('button', { name: /^Activity/ })).toHaveTextContent('Release unconfirmed · H2');
+  expect(screen.getByText('1 needs review')).toBeInTheDocument();
+});
+
+test.each([
+  ['completed', ['1', '2'], 'Followed by Land'],
+  ['completed', ['1'], 'Replaced'],
+  ['failed', ['1', '2'], 'Replaced'],
+])('history identifies the actual completed successor only for covered targets (%s, %j)', (outcome, targets, label) => {
+  const prior = snapshot({ mission_name: 'Smart Swarm', mission_type: 2, phase: 'terminal', outcome: 'superseded',
+    superseded_by: { 1: 'next', 2: 'next' } });
+  const next = snapshot({ command_id: 'next', mission_name: 'Land', phase: 'terminal', outcome, target_drones: targets });
+  useCommandActivity.mockReturnValue({ commandMonitors: [], commandHistory: [next, prior], newResults: [] });
+  renderPanel(); openActivity();
+  fireEvent.click(screen.getByText(/History · 2/));
+  expect(disclosure(1)).toHaveTextContent(label);
+  fireEvent.click(disclosure(1));
+  expect(screen.queryAllByText(/delivery unconfirmed/)).toHaveLength(label === 'Replaced' ? 2 : 0);
+  expect(screen.queryAllByText('Land completed for all 2 aircraft.')).toHaveLength(label === 'Replaced' ? 0 : 1);
+});
+
+test('a failed attempt stays reviewable after a later confirmed landing without reporting the landing as failed', () => {
+  const prior = snapshot({ mission_name: 'Smart Swarm', mission_type: 2, phase: 'terminal', outcome: 'failed',
+    superseded_by: { 1: 'landing', 2: 'landing' }, error_summary: 'Legacy stdout (diagnostic only)',
+    executions: { details: { 1: { success: false, outcome: 'superseded' }, 2: { success: false, outcome: 'failed' } } } });
+  const land = snapshot({ command_id: 'landing', mission_name: 'Land', phase: 'terminal', outcome: 'completed' });
+  useCommandActivity.mockReturnValue({ commandMonitors: [], commandHistory: [land, prior], newResults: [prior] });
+  renderPanel();
+  expect(screen.getByRole('button', { name: /^Activity/ })).toHaveTextContent('Earlier Smart Swarm failed · Land complete');
+  openActivity();
+  expect(screen.getByText('Review · 1')).toBeVisible();
+  fireEvent.click(disclosure());
+  expect(screen.getByText('Earlier failure · H2')).toBeVisible();
+  expect(screen.getByText('Land completed for all 2 aircraft.')).toBeVisible();
+  expect(screen.getByText(/Legacy stdout/)).not.toBeVisible();
+  fireEvent.click(screen.getByText('Original report'));
+  expect(screen.getByText(/Legacy stdout/)).toBeVisible();
+  expect(screen.queryByText(/delivery unconfirmed/)).not.toBeInTheDocument();
+});
+
+test('active failures show the affected aircraft, keeping diagnostic output out of the main message', () => {
+  const raw = 'Legacy stdout (diagnostic only): INFO session_start';
+  const record = snapshot({ mission_name: 'Smart Swarm', mission_type: 2,
+    executions: { details: { 2: { success: false, outcome: 'failed', error: raw } } } });
+  provide([{ ...record, targetIssues: [{ droneId: '2', stageLabel: 'Execution', reason: raw },
+    { droneId: '1', stageLabel: 'Execution', reason: 'PX4 rejected the request' }] }]);
+  renderPanel(); openActivity();
+  fireEvent.click(disclosure());
+  expect(screen.getByText('H2 · Execution failed')).toBeVisible();
+  expect(screen.getByText(/PX4 rejected/)).toBeVisible();
+  expect(screen.getByText(/Legacy stdout/)).not.toBeVisible();
+  fireEvent.click(screen.getByText('H2 · Execution failed'));
+  expect(screen.getByText(/Legacy stdout/)).toBeVisible();
+});
+
+test.each([
+  [['1', '2'], 'Hold Position complete · Earlier release unconfirmed · H2'],
+  [['1'], 'Release unconfirmed · H2'],
+])('release evidence stays visible when a later Hold completed for %j', (targets, status) => {
+  const prior = snapshot({ mission_name: 'Smart Swarm', mission_type: 2, phase: 'terminal', outcome: 'failed',
+    superseded_by: { 1: 'hold', 2: 'hold' },
+    executions: { details: { 1: { outcome: 'superseded' }, 2: { outcome: 'failed', control_release: {
+      kind: 'control_release', producers_stopped: true, hold_accepted: false, external_control_preserved: false,
+    } } } } });
+  const held = snapshot({ command_id: 'hold', mission_name: 'Hold Position', mission_type: 102,
+    target_drones: targets, phase: 'terminal', outcome: 'completed' });
+  useCommandActivity.mockReturnValue({ commandMonitors: [], commandHistory: [held, prior], newResults: [prior] });
+  renderPanel();
+  expect(screen.getByRole('button', { name: /^Activity/ })).toHaveTextContent(status);
+  expect(screen.getByText('1 needs review')).toBeVisible();
+  openActivity();
+  expect(disclosure()).toHaveTextContent('Release unconfirmed · H2');
+  fireEvent.click(disclosure());
+  expect(screen.queryAllByText('Hold Position completed for all 2 aircraft.')).toHaveLength(targets.length === 2 ? 1 : 0);
 });

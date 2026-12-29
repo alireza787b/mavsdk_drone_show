@@ -210,13 +210,14 @@ class CompanionConfigurationPull:
                               if self._cache is not None else None),
                     "last_working": native["last_working"], "consumers": native["consumers"]}
 
-    def record_running(self, context, *, verified_consumers=()):
+    def record_running(self, context, *, verified_consumers=(), previous_formation=None):
         with self._lock:
             self._require_owner()
             if self._cache is None:
                 raise ValueError("Native start requires a verified cache")
             receipt = self._cache.record_running(context.revision, context.digest, boot_id=context.process_boot_id,
-                                                 verified_consumers=verified_consumers)
+                                                 verified_consumers=verified_consumers,
+                                                 previous_formation=previous_formation)
             return {key: receipt[key] for key in ("revision", "digest", "boot_id")}
 
     def last_working_context(self):

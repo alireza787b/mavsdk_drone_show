@@ -1,3 +1,4 @@
+import { aircraftLabels } from '../../utilities/aircraftName';
 import { getDroneReadinessModel, isUnknownFlightControllerObservation, readinessSourceLabel } from '../../utilities/droneReadiness';
 import { DRONE_RUNTIME_CLOCK_PROP } from '../../constants/fieldMappings';
 import { getDroneRuntimeStatus, getDroneReferenceNowMs } from '../../utilities/droneRuntimeStatus';
@@ -13,6 +14,7 @@ import { getAircraftAvailability } from './fleetAvailability';
 import { uniqueTargetIds } from './targetSelection';
 import { px4ArmingVerdict } from '../../utilities/px4Arming';
 import { getFleetNetworkStatus } from './fleetNetworkStatus';
+import { classifyDataSettings } from '../../utilities/dataSettingsStatus';
 
 const SAMPLE_CURRENT_MS = 10000;
 const GPS_LABELS = ['No GPS', 'No fix', '2D fix', '3D fix', 'DGPS', 'RTK float', 'RTK fixed', 'Static', 'PPP'];
@@ -119,6 +121,8 @@ export function buildAircraftViewModel(drone, nowMs, displayPolicy) {
 
   return {
     id, raw: drone, identity,
+    dataSettings: classifyDataSettings(drone.data_settings_heartbeat, drone.data_settings_heartbeat?.online,
+      drone.data_settings_feed_current === true),
     label: identity.alias?.value || `Aircraft ${id}`,
     runtime, availability, boot, current, armed, flightState, flightCondition,
     preflight,
@@ -179,6 +183,9 @@ export function buildFleetViewModel(drones = [], { nowMs, previousOrder = [], di
     .sort((left, right) => left.localeCompare(right, 'en', { numeric: true }));
   const order = [...retained, ...added];
   const aircraft = order.map((id) => byId.get(id));
+  const names = aircraft.map(item => ({ hw_id: item.id, pos_id: item.identity.posId, callsign: item.identity.alias?.value }));
+  const labels = aircraftLabels(names);
+  aircraft.forEach((item, index) => { item.label = labels[index]; });
   const summary = {
     total: aircraft.length,
     current: aircraft.filter((item) => item.current).length,

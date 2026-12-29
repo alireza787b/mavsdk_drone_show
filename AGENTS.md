@@ -40,6 +40,15 @@ Do not assume the environment. Detect it first.
   visible/online aircraft. Filters, inspection, reconnects and disappearing
   groups must not retarget a reviewed action. Mission workspaces own mission
   launch/recovery; close capability gaps before retiring an older entry point.
+- **Required for every fleet command and every phase.** Derive controls,
+  readiness, waits, retries, progress and completion from the reviewed recipients.
+  An unrelated aircraft must never block, delay, hide or replace a selected
+  action, including after a reconnect, a partial Start or a change of selection.
+  Keep its status visible separately. Only an actual dependency (such as a
+  follower's upstream leader) can require evidence from outside the selection.
+  Acknowledge advisories in the existing review. Preserve the operator's choice
+  of a smaller explicit set, a targeted retry or direct recovery. Never silently
+  drop a target, repeat an uncertain command, or override pilot or PX4 control.
 - Smart Swarm command recipients are not its formation membership. Selected
   Start infers read-only upstream references and verifies native source evidence
   without restarting those aircraft or rewriting saved roles. Preserve explicit
@@ -228,6 +237,12 @@ When working on SITL-backed features or regressions:
 5. confirm health/readiness via API, dashboard, and logs
 6. run scenario-specific validation:
    - Drone Show
+   - For recipient changes, exercise a selected pair with a third saved
+     aircraft offline, starting separately and reconnecting. Check both the
+     visible controls and exact dispatch recipients from Takeoff through Land.
+     Include selected Stop/Hold and direct recovery. Verify the separate
+     whole-cluster Hold all scope and that an omitted follower never starts
+     a managed Return countdown.
    - Smart Swarm
    - QuickScout
    - logging / export / UI flow

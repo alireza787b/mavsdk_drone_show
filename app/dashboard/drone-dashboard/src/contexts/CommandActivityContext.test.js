@@ -102,10 +102,8 @@ describe('CommandActivityContext', () => {
       </CommandActivityProvider>,
     );
 
-    await waitFor(() => {
-      expect(getActiveCommands).toHaveBeenCalledTimes(1);
-      expect(getRecentCommands).toHaveBeenCalledTimes(1);
-    });
+    await waitFor(() => expect(getActiveCommands).toHaveBeenCalledTimes(1));
+    expect(getRecentCommands).toHaveBeenCalledTimes(1);
 
     await act(async () => {
       jest.advanceTimersByTime(2000);
@@ -113,10 +111,8 @@ describe('CommandActivityContext', () => {
       await Promise.resolve();
     });
 
-    await waitFor(() => {
-      expect(screen.getByText('Swarm Trajectory')).toBeInTheDocument();
-      expect(screen.getByText('in_progress')).toBeInTheDocument();
-    });
+    await screen.findByText('Swarm Trajectory');
+    expect(screen.getByText('in_progress')).toBeInTheDocument();
   });
 
   it('refreshes recent history when a tracked active command disappears from the active poll', async () => {
@@ -158,10 +154,8 @@ describe('CommandActivityContext', () => {
       </CommandActivityProvider>,
     );
 
-    await waitFor(() => {
-      expect(screen.getByText('Drone Show From CSV')).toBeInTheDocument();
-      expect(screen.getByText('in_progress')).toBeInTheDocument();
-    });
+    await screen.findByText('Drone Show From CSV');
+    expect(screen.getByText('in_progress')).toBeInTheDocument();
 
     await act(async () => {
       jest.advanceTimersByTime(2000);
@@ -173,8 +167,8 @@ describe('CommandActivityContext', () => {
       expect(getRecentCommands).toHaveBeenCalledTimes(2);
     });
     expect(screen.getByText('terminal')).toBeInTheDocument();
-    expect(screen.getByTestId('new-results')).toHaveTextContent('cmd-finish');
-    act(() => screen.getByRole('button', { name: 'Clear results' }).click());
+    expect(screen.getByTestId('new-results')).toBeEmptyDOMElement();
+    expect(screen.getByTestId('history')).toHaveTextContent('cmd-finish');
     await act(async () => { jest.advanceTimersByTime(15000); });
     expect(screen.getByTestId('new-results')).toBeEmptyDOMElement();
     expect(screen.getByTestId('history')).toHaveTextContent('cmd-finish');
@@ -203,10 +197,8 @@ describe('CommandActivityContext', () => {
       </CommandActivityProvider>,
     );
 
-    await waitFor(() => {
-      expect(screen.getByText('Take Off')).toBeInTheDocument();
-      expect(screen.getByText('10')).toBeInTheDocument();
-    });
+    await screen.findByText('Take Off');
+    expect(screen.getByText('10')).toBeInTheDocument();
     expect(screen.getByTestId('primary-command')).toHaveTextContent('none');
     expect(screen.getByTestId('recent-commands')).toHaveTextContent('cmd-failed-history');
     expect(screen.getByTestId('new-results')).toBeEmptyDOMElement();
@@ -253,4 +245,28 @@ describe('CommandActivityContext', () => {
     expect(screen.queryByText('Land')).not.toBeInTheDocument();
     expect(screen.getByTestId('primary-command')).toHaveTextContent('none');
   });
+});
+
+test('Takeoff snapshots preserve coordinated progress and per-aircraft receipts on reload', () => {
+  const snapshot = buildLifecycleSnapshotFromStatus({
+    command_id: 'takeoff-1', mission_type: 10, phase: 'in_progress',
+    target_drones: ['1', '2'], params: { coordinated_takeoff: { phase: 'arming' } },
+    acks: { details: { '1': { delivery_state: 'accepted' } } },
+  });
+  expect(snapshot).toMatchObject({
+    commandId: 'takeoff-1', coordinatedTakeoff: { phase: 'arming' },
+    ackDetails: { '1': { delivery_state: 'accepted' } },
+  });
+});
+
+test('a slow history request cannot hide live commands or replay an older phase', async () => {
+  let finishHistory;
+  const row = { command_id: 'takeoff-1', mission_name: 'Takeoff', mission_type: 10, target_drones: ['1'] };
+  getRecentCommands.mockImplementationOnce(() => new Promise(resolve => { finishHistory = resolve; }));
+  getActiveCommands.mockResolvedValue({ commands: [{ ...row, phase: 'in_progress', updated_at: 3000 }] });
+  render(<CommandActivityProvider><MonitorProbe /></CommandActivityProvider>);
+  expect(await screen.findByText('in_progress')).toBeInTheDocument();
+  await act(async () => finishHistory({ commands: [{ ...row, phase: 'preparing', updated_at: 2000 }] }));
+  expect(screen.queryByText('preparing')).not.toBeInTheDocument();
+  expect(screen.getByText('in_progress')).toBeInTheDocument();
 });

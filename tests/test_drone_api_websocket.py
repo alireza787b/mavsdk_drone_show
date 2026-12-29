@@ -8,8 +8,29 @@ Tests for WebSocket real-time streaming endpoint.
 import pytest
 import json
 import asyncio
-from fastapi.testclient import TestClient
+from unittest.mock import AsyncMock, Mock
 from starlette.websockets import WebSocketDisconnect
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("route,stream", [
+    ("/ws/swarm-state", "_swarm_state_publisher"),
+    ("/ws/drone-state", "_drone_state_publisher"),
+])
+@pytest.mark.parametrize("disconnect", [True, False])
+async def test_timed_out_stream_releases_subscriber_even_if_peer_disappears(
+        api_server, monkeypatch, route, stream, disconnect):
+    endpoint = next(r.endpoint for r in api_server.app.routes if r.path == route)
+    publisher = getattr(api_server, stream)
+    monkeypatch.setattr(publisher, "send", AsyncMock(side_effect=asyncio.TimeoutError()))
+    peer = Mock(query_params={}, accept=AsyncMock(), close=AsyncMock())
+    if disconnect:
+        peer.close.side_effect = WebSocketDisconnect(code=1006)
+    await endpoint(peer)
+    peer.close.assert_awaited_once_with(code=1013)
+    assert peer not in api_server.active_websockets
+    assert not publisher._queues
+    assert publisher._task is None
 
 
 class TestWebSocketConnection:

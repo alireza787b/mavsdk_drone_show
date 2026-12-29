@@ -10,9 +10,9 @@
  * 3. Rebuild the frontend: npm run build
  */
 
-const DEFAULT_VERSION = '6.3';
-const DEFAULT_GIT_COMMIT = '0b829f9c';
-const DEFAULT_GIT_BRANCH = 'feat/portable-project-editor-local';
+const DEFAULT_VERSION = '6.7';
+const DEFAULT_GIT_COMMIT = '964f5245';
+const DEFAULT_GIT_BRANCH = 'fix/swarm-field-readback';
 const DEFAULT_GIT_REPO = 'alireza787b/mavsdk_drone_show';
 
 const VERSION = process.env.REACT_APP_VERSION || DEFAULT_VERSION;

@@ -1,3 +1,4 @@
+import { ActionButton } from '../components/ui/ActionButton';
 import React, { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { MdFlightTakeoff, MdHome, MdPause } from 'react-icons/md';
@@ -135,7 +136,7 @@ export default function SwarmTrajectoryWorkspace() {
       {error && <OperatorNotice tone="warning" title="Check command status">{error}</OperatorNotice>}
       {notice && <p className="trajectory-console__notice" role="status">{notice}</p>}
       {pendingStart && <OperatorNotice tone="warning" title={checkingReceipt ? "Checking receipt…" : "Start receipt unconfirmed"}
-        action={<button type="button" className="operator-button" disabled={busy || !workspace} onClick={() => execute(true)}>Recover receipt</button>}>
+        action={<ActionButton phase={checkingReceipt && busy ? 'checking' : 'idle'} type="button" className="operator-button" disabled={busy || !workspace} onClick={() => execute(true)}>Recover receipt</ActionButton>}>
         Check aircraft state. Checking the saved receipt does not resend the command.
       </OperatorNotice>}
       <section className="trajectory-console__command-rail" aria-label="Flight controls">

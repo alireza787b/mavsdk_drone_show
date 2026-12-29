@@ -321,6 +321,10 @@ class CommandPayloadRequest(BaseModel):
         description="Standalone Takeoff coordination; GCS defaults groups to coordinated execution",
     )
     swarm_return_guards: Optional[Dict[str, ReturnGuard]] = Field(None, min_length=1, max_length=4)
+    expected_move_owner: Optional[str] = Field(
+        None, max_length=200,
+        description="Precision Move only. Last observed control command ID, or empty for no owner.",
+    )
     expected_control_command_id: Optional[str] = Field(
         None, min_length=1, max_length=200,
         description="Conditional HOLD recovery: reject if this operation no longer owns native takeoff",
@@ -395,6 +399,11 @@ class CommandPayloadRequest(BaseModel):
                    for g in self.swarm_return_guards.values())
         ):
             raise ValueError("Invalid guarded Swarm Return action")
+        if self.expected_move_owner is not None:
+            if self.mission_type != Mission.PRECISION_MOVE.value or launch:
+                raise ValueError("expected_move_owner is only valid for manual PRECISION_MOVE")
+            if self.expected_move_owner != self.expected_move_owner.strip():
+                raise ValueError("expected_move_owner must be canonical")
         if self.expected_control_command_id is not None:
             if self.mission_type != Mission.HOLD.value:
                 raise ValueError("expected_control_command_id is only valid for HOLD")

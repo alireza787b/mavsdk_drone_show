@@ -37,7 +37,7 @@ import shutil
 import hashlib
 import threading
 from collections import OrderedDict
-from contextlib import asynccontextmanager, AsyncExitStack, nullcontext
+from contextlib import asynccontextmanager, AsyncExitStack, nullcontext, suppress
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Dict, Any, Optional, List, Set, Tuple, Literal
@@ -1042,6 +1042,7 @@ class DroneAPIServer:
         self.params = params
         self._native_admission = native_admission if native_admission is not None else NativeWorkAdmission()
         self.native_helper_spawn_attempted = False
+        self._unreaped_probe_helpers = set()
         self._server = None
         self._server_thread = None
         self._server_failure = None
@@ -1208,11 +1209,13 @@ class DroneAPIServer:
     def _end_native_work(self):
         self._native_admission.end()
 
-    def _fence_idle_native_work(self, stop_event, candidate):
+    def _fence_idle_native_work(self, stop_event, candidate, *, formation_only=False):
         """Called only by the owning scheduler under its transaction and process locks."""
         admission = self._native_admission
         with admission.lock:
-            if (admission.fenced or stop_event.is_set() or admission.active or self.native_helper_spawn_attempted
+            # A completed probe can release formation adoption, never the exec guard.
+            helper_blocked = self._unreaped_probe_helpers if formation_only else self.native_helper_spawn_attempted
+            if (admission.fenced or stop_event.is_set() or admission.active or helper_blocked
                     or not admission.matches_candidate_locked(self.drone_config, candidate)):
                 return False
             from src.project_data.companion_software_sync import SoftwareCandidate, automatic_policy, grounded_for_update
@@ -1223,6 +1226,7 @@ class DroneAPIServer:
                 if not automatic_policy() or not grounded_for_update(self.drone_config, now):
                     return False
             self._launch_preparation_store.invalidate()
+            admission.formation_claim = candidate if formation_only else None
             admission.fenced = True
             return True
 
@@ -1651,8 +1655,21 @@ class DroneAPIServer:
             return server, False
 
         binary = self._find_mavsdk_server_binary()
-        server = spawn_mavsdk_server(binary, grpc_port, udp_port)
-        self.native_helper_spawn_attempted = True
+        starting = object()
+
+        def reserve_helper():
+            # A busy listener never reaches Popen. An uncertain spawn must
+            # block handover even if a different helper later exits.
+            with self._native_admission.lock:
+                if self._native_admission.fenced:
+                    raise RuntimeError("Configuration handover in progress")
+                self.native_helper_spawn_attempted = True
+                self._unreaped_probe_helpers.add(starting)
+
+        server = spawn_mavsdk_server(binary, grpc_port, udp_port, before_spawn=reserve_helper)
+        with self._native_admission.lock:
+            self._unreaped_probe_helpers.add(server.process)
+            self._unreaped_probe_helpers.remove(starting)
         try:
             timeout = safe_float(getattr(self.params, "LIVE_ARMABILITY_PROBE_CONNECT_TIMEOUT_SEC", 5.0), 5.0)
             deadline = time.monotonic() + timeout
@@ -1665,9 +1682,16 @@ class DroneAPIServer:
             await self._close_live_probe_server(server)
             raise
 
-    async def _close_live_probe_server(self, process):
+    async def _close_live_probe_server(self, server):
         """Drain the blocking child wait without abandoning it on cancellation."""
-        closing = asyncio.create_task(asyncio.to_thread(self._stop_live_probe_server, process))
+        def close_owned_helper():
+            self._stop_live_probe_server(server)
+            process = server.process
+            with self._native_admission.lock:
+                if process in self._unreaped_probe_helpers and process.returncode is not None:
+                    self._unreaped_probe_helpers.remove(process)
+
+        closing = asyncio.create_task(asyncio.to_thread(close_owned_helper))
         try:
             await asyncio.shield(closing)
         except asyncio.CancelledError:
@@ -2991,6 +3015,19 @@ class DroneAPIServer:
                             error_code=CommandErrorCode.INVALID_FORMAT.value, timestamp=timestamp)
                         return self._finalize_command_idempotency(idempotency_record, response,
                             phase="rejected", outcome="rejected")
+                # Hold can overtake a delayed Jog POST. Compare at installation,
+                # even if the intervening recovery process has already retired.
+                if (command.expected_move_owner is not None and command.expected_move_owner
+                        != (getattr(self.drone_config, "last_control_command_id", None) or "")):
+                    response = CommandAckResponse(
+                        status="rejected", command_id=command_id, hw_id=hw_id, pos_id=pos_id,
+                        current_state=current_state, mission_type=mission_type, trigger_time=trigger_time,
+                        message="Aircraft control changed. Review the aircraft before moving again.",
+                        error_code=CommandErrorCode.INVALID_STATE.value, timestamp=timestamp,
+                    )
+                    return self._finalize_command_idempotency(
+                        idempotency_record, response, phase="rejected", outcome="rejected",
+                    )
                 expected_control = command_data.get("expected_control_command_id")
                 if expected_control is not None and not self._conditional_takeoff_hold_ready(expected_control):
                     response = CommandAckResponse(status="rejected", command_id=command_id,
@@ -4043,12 +4080,11 @@ class DroneAPIServer:
                         await self._drone_state_publisher.send(updates, websocket, timeout=3.0, transform=compact)
                     else:
                         await self._drone_state_publisher.send(updates, websocket, timeout=3.0)
-            except SubscriberLimitExceeded:
-                await websocket.close(code=1013)
+            except (SubscriberLimitExceeded, asyncio.TimeoutError):
+                with suppress(WebSocketDisconnect):
+                    await websocket.close(code=1013)
             except WebSocketDisconnect:
                 logger.info(f"WebSocket client disconnected from {websocket.client.host}")
-            except asyncio.TimeoutError:
-                await websocket.close(code=1013)
             except Exception as e:
                 logger.error(f"WebSocket error: {e}")
             finally:
@@ -4064,12 +4100,11 @@ class DroneAPIServer:
                 async with self._swarm_state_publisher.subscribe() as updates:
                     await websocket.accept()
                     await self._swarm_state_publisher.send(updates, websocket, timeout=0.75)
-            except SubscriberLimitExceeded:
-                await websocket.close(code=1013)
+            except (SubscriberLimitExceeded, asyncio.TimeoutError):
+                with suppress(WebSocketDisconnect):
+                    await websocket.close(code=1013)
             except WebSocketDisconnect:
                 logger.info("Smart Swarm WebSocket client disconnected")
-            except asyncio.TimeoutError:
-                await websocket.close(code=1013)
             except Exception as exc:
                 logger.error(f"Smart Swarm WebSocket error: {exc}")
 
@@ -5017,6 +5052,22 @@ class DroneAPIServer:
         if mission_type == Mission.KILL_TERMINATE.value:
             return {'valid': True, 'message': 'Emergency command always allowed'}
 
+        if mission_type == Mission.PRECISION_MOVE.value:
+            # Check under the same transaction lock as install and process retirement.
+            # Launch detaches the command ID, so a vacant ID alone is insufficient.
+            setup = getattr(self.drone_config, "drone_setup", None)
+            conflicts = getattr(setup, "has_precision_move_conflict", None)
+            move_pending_or_running = (
+                current_state in {State.MISSION_READY.value, State.MISSION_EXECUTING.value}
+                and self.drone_config.mission == Mission.PRECISION_MOVE.value
+            )
+            if move_pending_or_running or (callable(conflicts) and conflicts() is True):
+                return {
+                    'valid': False,
+                    'message': 'Another movement is active. Wait for it to finish or use Hold.',
+                    'error_code': CommandErrorCode.ALREADY_EXECUTING.value,
+                }
+
         if current_state in {State.MISSION_READY.value, State.MISSION_EXECUTING.value}:
             allowed_during_active_mission = self._allowed_override_missions()
             if mission_type not in allowed_during_active_mission:
@@ -5269,7 +5320,7 @@ class DroneAPIServer:
         Keep the route envelope stable so GCS/UI/API consumers see one shape.
         """
         if self._native_context is not None:
-            return {"version": 1, "assignments": self._native_context.payload["swarm"]}
+            return {"version": 1, "assignments": self.drone_config.native_context.payload["swarm"]}
         path = Path(file_path)
         if path.suffix.lower() == ".json":
             payload = load_json(str(path))

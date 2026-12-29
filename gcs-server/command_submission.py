@@ -473,9 +473,9 @@ async def submit_tracked_command(
 
     if resolved_mission == deps.Mission.SMART_SWARM:
         from swarm_start_readiness import require_start_admissions, require_reference_admissions
-        if command.accept_swarm_readiness_advisories is not True:
-            await require_start_admissions(deps, actual_targets,
-                scoped=bool(command.smart_swarm and command.smart_swarm.reference_hw_ids))
+        scoped = bool(command.smart_swarm and command.smart_swarm.reference_hw_ids)
+        if command.accept_swarm_readiness_advisories is not True or scoped:
+            await require_start_admissions(deps, actual_targets, scoped=scoped)
         await require_reference_admissions(deps, command.smart_swarm.reference_hw_ids if command.smart_swarm else [])
 
     mission_type_int = resolved_mission.value

@@ -21,7 +21,7 @@ export default function LogExportDialog({ sessions, selectedSession, filters, on
     } catch (failure) { setError(logError(failure)); }
     finally { lock.current = false; setBusy(false); }
   };
-  return <ConfirmDialog appearance="console" open title={`Export ${scope.scopeLabel} sessions`} busy={busy} cancelLabel="Close" confirmLabel={requested ? 'Download again' : 'Prepare export'} onCancel={onClose} onConfirm={submit} confirmDisabled={!ids.length}
+  return <ConfirmDialog appearance="console" open title={`Export ${scope.scopeLabel} sessions`} busy={busy} busyLabel="Preparing export…" cancelLabel="Close" confirmLabel={requested ? 'Download again' : 'Prepare export'} onCancel={onClose} onConfirm={submit} confirmDisabled={!ids.length}
     message={<div className="logs-export"><fieldset disabled={busy}><legend>Coverage</legend><label className="logs-check"><input type="radio" checked={mode === 'whole'} onChange={() => setMode('whole')} />Whole selected sessions · all severities, no view filters</label>
       <label className="logs-check"><input type="radio" checked={mode === 'filtered'} onChange={() => setMode('filtered')} />Current filters · all matching records, not only this page</label></fieldset>
       {mode === 'filtered' && <dl className="logs-facts">{Object.entries(scope.filters).filter(([, value]) => value).map(([key, value]) => <React.Fragment key={key}><dt>{key}</dt><dd>{value}</dd></React.Fragment>)}</dl>}

@@ -1,3 +1,4 @@
+import { ActionButton } from '../ui/ActionButton';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { FiHardDrive, FiX } from 'react-icons/fi';
 import { ActionIconButton } from '../ui';
@@ -209,7 +210,7 @@ export function UlogTransferCenter({ userRole }) {
           </div>
           {summary.busy && <p role="status">Reading summary…</p>}
           {summary.error && <div role="alert"><p>{summary.error}</p>
-            <button type="button" className="operator-button operator-button--ghost" onClick={transfers.retrySummary}>Retry summary</button>
+            <ActionButton pendingLabel="Checking…" type="button" className="operator-button operator-button--ghost" onClick={transfers.retrySummary}>Retry summary</ActionButton>
           </div>}
           {summary.data && <UlogSummary summary={summary.data} />}
         </section>}

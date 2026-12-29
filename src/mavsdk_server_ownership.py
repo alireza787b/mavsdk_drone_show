@@ -162,7 +162,7 @@ class OwnedMavsdkServer:
                 self._claims.clear()
 
 
-def spawn_mavsdk_server(binary, grpc_port, udp_port, *, logger=None):
+def spawn_mavsdk_server(binary, grpc_port, udp_port, *, logger=None, before_spawn=None):
     """Claim the connection before spawning and leave foreign listeners intact."""
     loop = asyncio.get_running_loop() if logger is not None else None
     endpoints = _server_endpoints(grpc_port, udp_port)
@@ -185,6 +185,8 @@ def spawn_mavsdk_server(binary, grpc_port, udp_port, *, logger=None):
         path = Path(binary).resolve(strict=True)
         executable = _file_identity(path)
         output = subprocess.PIPE if logger is not None else subprocess.DEVNULL
+        if before_spawn is not None:
+            before_spawn()
         process = subprocess.Popen(
             [str(path), "-p", str(grpc_port), udp_listen_url(udp_port)],
             stdout=output, stderr=output,

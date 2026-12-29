@@ -54,13 +54,15 @@ class SwarmAssignmentCache:
                         else (previous.revision + 1 if previous else 1))
             self._runtime = AssignmentRevision(encoded, revision, self._clock())
 
-    def snapshot(self):
+    def snapshot(self, *, managed_saved=None):
         with self._lock:
             revision = self._saved
             if self._runtime is not None:
                 age = self._clock() - self._runtime.installed_monotonic
                 if 0 <= age <= self._runtime_cache_ttl:
                     revision = self._runtime
+            if revision is self._saved and managed_saved is not None:
+                return managed_saved
         return json.loads(revision.payload)
 
     @property

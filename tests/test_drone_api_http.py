@@ -14,7 +14,7 @@ from contextlib import asynccontextmanager
 from unittest.mock import AsyncMock, Mock
 from src.command_installation import CommandInstallationRejected, CommandInstallationResult
 from src.command_contract import DroneCommandRequest
-from src.enums import Mission, State
+from src.enums import CommandErrorCode, Mission, State
 from src.launch_preparation_protocol import (
     LAUNCH_PREPARATION_TOKEN_HEADER,
     LaunchPreparationBinding,
@@ -806,7 +806,7 @@ class TestDroneState:
         mock_params.DEFAULT_GRPC_PORT = 50040
         mock_params.mavsdk_port = 14540
         mock_params.LIVE_ARMABILITY_PROBE_TIMEOUT_SEC = 6.0
-        fake_process = Mock(spec=["require_ready"])
+        fake_process = Mock(spec=["require_ready", "process"])
         captured = {}
         clock = {"seconds": 1.0}
         monkeypatch.setattr(drone_api_server, "time", Mock(
@@ -1900,6 +1900,73 @@ class TestCommands:
         mock_drone_communicator.process_command.assert_called_once()
         call_args = mock_drone_communicator.process_command.call_args[0][0]
         assert call_args["precision_move"]["frame"] == "body"
+
+    @pytest.mark.parametrize("state", [State.MISSION_READY, State.MISSION_EXECUTING])
+    def test_overlapping_jog_rejected_without_replacing_owner(
+        self, state, test_client, mock_drone_communicator, mock_drone_config,
+    ):
+        _set_fresh_airborne_state(mock_drone_config)
+        mock_drone_config.drone_setup._report_execution_to_gcs = AsyncMock()
+        path = "/api/v1/drone/commands"
+        up = {
+            "command_id": "jog-up", "mission_type": Mission.PRECISION_MOVE.value, "trigger_time": 0,
+            "precision_move": {"frame": "body", "translation_m": {"up": 5}},
+        }
+        forward = {**up, "command_id": "jog-forward",
+                   "precision_move": {"frame": "body", "translation_m": {"forward": 5}}}
+        mock_drone_config.state = State.MISSION_EXECUTING.value
+        mock_drone_config.mission = Mission.SMART_SWARM.value
+        assert test_client.post(path, json=up).json()["status"] == "accepted"
+        mock_drone_config.state = state.value
+        if state is State.MISSION_EXECUTING:
+            mock_drone_config.current_command_id = None  # detached at process launch
+        assert test_client.post(path, json=up).json()["replayed"] is True
+        conflict = test_client.post(path, json=forward).json()
+        assert conflict["status"] == "rejected"
+        assert conflict["error_code"] == CommandErrorCode.ALREADY_EXECUTING.value
+        assert mock_drone_config.last_control_command_id == "jog-up"
+        assert mock_drone_config.state == state.value
+        assert mock_drone_config.current_command_id == ("jog-up" if state is State.MISSION_READY else None)
+        mock_drone_communicator.process_command.assert_called_once()
+
+        hold = {"command_id": "hold", "mission_type": Mission.HOLD.value, "trigger_time": 0}
+        assert test_client.post(path, json=hold).json()["status"] == "accepted"
+        mock_drone_config.state = State.IDLE.value
+        mock_drone_config.mission = Mission.NONE.value
+        mock_drone_config.current_command_id = None
+        replay = test_client.post(path, json=forward).json()
+        assert replay["status"] == "rejected" and replay["replayed"] is True
+        assert test_client.post(path, json={**forward, "command_id": "new-tap"}).json()["status"] == "accepted"
+        assert mock_drone_communicator.process_command.call_count == 3
+
+    @pytest.mark.parametrize("previous", ["", "leader-session"])
+    def test_delayed_jog_cannot_replace_newer_hold(
+        self, previous, test_client, mock_drone_communicator, mock_drone_config,
+    ):
+        _set_fresh_airborne_state(mock_drone_config)
+        path = "/api/v1/drone/commands"
+        mock_drone_config.last_control_command_id = previous or None
+        move = {
+            "command_id": "delayed", "mission_type": Mission.PRECISION_MOVE.value,
+            "expected_move_owner": previous,
+            "precision_move": {"frame": "body", "translation_m": {"up": 5}},
+        }
+        hold = {"command_id": "hold", "mission_type": Mission.HOLD.value}
+        assert test_client.post(path, json=hold).json()["status"] == "accepted"
+        rejected = test_client.post(path, json=move).json()
+        assert rejected["status"] == "rejected"
+        assert rejected["error_code"] == CommandErrorCode.INVALID_STATE.value
+        assert mock_drone_config.last_control_command_id == "hold"
+        assert mock_drone_config.current_command_id == "hold"
+        mock_drone_communicator.process_command.assert_called_once()
+        mock_drone_config.state = State.IDLE.value
+        mock_drone_config.mission = Mission.NONE.value
+        mock_drone_config.current_command_id = None
+        assert test_client.post(path, json=move).json()["replayed"] is True
+        assert test_client.post(path, json={**move, "command_id": "stale"}).json()["status"] == "rejected"
+        fresh = {**move, "command_id": "fresh", "expected_move_owner": "hold"}
+        assert test_client.post(path, json=fresh).json()["status"] == "accepted"
+        assert mock_drone_communicator.process_command.call_count == 2
 
     def test_send_precision_move_requires_zero_trigger(self, test_client, mock_drone_communicator):
         response = test_client.post(

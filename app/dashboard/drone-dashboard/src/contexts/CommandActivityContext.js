@@ -9,11 +9,11 @@ import React, {
 } from 'react';
 import PropTypes from 'prop-types';
 
+import useCommandNotifications from '../hooks/useCommandNotifications';
 import { getActiveCommands, getRecentCommands } from '../services/droneApiService';
 import { buildLifecycleSnapshotFromStatus } from '../utilities/commandLifecycleFeedback';
 
 const CommandActivityContext = createContext(null);
-const resultKey = snapshot => JSON.stringify([snapshot.commandId, snapshot.outcome, snapshot.trackingIssue]);
 const MAX_COMMAND_MONITORS = 8;
 const MAX_COMMAND_HISTORY = 50;
 const MAX_DISMISSED_COMMAND_IDS = 64;
@@ -41,23 +41,24 @@ function mergeSnapshots(previousMonitors, incomingSnapshots, limit = MAX_COMMAND
     return previousMonitors;
   }
 
-  let next = [...previousMonitors];
+  let next = previousMonitors;
 
   normalizedSnapshots.forEach((snapshot) => {
     const existing = next.find((item) => item.commandId === snapshot.commandId);
-    if (existing && ((existing.isTerminal && !snapshot.isTerminal)
-      || Number(existing.updatedAtMs || 0) > Number(snapshot.updatedAtMs || 0))) {
-      return;
-    }
+    if (existing === snapshot || (existing?.isTerminal && !snapshot.isTerminal)) return;
+    // Receipt creation uses the browser clock when the server omits its
+    // timestamp. A journal status takes precedence over that local receipt.
+    if (existing?.phase && (!snapshot.phase || existing.updatedAtMs > snapshot.updatedAtMs)) return;
 
     const merged = existing ? { ...existing, ...snapshot } : snapshot;
+    if (existing?.originPath) merged.commandLabel = existing.commandLabel;
     next = [
       merged,
       ...next.filter((item) => item.commandId !== snapshot.commandId),
     ];
   });
 
-  return sortCommandMonitors(next).slice(0, limit);
+  return next === previousMonitors ? next : sortCommandMonitors(next).slice(0, limit);
 }
 
 export const useCommandActivity = () => {
@@ -68,25 +69,25 @@ export const useCommandActivity = () => {
   return context;
 };
 
-export const CommandActivityProvider = ({ children }) => {
+export const CommandActivityProvider = ({ children, scope }) => {
   const [commandMonitors, setCommandMonitors] = useState([]);
   const [commandHistory, setCommandHistory] = useState([]);
   const [activeObservation, setActiveObservation] = useState(null);
-  const [seenResults, setSeenResults] = useState(new Set());
-  const sessionIds = useRef(new Set());
+  const { track, newResults, clearResults } = useCommandNotifications(scope, commandHistory);
   const commandMonitorsRef = useRef(commandMonitors);
   const dismissedCommandIdsRef = useRef(new Set());
+  const lastCallback = useRef(null);
 
   const mergeCommandMonitors = useCallback((snapshots, source) => {
+    // Final status and completion callbacks share the same immutable snapshot.
+    if (source !== 'poll') {
+      if (lastCallback.current === snapshots) return;
+      lastCallback.current = snapshots;
+    }
     const reported = Array.isArray(snapshots) ? snapshots : [snapshots];
-    // A terminal record fetched from the journal is new only after local tracking
-    // or an active observation. Browser and GCS clocks need not agree.
-    for (const snapshot of reported) {
-      if (!snapshot?.commandId || (source === 'poll' && snapshot.isTerminal)) continue;
-      const ids = sessionIds.current;
-      ids.delete(snapshot.commandId);
-      ids.add(snapshot.commandId);
-      if (ids.size > MAX_COMMAND_HISTORY + MAX_COMMAND_MONITORS) ids.delete(ids.values().next().value);
+    // A historical journal entry on its own must not announce an old flight.
+    for (const row of reported) {
+      if (row?.commandId && (source !== 'poll' || !row.isTerminal)) track(row);
     }
     const terminal = reported.filter((snapshot) => snapshot?.commandId && snapshot.isTerminal);
     if (terminal.length) setCommandHistory((previous) => mergeSnapshots(previous, terminal, MAX_COMMAND_HISTORY));
@@ -99,7 +100,7 @@ export const CommandActivityProvider = ({ children }) => {
       return;
     }
     setCommandMonitors((previous) => mergeSnapshots(previous, incoming));
-  }, []);
+  }, [track]);
 
   useEffect(() => {
     commandMonitorsRef.current = commandMonitors;
@@ -166,18 +167,6 @@ export const CommandActivityProvider = ({ children }) => {
       mergeCommandMonitors(snapshots, 'poll');
     };
 
-    const hydrateCommandMonitors = async () => {
-      try {
-        const [activeSnapshots, recentSnapshots] = await Promise.all([
-          fetchActiveSnapshots(),
-          fetchRecentSnapshots(),
-        ]);
-        mergeIfLive([...activeSnapshots, ...recentSnapshots]);
-      } catch (error) {
-        console.error('Failed to hydrate command monitors', error);
-      }
-    };
-
     const refreshActiveCommandMonitors = async () => {
       try {
         const activeSnapshots = await fetchActiveSnapshots();
@@ -211,7 +200,9 @@ export const CommandActivityProvider = ({ children }) => {
       }
     };
 
-    hydrateCommandMonitors();
+    // Neither initial request should gate the other when one source is slow.
+    void refreshActiveCommandMonitors();
+    void refreshRecentCommandMonitors();
     const activeInterval = setInterval(() => {
       if (!activePending && !document.hidden) void refreshActiveCommandMonitors();
     }, ACTIVE_COMMAND_REFRESH_MS);
@@ -242,11 +233,6 @@ export const CommandActivityProvider = ({ children }) => {
     onTrackingComplete: mergeCommandMonitors,
     onTrackingUnavailable: mergeCommandMonitors,
   }), [mergeCommandMonitors]);
-
-  const newResults = useMemo(() => commandHistory.filter(row =>
-    sessionIds.current.has(row.commandId) && !seenResults.has(resultKey(row))), [commandHistory, seenResults]);
-  const clearResults = useCallback(rows => setSeenResults(previous =>
-    new Set([...previous, ...rows.map(resultKey)].slice(-MAX_DISMISSED_COMMAND_IDS))), []);
 
   const value = useMemo(() => ({
     newResults, clearResults,
@@ -279,6 +265,7 @@ export const CommandActivityProvider = ({ children }) => {
 
 CommandActivityProvider.propTypes = {
   children: PropTypes.node.isRequired,
+  scope: PropTypes.string,
 };
 
 export default CommandActivityContext;

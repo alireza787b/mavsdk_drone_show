@@ -7,6 +7,8 @@ import { mergeAircraftDraft, mergeFleetDraft } from '../utilities/stationFleetDr
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 
 // Components
+import { ActionButton } from '../components/ui/ActionButton';
+import { AircraftMenuProvider } from '../components/AircraftMenu';
 import DroneConfigCard from '../components/DroneConfigCard';
 import ControlButtons from '../components/ControlButtons';
 import MissionLayout from '../components/MissionLayout';
@@ -111,6 +113,7 @@ const StationConfig = ({ onProjects }) => {
 
   // UI & Loading
   const [loading, setLoading] = useState(false);
+  const [validating, setValidating] = useState(false);
 
   // Save Review Dialog
   const [showSaveReviewDialog, setShowSaveReviewDialog] = useState(false);
@@ -346,7 +349,7 @@ const StationConfig = ({ onProjects }) => {
 
   const handleRevertChangesWrapper = () => {
     const generation = ++readbacks.current.next;
-    handleRevertChanges((rows, etag) => {
+    return handleRevertChanges((rows, etag) => {
       if (receiveReadback(rows, etag, generation, configData)) {
         setEditingDrone(current => current === editingDrone ? null : current);
         toast.info('Unsaved station changes reverted.');
@@ -365,7 +368,7 @@ const StationConfig = ({ onProjects }) => {
     }
     try {
       // Step 1: Validate configuration and get report
-      const report = await validateConfigWithBackend(configData, setLoading);
+      const report = await validateConfigWithBackend(configData, setValidating);
 
       // Step 2: Show review dialog with validation report
       setReviewedConfig({ rows: configData, etag: fleet.etag });
@@ -768,6 +771,7 @@ const StationConfig = ({ onProjects }) => {
   // -----------------------------------------------------
   // Render
   // -----------------------------------------------------
+  const navigationLocked = Boolean(editingDrone || loading || validating || !isEqual(fleet.saved, configData));
   return (
     <PageShell
       className="mission-config-container operator-console"
@@ -792,6 +796,7 @@ const StationConfig = ({ onProjects }) => {
       <MissionConfigToolbar
         headline={missionWorkspaceHeadline}
         loading={loading}
+        validating={validating}
         onSave={handleSaveChangesToServerWrapper}
         onEnroll={() => openFleetEnrollment()}
         searchValue={missionConfigSearch}
@@ -901,51 +906,54 @@ const StationConfig = ({ onProjects }) => {
               {filteredConfigData.length} visible
             </span>
           </div>
-          {filteredConfigData.length > 0 ? (
-            filteredConfigData.map((drone) => (
-              <div
-                key={drone.hw_id}
-                className={`mission-config-aircraft${normalizeComparableId(editingDroneId) === normalizeComparableId(drone.hw_id) ? ' is-editing' : ''}`}
-                id={`mission-config-drone-${drone.hw_id}`}
-                ref={(node) => {
-                  const normalizedHwId = normalizeComparableId(drone.hw_id);
-                  if (!normalizedHwId) {
-                    return;
-                  }
+          <AircraftMenuProvider rowMenus scope="station" members={filteredConfigData}>
+            {filteredConfigData.length > 0 ? (
+              filteredConfigData.map((drone) => (
+                <div
+                  key={drone.hw_id}
+                  className={`mission-config-aircraft${normalizeComparableId(editingDroneId) === normalizeComparableId(drone.hw_id) ? ' is-editing' : ''}`}
+                  id={`mission-config-drone-${drone.hw_id}`}
+                  ref={(node) => {
+                    const normalizedHwId = normalizeComparableId(drone.hw_id);
+                    if (!normalizedHwId) {
+                      return;
+                    }
 
-                  if (node) {
-                    cardRefs.current[normalizedHwId] = node;
-                  } else {
-                    delete cardRefs.current[normalizedHwId];
-                  }
-                }}
-              >
-                <DroneConfigCard
-                  drone={drone.hw_id === editingDroneId ? editingDrone : drone}
-                  gitStatus={gitStatusData[drone.hw_id] || null}
-                  gcsGitStatus={gcsGitStatus}
-                  configData={configData}
-                  availableHwIds={availableHwIds}
-                  editingDroneId={editingDroneId}
-                  setEditingDroneId={id => setEditingDrone(id ? drone : null)}
-                  saveChanges={saveChanges}
-                  removeDrone={removeDrone}
-                  onReplace={(hwId) => openFleetEnrollment({ replaceTargetHwId: hwId })}
-                  networkInfo={
-                    networkInfo.find(
-                      (info) => normalizeComparableId(info.hw_id) === normalizeComparableId(drone.hw_id)
-                    )
-                  }
-                  heartbeatData={heartbeats[drone.hw_id] || null}
-                />
-              </div>
-            ))
-          ) : (
-            <EmptyState
-              title="No matching assignments"
-              detail="Clear search, issue focus, or cluster scope to widen the assignment wall."
-            />
-          )}
+                    if (node) {
+                      cardRefs.current[normalizedHwId] = node;
+                    } else {
+                      delete cardRefs.current[normalizedHwId];
+                    }
+                  }}
+                >
+                  <DroneConfigCard
+                    drone={drone.hw_id === editingDroneId ? editingDrone : drone}
+                    gitStatus={gitStatusData[drone.hw_id] || null}
+                    gcsGitStatus={gcsGitStatus}
+                    configData={configData}
+                    availableHwIds={availableHwIds}
+                    editingDroneId={editingDroneId}
+                    setEditingDroneId={id => setEditingDrone(id ? drone : null)}
+                    saveChanges={saveChanges}
+                    removeDrone={removeDrone}
+                    navigationLocked={navigationLocked}
+                    onReplace={(hwId) => openFleetEnrollment({ replaceTargetHwId: hwId })}
+                    networkInfo={
+                      networkInfo.find(
+                        (info) => normalizeComparableId(info.hw_id) === normalizeComparableId(drone.hw_id)
+                      )
+                    }
+                    heartbeatData={heartbeats[drone.hw_id] || null}
+                  />
+                </div>
+              ))
+            ) : (
+              <EmptyState
+                title="No matching assignments"
+                detail="Clear search, issue focus, or cluster scope to widen the assignment wall."
+              />
+            )}
+          </AircraftMenuProvider>
         </div>
 
       </div>
@@ -1047,7 +1055,7 @@ export default function MissionConfig({ runtimeStatus }) {
       onStation={() => setParams({ station: '1' })} />
       : runtimeStatus?.error || (runtimeStatus?.raw && !storeReady)
         ? <p className="project-feedback" role="status">Project storage unavailable.
-          <button type="button" className="project-action" onClick={() => runtimeStatus.refresh()}>Retry</button>
+          <ActionButton pendingLabel="Checking…" className="project-action" onClick={() => runtimeStatus.refresh()}>Retry</ActionButton>
           <button type="button" className="project-action" onClick={() => setParams({ station: '1' })}>Inspect station settings</button>
         </p>
         : <p role="status">Opening project storage…</p>}

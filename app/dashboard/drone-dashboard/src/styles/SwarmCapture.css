@@ -68,3 +68,38 @@
 }
 
 .swarm-capture__unchanged .info-hint__button { color:var(--color-warning); }
+
+.swarm-capture__scope, .swarm-capture__edit { min-width:0; border:0; margin:0; padding:0; }
+.swarm-capture__options, .swarm-capture-offsets { display:grid; min-width:0; gap:var(--spacing-sm); }
+.swarm-capture__options { align-content:start; }
+.swarm-capture__body, .swarm-capture__settings, .capture-height-choices { min-width:0; }
+.swarm-capture__adjust summary { flex-wrap:wrap; }
+.swarm-capture-offsets__fields { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:var(--spacing-sm); }
+.swarm-capture-offsets__fields input { box-sizing:border-box; font-variant-numeric:tabular-nums; }
+.swarm-capture-offsets__actions { display:flex; flex-wrap:wrap; gap:var(--spacing-sm); }
+.swarm-capture-offsets__actions button { padding-inline:var(--spacing-sm); }
+.capture-scene__aircraft[data-draggable] { cursor:move; }
+.capture-scene__instruction { padding:var(--spacing-xs) var(--spacing-sm); }
+@media(min-width:950px) {
+  .swarm-capture:has(.swarm-capture__adjust[open]) { grid-template-columns:minmax(0,1fr) minmax(0,26rem); gap:var(--spacing-sm) var(--spacing-base); }
+  .swarm-capture > * { grid-column:1/-1; }
+  .swarm-capture:has(.swarm-capture__adjust[open]) .swarm-capture__body { grid-column:1; }
+  .swarm-capture:has(.swarm-capture__adjust[open]) .swarm-capture__options { grid-column:2; grid-row:2; }
+  .swarm-capture:has(.swarm-capture__scope):has(.swarm-capture__adjust[open]) .swarm-capture__options { grid-row:3; }
+  .swarm-capture:has(.swarm-capture__adjust[open]) .capture-scene>svg { height:clamp(240px,45dvh,420px); }
+  .swarm-capture:has(.swarm-capture__adjust[open]) .capture-height-choices>label { flex-direction:column; gap:0; }
+  .swarm-capture:has(.swarm-capture__adjust[open]) .capture-height-choices__check { position:absolute; top:4px; right:4px; }
+}
+@media(max-width:540px) {
+  .swarm-capture .capture-scene__toolbar { flex-wrap:wrap; gap:0; }
+  .swarm-capture .capture-scene__toolbar button { padding-inline:var(--spacing-xs); }
+  .swarm-capture .capture-scene__toolbar [role=group]:last-child { margin-left:auto; }
+  .swarm-capture-offsets__fields label { min-width:0; }
+  .swarm-capture-offsets__fields label input[type=number] { padding-inline:var(--spacing-xs); }
+}
+
+@media (min-width:950px) and (max-height:900px) {
+  .swarm-capture__settings, .swarm-capture__settings>fieldset { padding-block:0; }
+  .swarm-capture:has(.swarm-capture__adjust[open]) .capture-scene>svg { height:clamp(210px,41dvh,360px); }
+  .swarm-capture:has(.swarm-capture__adjust[open]) .capture-height-choices>label { flex-direction:row; }
+}

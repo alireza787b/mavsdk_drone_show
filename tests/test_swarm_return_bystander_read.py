@@ -91,6 +91,7 @@ async def test_unknown_follower_control_is_bounded_at_landing(monkeypatch, tmp_p
         assert final['state'] == 'completed'
         assert calls[1].mission_type == 101 and calls[1].target_drone_ids == ids
     else:
-        assert final['state'] == 'stopped' and 'H2 · landing control unconfirmed' in final['message']
+        assert final['state'] == 'stopped' and 'Landing unconfirmed · D2' in final['message']
         assert all('2' not in call.target_drone_ids for call in calls)
-        assert not any(c.mission_type == 101 for c in calls)
+        assert [c.target_drone_ids for c in calls if c.mission_type == 101] == [['1', '3']]
+        assert final['aircraft_states']['2'] == 'unconfirmed'

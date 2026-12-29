@@ -1,3 +1,4 @@
+import { ActionButton } from '../components/ui/ActionButton';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   FaBroadcastTower,
@@ -509,7 +510,7 @@ export function SidecarStatusTable({ rows, selected, includeUnreachable, itemKin
   );
 }
 
-function SidecarProfileDialog({ config, table, dialog, closeDialog, exportBaseline, loading, modalError, editNetwork }) {
+function SidecarProfileDialog({ config, table, dialog, closeDialog, exportBaseline, loading, exporting, modalError, editNetwork }) {
   if (dialog?.type === 'baseline') {
     const editableWifi = table?.baseline?.editable && config.itemKind === 'wifi';
     return (
@@ -538,9 +539,9 @@ function SidecarProfileDialog({ config, table, dialog, closeDialog, exportBaseli
             </button>
           )}
           {table?.baseline?.present && (
-            <button type="button" onClick={exportBaseline} disabled={loading}>
+            <ActionButton phase={exporting ? 'checking' : 'idle'} checkingLabel="Preparing export…" onClick={exportBaseline} disabled={loading}>
               <FaFileExport aria-hidden="true" /> Export profile
-            </button>
+            </ActionButton>
           )}
         </div>
       </Modal>
@@ -756,11 +757,11 @@ function DryRunApplyDialog({
             <label><input type="checkbox" checked={allowPartial} onChange={(event) => setAllowPartial(event.target.checked)} /> Apply to ready aircraft only</label>
           )}
           <input value={confirmText} onChange={(event) => setConfirmText(event.target.value)} placeholder="Preview token" aria-label="Type preview confirmation token" />
-          <button type="button" onClick={isPolicy ? onApplyPolicy : onApplyReconcile} disabled={loading || !canConfirmApply}>
+          <ActionButton phase={loading ? 'pending' : 'idle'} pendingLabel={isPolicy ? 'Saving mode…' : 'Applying settings…'}
+            onClick={isPolicy ? onApplyPolicy : onApplyReconcile} disabled={!canConfirmApply}>
             <FaCheckCircle aria-hidden="true" />
-            {loading ? <span role="status">{isPolicy ? 'Saving mode…' : 'Applying settings…'}</span>
-              : (isPolicy ? 'Save mode' : 'Apply settings')}
-          </button>
+            {isPolicy ? 'Save mode' : 'Apply settings'}
+          </ActionButton>
         </div>
       )}
     </Modal>
@@ -794,6 +795,7 @@ export default function FleetOpsSidecarPage({ config = SMART_WIFI_SIDECAR_CONFIG
   const [error, setError] = useState('');
   const [modalError, setModalError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [operation, setOperation] = useState('');
   const [notice, setNotice] = useState('');
   const importInput = useRef(null);
 
@@ -804,6 +806,7 @@ export default function FleetOpsSidecarPage({ config = SMART_WIFI_SIDECAR_CONFIG
   );
 
   const load = async () => {
+    setOperation('refresh');
     setLoading(true);
     setError('');
     try {
@@ -812,6 +815,7 @@ export default function FleetOpsSidecarPage({ config = SMART_WIFI_SIDECAR_CONFIG
     } catch (err) {
       setError(errorMessage(err, 'Failed to load Fleet Ops sidecar table.'));
     } finally {
+      setOperation('');
       setLoading(false);
     }
   };
@@ -861,7 +865,8 @@ export default function FleetOpsSidecarPage({ config = SMART_WIFI_SIDECAR_CONFIG
     ));
   };
 
-  const runAction = async (handler, receiptKind) => {
+  const runAction = async (handler, receiptKind, name) => {
+    setOperation(name);
     setLoading(true);
     setError('');
     setModalError('');
@@ -873,12 +878,17 @@ export default function FleetOpsSidecarPage({ config = SMART_WIFI_SIDECAR_CONFIG
       resetConfirmation();
       await load();
     } catch (err) {
-      if (dialog) {
+      const status = err?.response?.status;
+      if (receiptKind && (!status || status === 408 || status >= 500)) {
+        setDialog(null);
+        setError('Apply outcome unconfirmed. Refresh the aircraft profiles and check their current settings before making a new review.');
+      } else if (dialog) {
         setModalError(errorMessage(err, 'Fleet Ops action failed.'));
       } else {
         setError(errorMessage(err, 'Fleet Ops action failed.'));
       }
     } finally {
+      setOperation('');
       setLoading(false);
     }
   };
@@ -895,7 +905,7 @@ export default function FleetOpsSidecarPage({ config = SMART_WIFI_SIDECAR_CONFIG
       throw new Error('Reconcile is only available for fleet-merge or fleet-strict modes. Use policy preview to change observe/local posture.');
     }
     return dryRunFleetSidecarReconcileResponse(sidecar, { node_ids: selected, mode });
-  });
+  }, undefined, 'review-settings');
 
   const applyReconcile = () => runAction(async () => {
     if (!job?.job_id || job.kind !== 'reconcile-dry-run') {
@@ -921,7 +931,7 @@ export default function FleetOpsSidecarPage({ config = SMART_WIFI_SIDECAR_CONFIG
   const dryRunPolicy = () => runAction(async () => {
     requireSelection();
     return dryRunFleetSidecarPolicyResponse(sidecar, { node_ids: selected, mode });
-  });
+  }, undefined, 'review-mode');
 
   const applyPolicy = () => runAction(async () => {
     if (!job?.job_id || job.kind !== 'policy-dry-run') {
@@ -1026,6 +1036,7 @@ export default function FleetOpsSidecarPage({ config = SMART_WIFI_SIDECAR_CONFIG
   };
 
   const exportBaseline = async () => {
+    setOperation('export');
     setLoading(true);
     setModalError('');
     try {
@@ -1034,6 +1045,7 @@ export default function FleetOpsSidecarPage({ config = SMART_WIFI_SIDECAR_CONFIG
     } catch (err) {
       setModalError(errorMessage(err, 'Could not export fleet settings.'));
     } finally {
+      setOperation('');
       setLoading(false);
     }
   };
@@ -1051,7 +1063,7 @@ export default function FleetOpsSidecarPage({ config = SMART_WIFI_SIDECAR_CONFIG
         </div>
         <div className="fleet-sidecar__header-actions">
           <DocsLink route={docsRoute} compact />
-          <button type="button" onClick={load} disabled={loading}><FaRedo aria-hidden="true" /> Refresh</button>
+          <ActionButton phase={operation === 'refresh' ? 'checking' : 'idle'} checkingLabel="Refreshing…" onClick={load} disabled={loading}><FaRedo aria-hidden="true" /> Refresh</ActionButton>
         </div>
       </header>
 
@@ -1074,15 +1086,15 @@ export default function FleetOpsSidecarPage({ config = SMART_WIFI_SIDECAR_CONFIG
         {selectedRows.length > 0 && <>
           <PolicyModeDialog mode={mode} setMode={setMode} modes={modes} />
           <button type="button" onClick={openPromoteDialog} disabled={loading || selected.length !== 1}><FaFileExport aria-hidden="true" /> Copy from aircraft</button>
-          <button
-            type="button"
+          <ActionButton phase={operation === 'review-settings' ? 'checking' : 'idle'} checkingLabel="Reviewing…"
             onClick={dryRunReconcile}
             disabled={reconcileDisabled}
             title={isReconcileMode(mode) ? 'Review settings for selected aircraft' : 'Use Review mode to allow fleet changes.'}
           >
             <FaProjectDiagram aria-hidden="true" /> Review settings
-          </button>
-          <button type="button" onClick={dryRunPolicy} disabled={loading || !selected.length}><FaClipboardCheck aria-hidden="true" /> Review mode</button>
+          </ActionButton>
+          <ActionButton phase={operation === 'review-mode' ? 'checking' : 'idle'} checkingLabel="Reviewing…"
+            onClick={dryRunPolicy} disabled={loading || !selected.length}><FaClipboardCheck aria-hidden="true" /> Review mode</ActionButton>
         </>}
         <details className="fleet-sidecar__more">
           <summary>Advanced</summary>
@@ -1118,7 +1130,7 @@ export default function FleetOpsSidecarPage({ config = SMART_WIFI_SIDECAR_CONFIG
       />
 
       <SidecarProfileDialog config={config} table={table} dialog={dialog} closeDialog={closeDialog}
-        exportBaseline={exportBaseline} loading={loading} modalError={modalError}
+        exportBaseline={exportBaseline} exporting={operation === 'export'} loading={loading} modalError={modalError}
         editNetwork={(network) => { setModalError(''); setDialog({ type: 'edit-network', network }); }} />
 
       {dialog?.type === 'edit-network' && (
@@ -1140,9 +1152,9 @@ export default function FleetOpsSidecarPage({ config = SMART_WIFI_SIDECAR_CONFIG
             ]}
           />
           <div className="fleet-sidecar__confirm">
-            <button type="button" onClick={confirmPromoteDraft} disabled={loading}>
+            <ActionButton phase={loading ? 'checking' : 'idle'} checkingLabel="Reading aircraft…" onClick={confirmPromoteDraft}>
               <FaFileExport aria-hidden="true" /> Generate Draft
-            </button>
+            </ActionButton>
           </div>
         </Modal>
       )}
@@ -1169,7 +1181,7 @@ export default function FleetOpsSidecarPage({ config = SMART_WIFI_SIDECAR_CONFIG
 
       {dialog?.type === 'baseline-review' && (
         <ConfirmDialog open appearance="console" title="Review fleet profile"
-          confirmLabel="Save fleet settings" onConfirm={saveBaseline} busy={loading}
+          confirmLabel="Save fleet settings" onConfirm={saveBaseline} busy={loading} busyLabel="Saving profile…"
           cancelLabel="Cancel" onCancel={closeDialog}
           message={<>
             {modalError && <p role="alert">{modalError}</p>}

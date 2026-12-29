@@ -48,12 +48,14 @@ export function swarmNodeStatus(member, node, { stale = false, hasSession = fals
     return { label: 'Holding · waiting for leader', tone: 'warning', symbol: 'Ⅱ' };
   }
   const phases = {
-    active: ['Following', 'success', '✓'], tracking: ['Following', 'success', '✓'],
-    acquiring: ['Joining', 'info', '↗'], recovering: ['Joining', 'info', '↗'], settling: ['Settling', 'info', '↗'],
+    ready: ['Joining', 'info', '↗'], active: ['Following', 'success', '✓'], tracking: ['Following', 'success', '✓'],
+    acquiring: ['Joining', 'info', '↗'], recovering: ['Joining', 'info', '↗'], settling: ['Joining', 'info', '↗'],
     tracking_degraded: ['Data delayed', 'warning', '!'], holding: ['Paused', 'warning', 'Ⅱ'],
     takeover: ['Pilot control', 'info', 'Ⅱ'], stopped: ['Stopped', 'neutral', '—'],
     failed: ['Failed', 'danger', '!'],
   };
   const [label, tone, symbol] = phases[node.phase] || ['Unconfirmed', 'warning', '?'];
-  return { label: label === 'Following' && String(member.follow) === '0' ? 'Leading' : label, tone, symbol };
+  const tracking = ['active', 'tracking'].includes(node.phase);
+  return { label: tracking && String(member.follow) === '0' ? 'Leading' : label, tone, symbol,
+    ...(tracking && { tracking: true }) };
 }

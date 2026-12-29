@@ -9,7 +9,7 @@ test('one aircraft dropout retains its row through grace while another native ch
     const statuses = { '1': { label: 'Airborne · Leading' }, '3': { label: 'Airborne · Following' } };
     const props = { members, statuses, selectedId: '3', onSelect: jest.fn() };
     const view = render(<SwarmClusterDiagram {...props} />);
-    const h3 = screen.getByRole('button', { name: 'Drone 3' }); h3.focus();
+    const h3 = screen.getByRole('button', { name: 'H3' }); h3.focus();
     const changed = { ...props, members: [members[0], { ...members[1], available: false }],
       statuses: { '1': { label: 'Landing · Pilot override' }, '3': { label: 'Telemetry unavailable' } } };
     view.rerender(<SwarmClusterDiagram {...changed} />);

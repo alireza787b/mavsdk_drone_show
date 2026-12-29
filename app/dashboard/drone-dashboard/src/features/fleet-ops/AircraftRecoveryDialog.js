@@ -1,3 +1,4 @@
+import { ActionButton } from '../../components/ui/ActionButton';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { FaCopy } from 'react-icons/fa';
 import { ConfirmDialog } from '../../components/ui/OperatorPrimitives';
@@ -195,12 +196,13 @@ export default function AircraftRecoveryDialog({
   return <ConfirmDialog open appearance="console" title={`Recover configuration · H${hwId}`}
     headerAction={String(runtimeMode).toUpperCase()} confirmLabel={retryAllowed ? 'Retry review' : attempt ? 'Check recovery' : 'Confirm recovery'}
     cancelLabel={receipt ? 'Close' : 'Cancel'} busy={pending === 'save' || pending === 'check'}
-    busyLabel={pending === 'check' ? 'Checking receipt…' : 'Recording recovery…'}
+    confirmPhase={pending === 'check' ? 'checking' : undefined}
+    checkingLabel="Checking receipt…" busyLabel="Recording recovery…"
     confirmDisabled={!review || Boolean(pending) || !validCredential} onConfirm={receipt ? undefined : submit} onCancel={onClose}
     message={<div className="aircraft-connections">
       {pending === 'read' && <p role="status">Reading recovery review…</p>}
       {error && <p role="alert">{error}</p>}
-      {!review && error && <button type="button" className="operator-button" onClick={load}>Reload review</button>}
+      {!review && error && <ActionButton pendingLabel="Loading…" type="button" className="operator-button" onClick={load}>Reload review</ActionButton>}
       {review && !receipt && <>
         <dl className="aircraft-connections__readings">
           <div><dt>Aircraft</dt><dd><code>{review.node_uuid}</code></dd></div>
@@ -222,9 +224,9 @@ export default function AircraftRecoveryDialog({
         <p>{command ? 'On the grounded companion, run this from its installed checkout.' : 'Check the aircraft’s selected and running configuration.'}</p>
         {command && <>
           <pre className="aircraft-connections__repair">{command}</pre>
-          <button type="button" className="operator-button" onClick={copyCommand}>
+          <ActionButton pendingLabel="Copying…" type="button" className="operator-button" onClick={copyCommand}>
             <FaCopy aria-hidden="true" /> {copied ? 'Copied' : 'Copy repair command'}
-          </button>
+          </ActionButton>
         </>}
       </>}
     </div>} />;

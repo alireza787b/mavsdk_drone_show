@@ -56,6 +56,11 @@ class SelectedNativeContext:
     def node_settings(self) -> dict:
         return dict(self._projection.node_settings.entries) if self._projection.node_settings else {}
 
+    def formation_change_from(self, previous):
+        return (isinstance(previous, SelectedNativeContext)
+                and self.process_boot_id == previous.process_boot_id
+                and self._projection.formation_change_from(previous._projection))
+
     def mission_asset(self, role: str) -> dict | None:
         """A detached descriptor, not evidence that the object is available."""
         manifest = self._projection.mission_assets

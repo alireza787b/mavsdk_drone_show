@@ -1,3 +1,4 @@
+import { ActionButton } from '../components/ui/ActionButton';
 import React, { useEffect, useRef, useState } from 'react';
 import { PageShell, PageActionBar, OperatorNotice } from '../components/ui';
 import { getBackendURL } from '../config/apiConfig';
@@ -120,9 +121,11 @@ function ParameterWorkspace({ context, runtimeMode }) {
       <div className="px4-viewed-aircraft"><span className="px4-muted">Viewing</span><button type="button" className="operator-button operator-button--ghost" aria-label="Choose aircraft" onClick={() => setChooser(true)}>{viewId ? describeAircraft(resources.aircraft, viewId) : 'Choose aircraft'} ▾</button>
         {viewId && <span>{aircraft?.runtime.label || 'Identity unavailable'}</span>}</div>
       <span className={snapshotState(snapshot?.snapshot, resources.now) === 'Snapshot stale' ? 'px4-stale' : 'px4-muted'} title={snapshotAge(snapshot?.snapshot, resources.now)}>{snapshotState(snapshot?.snapshot, resources.now)}</span>
-      <PageActionBar primary={<button type="button" className="operator-button operator-button--ghost" disabled={!viewId || workspace.snapshotBusy} onClick={workspace.refresh}>{workspace.snapshotBusy ? 'Refreshing…' : 'Refresh'}</button>}
+      <PageActionBar primary={<ActionButton className="operator-button operator-button--ghost" disabled={!viewId} onClick={workspace.refresh}
+        phase={workspace.snapshotBusy ? 'checking' : workspace.snapshotError ? 'error' : 'idle'} checkingLabel="Reading…" retryLabel="Retry read">Refresh</ActionButton>}
         secondary={[
-          <button key="import" type="button" className="operator-button operator-button--ghost" disabled={!snapshot || fileBusy} onClick={() => fileInput.current?.click()}>{fileBusy ? 'Importing…' : 'Import QGC'}</button>,
+          <ActionButton key="import" className="operator-button operator-button--ghost" disabled={!snapshot}
+            phase={fileBusy ? 'pending' : 'idle'} pendingLabel="Reading file…" onClick={() => fileInput.current?.click()}>Import QGC</ActionButton>,
           <button key="export" type="button" className="operator-button operator-button--ghost" disabled={!snapshot} onClick={exportSnapshot}>Export QGC</button>,
           <button key="manual" type="button" className="operator-button operator-button--ghost" onClick={() => setManual(true)}>Manual change</button>,
           <button key="reboot" type="button" className="operator-button operator-button--ghost" disabled={rebootBlocked} title={rebootBlocked ? 'Requires a linked, disarmed aircraft and known runtime mode.' : undefined} onClick={() => openReboot()}>Reboot PX4</button>,
@@ -136,7 +139,7 @@ function ParameterWorkspace({ context, runtimeMode }) {
     {workspace.error && !reviewOpen && <OperatorNotice tone="warning" title="Draft unchanged">{workspace.error}</OperatorNotice>}
     <section id={`px4-panel-${tab}`} role="tabpanel" aria-labelledby={`px4-tab-${tab}`}>
       {tab === 'parameters' ? <ParameterBrowser rows={snapshot?.rows || []} busy={workspace.snapshotBusy} selectedKey={inspectedKey}
-        aircraftId={viewId} readError={workspace.snapshotError} onRefresh={workspace.refresh}
+        aircraftId={viewId} readError={workspace.snapshotError}
         sessionChanges={workspace.sessionChanges} onInspect={entry => { setInspectedKey(parameterKey(entry)); setInspectorOpen(true); }} />
         : <><div className="px4-library-switch"><label>Profile library<select value={library} onChange={event => setLibrary(event.target.value)}>
             <option value="project">Project profiles</option><option value="templates">Station templates</option></select></label></div>

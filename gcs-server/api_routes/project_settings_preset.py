@@ -143,7 +143,7 @@ def _read_mode_preset(root, mode, scope, *, historical=False):
 
 
 
-def add_settings_preset_routes(router, *, actor, service, read_body, gcs_settings, gcs_inherited, paths, defaults, mode):
+def add_settings_preset_routes(router, *, actor, service, read_body, gcs_settings, gcs_inherited, paths, defaults, mode, on_saved=None):
     @router.get("/current/settings-preset/upgrade-comparison")
     def compare_defaults(request: Request, response: Response, scope: Literal["node", "gcs"] = "node"):
         actor(request)
@@ -184,7 +184,10 @@ def add_settings_preset_routes(router, *, actor, service, read_body, gcs_setting
             raise HTTPException(422, "Profile scope differs from the selected settings scope.")
         store = await run_in_threadpool(service)
         try:
-            return await run_in_threadpool(_save, store, data, user, scope, gcs_settings(), gcs_inherited(), defaults)
+            result = await run_in_threadpool(_save, store, data, user, scope, gcs_settings(), gcs_inherited(), defaults)
+            if scope == 'node' and on_saved is not None:
+                on_saved()
+            return result
         except RevisionConflict:
             raise HTTPException(409, "Project or preset changed. Reload and review the current preset.") from None
         except BundleError:

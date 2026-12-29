@@ -31,6 +31,41 @@ def write_build(build):
     return js
 
 
+@pytest.mark.parametrize('fault', [None, 'index', 'script', 'settings'])
+def test_served_verifier_checks_actual_http_assets_and_runtime_settings(tmp_path, monkeypatch, fault):
+    build = tmp_path / 'build'
+    write_build(build)
+    monkeypatch.setattr(dashboard, 'select_build', lambda *_args: build)
+    monkeypatch.setattr(dashboard, 'bound_runtime_script', lambda *_args: b'window.config="current";')
+    wrong = {'index': '/index.html', 'script': '/static/js/main.hash.js', 'settings': '/mds-runtime-config.js'}
+
+    class Handler(SPARequestHandler):
+        def do_GET(self):
+            if self.path == wrong.get(fault):
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b'stale')
+                return
+            super().do_GET()
+
+    server = ThreadingHTTPServer(('127.0.0.1', 0), partial(Handler, directory=build,
+        runtime_config=b'window.config="current";'))
+    thread = threading.Thread(target=server.serve_forever)
+    thread.start()
+    try:
+        if fault:
+            with pytest.raises(ValueError, match='Served dashboard differs'):
+                dashboard.verify_served_build(tmp_path, server.server_port)
+        else:
+            result = dashboard.verify_served_build(tmp_path, server.server_port)
+            assert result['index_sha256'] == sha256((build / 'index.html').read_bytes()).hexdigest()
+            assert result['runtime_config_sha256'] == sha256(b'window.config="current";').hexdigest()
+    finally:
+        server.shutdown()
+        thread.join()
+        server.server_close()
+
+
 @pytest.fixture
 def checkout(tmp_path, monkeypatch):
     repo = tmp_path / "checkout"

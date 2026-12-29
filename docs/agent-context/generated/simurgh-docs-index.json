@@ -1,5 +1,5 @@
 {
-  "chunk_count": 1023,
+  "chunk_count": 1033,
   "chunks": [
     {
       "audience": "developer",
@@ -2174,7 +2174,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.smart_swarm_operator_workflow/markdown",
-      "content_hash": "c00742559d231ccb26350d585146d566c068256212bc51f1220ca9374b4bab8c",
+      "content_hash": "4d6c4dc5a1e2f8d8518cee6b1f178a5cbc273658d14c6803207e585731b37a50",
       "heading": "Prepare a planned formation",
       "id": "mds.smart_swarm_operator_workflow:003-01-prepare-a-planned-formation",
       "links": [],
@@ -2189,15 +2189,15 @@
         "formation",
         "capture"
       ],
-      "text": "## Prepare a planned formation\n\n1. Open **Smart Swarm → Design** and select the intended cluster. The **Formation**\n strip provides **Plan formation** (layout symbol) and **Capture positions**\n (aircraft/crosshair symbol). Planning starts from the saved layout or your\n existing draft; it does not reset your work.\n2. Check the leader and each **Follows** relationship. Aircraft labels identify\n physical hardware; changing mission slots does not change these relationships.\n3. Select **Geographic** or **Leader-relative**, then edit spacing using the fields\n or drag the aircraft in the linked views. Leader-relative values are Forward,\n Right and Above.\n4. Review Top, Front, Side and 3D. **Links** shows relationships, not distances.\n Preview heading changes the drawing only; it does not command yaw.\n If the device cannot display 3D, use the linked 2D views and spacing fields.\n In editable 3D, select a follower and drag its Up arrow to edit Above; all\n directions are available by default. Move-plane restrictions are optional.\n5. Choose **Save to project** to store the formation with the project. Choose **Apply to station** when the station should use that formation. Aircraft already tracking may move to their new offsets at different times. Check which aircraft report the applied revision.\n\nUse **Files → Open saved formation** to edit the project's saved membership,\nincluding aircraft that are offline or waiting for enrollment. Use **Open project\nformation** if no formation has been saved. **Undo** restores your previous draft.\nSaving keeps the applied station formation and Operate recipients intact. Match\nthe station fleet before using **Capture positions** or **Apply to station**.\n\n**Plan formation** opens the editable workspace. **Capture positions** previews\nmeasurements and adds them to that same draft only after **Use capture**. Switching\nsetup workflows does not discard edits. These are setup modes, not flight-control\nmodes; Takeoff and Start Swarm remain separate.",
+      "text": "## Prepare a planned formation\n\n1. Open **Smart Swarm → Design Swarm** and select the intended cluster. The **Formation**\n strip provides **Edit layout** (layout symbol) and **Capture positions**\n (aircraft/crosshair symbol). Planning starts from the saved layout or your\n existing draft; it does not reset your work.\n2. Check the leader and each **Follows** relationship. Aircraft labels identify\n physical hardware; changing mission slots does not change these relationships.\n3. Select **Geographic** or **Leader-relative**, then edit spacing using the fields\n or drag the aircraft in the linked views. Leader-relative values are Forward,\n Right and Above.\n4. Review Top, Front, Side and 3D. **Links** shows relationships, not distances.\n Preview heading changes the drawing only; it does not command yaw.\n If the device cannot display 3D, use the linked 2D views and spacing fields.\n In editable 3D, select a follower and drag its Up arrow to edit Above; all\n directions are available by default. Move-plane restrictions are optional.\n5. Choose **Save to project** to store the editable project formation. Choose **Apply\n to station** to change the station plan. Aircraft already tracking may move\n to the new offsets at different times.",
       "title": "Smart Swarm operator workflow"
     },
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.smart_swarm_operator_workflow/markdown",
-      "content_hash": "f29b4c48f9e49bc67222c361ef7a5eea36cda3d7b7607c2552e5047d069fdd66",
-      "heading": "Prepare a planned formation",
-      "id": "mds.smart_swarm_operator_workflow:003-02-prepare-a-planned-formation",
+      "content_hash": "8705795149d3974017706d0911626a0bc26ac4035f7b7319bb951560b90ad51d",
+      "heading": "Check the formation on an aircraft",
+      "id": "mds.smart_swarm_operator_workflow:004-01-check-the-formation-on-an-aircraft",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/smart-swarm-field-workflow.md",
@@ -2210,15 +2210,36 @@
         "formation",
         "capture"
       ],
-      "text": "**Revert** is a separate restore-arrow action beside **Undo / Redo**. It replaces\nthe draft with its saved project or station plan after confirmation, and remains undoable. It is\nalways visible, disabled when there is nothing to revert. It does not pull Git,\nstart capture, Apply, or change which setup workflow is open.\n\n![Formation setup: Plan formation and Capture positions](../assets/smart-swarm/formation-start.png)\n\n![Revert is separate from setup, beside Undo and Redo](../assets/smart-swarm/formation-edit-tools.png)\n\nAn older browser draft is optional under the collapsed **Unsaved draft** control.\n**Restore draft** opens it for review, with Undo; **Discard draft** keeps the saved\nplan. Neither action applies a plan or sends a command. A draft already matching\nthe applied plan does not raise a recovery notice.\n\n![Optional draft recovery with styled Restore and Discard controls](../assets/smart-swarm/formation-draft-recovery.png)",
+      "text": "### Check the formation on an aircraft\n\nOpen the small settings icon beside the aircraft in either roster. It compares\nthe aircraft's running data with the applied station plan, including roles and\noffsets. Saving a draft leaves this comparison unchanged.\n\n| Indicator | What it means |\n| --- | --- |\n| Synced | The station verified the running assignment for this formation. |\n| Pending | The new assignment or its use by the aircraft still needs confirmation. |\n| Last seen | Earlier evidence is available but the aircraft report has aged out. |\n| Unknown | Current settings or their formation revision could not be verified. |\n| Review | Open the detail to check identity, receiver state or local overrides. |\n\nAn administrator can choose **Resync data** for an eligible receiver. This\nrequests a check of that aircraft's station assignment. Wait for fresh readback.\nResync does not publish a draft, start following or force a controller switch.\nThe **Live formation** count covers active controller reports. **Load on Swarm\nstart** means there is no running formation to check yet.",
       "title": "Smart Swarm operator workflow"
     },
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.smart_swarm_operator_workflow/markdown",
-      "content_hash": "7674445bc7189eebc8d51b0882d3ac68107c3ec933fd14f71c88bdaafa616d10",
+      "content_hash": "1f3f426a4825097368d896916d547755d8c910b0f81fa49e84b234d255eb5e50",
+      "heading": "Edit a draft",
+      "id": "mds.smart_swarm_operator_workflow:005-01-edit-a-draft",
+      "links": [],
+      "mime_type": "text/markdown",
+      "path": "docs/guides/smart-swarm-field-workflow.md",
+      "resource_id": "mds.smart_swarm_operator_workflow",
+      "route_hint": null,
+      "summary": "Planned or visually captured formation, Geographic (NED) and Leader-relative (Body), following, Hold, explicit role changes and independent-aircraft return.",
+      "tags": [
+        "swarm",
+        "operator",
+        "formation",
+        "capture"
+      ],
+      "text": "### Edit a draft\n\nDesign starts with one Top drawing. Other views are optional. Select an aircraft\nfor **Follow…**, **Make leader** or **Separate**; **Add aircraft** joins an existing\naircraft after explicit spacing review. These actions change the draft only.\n\nUse **Files → Open saved formation** to edit the project's saved membership,\nincluding aircraft that are offline or waiting for enrollment. Use **Open project\nformation** if no formation has been saved. **Undo** restores your previous draft.\nSaving keeps the applied station formation and Operate recipients intact. Match\nthe station fleet before using **Capture positions** or **Apply**.\n\n**Plan formation** opens the editable workspace. **Capture positions** previews\nmeasurements and adds them to that same draft only after **Use capture**. Switching\nsetup workflows does not discard edits. These are setup modes, not flight-control\nmodes; Takeoff and Start Swarm remain separate.\n\n**Revert** is a separate restore-arrow action beside **Undo / Redo**. It replaces\nthe draft with its saved project or station plan after confirmation, and remains undoable. It is\nalways visible, disabled when there is nothing to revert. It does not pull Git,\nstart capture, Apply, or change which setup workflow is open.\n\n![Formation setup: Plan formation and Capture positions](../assets/smart-swarm/formation-start.png)\n\n![Revert is separate from setup, beside Undo and Redo](../assets/smart-swarm/formation-edit-tools.png)\n\nAn older browser draft is optional under the collapsed **Unsaved draft** control.\n**Restore draft** opens it for review, with Undo; **Discard draft** keeps the saved\nplan. Neither action applies a plan or sends a command. A draft already matching\nthe applied plan does not raise a recovery notice.\n\n![Optional draft recovery with styled Restore and Discard controls](../assets/smart-swarm/formation-draft-recovery.png)",
+      "title": "Smart Swarm operator workflow"
+    },
+    {
+      "audience": "operator",
+      "canonical_url": "/api/v1/simurgh/context/mds.smart_swarm_operator_workflow/markdown",
+      "content_hash": "6a16f9615d729365ecbd151e723942521193ccce0d845b856aa70e259fb3388e",
       "heading": "Capture the spacing already on the field",
-      "id": "mds.smart_swarm_operator_workflow:004-01-capture-the-spacing-already-on-the-field",
+      "id": "mds.smart_swarm_operator_workflow:006-01-capture-the-spacing-already-on-the-field",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/smart-swarm-field-workflow.md",
@@ -2231,15 +2252,15 @@
         "formation",
         "capture"
       ],
-      "text": "## Capture the spacing already on the field\n\nCapture stationary aircraft on the ground or in a settled hover with following\nstopped. Use independent aircraft without a shared load.\n\n1. Place the aircraft. In **Operate → To**, select the leader and the followers\n you want to measure. Leave unused aircraft out.\n2. Choose **Capture positions** in **Operate** or **Design**. The preview\n measures the selected aircraft and any leaders needed as references.\n Unselected aircraft keep their saved assignments.\n3. Inspect the **3D** formation. Drag to orbit; right-drag or Shift-drag to pan.\n On touch, one finger orbits, two fingers pan and pinch zooms. Fit restores\n the whole view. **Top / Front / Side** give flat views without changing spacing.\n Solid aircraft show the frozen **Capture**; ghost outlines show **Live**\n aircraft estimates. A star marks the leader. Dashed/dim outlines and **Delayed**\n mean the live feed is not current. Live positions never move the captured draft.\n4. Check **Height**: grounded defaults to **Same height**; settled airborne defaults\n to **Current**. Leave the selected choice for the usual workflow. To change\n leader or reference, expand **Adjust formation**; these remain as planned by default.\n5. Choose **Use capture**. This changes the draft only.\n6. Review the linked plots. **Undo** restores the previous edit; **Refresh** in\n Capture obtains new measurements. Changing leader, frame or height choice in\n the capture dialog recalculates from the same frozen measurements. A failed\n refresh retains the drawing but disables Use until a complete refresh succeeds.\n7. Review the draft and choose **Apply to station** to use the formation for\n this flight. **Save to project** stores it with the project for later use.\n\n![Capture current spacing with leader, reference and height choices](../assets/smart-swarm/capture-01-options.png)\n\n![Captured spacing in the linked formation views](../assets/smart-swarm/capture-02-design.png)",
+      "text": "## Capture the spacing already on the field\n\nFor best accuracy, use stationary aircraft on the ground or in a settled hover.\nCapture reads observations during operations. Applying captured changes is\nseparate. Use independent aircraft without a shared load.\n\n1. Place the aircraft. In **Operate → To**, select the leader and the followers\n you want to measure. Leave unused aircraft out.\n2. Choose **Capture positions** in **Operate** or **Design**. The preview\n measures the selected aircraft and any leaders needed as references.\n Unselected aircraft keep their saved assignments.\n3. Inspect the **3D** formation. Drag to orbit; right-drag or Shift-drag to pan.\n On touch, one finger orbits, two fingers pan and pinch zooms. Fit restores\n the whole view. **Top / Front / Side** give flat views without changing spacing.\n Solid aircraft show the proposed spacing. Ghost outlines show live\n estimates. Check the frozen sample time, motion and headings.\n4. Check **Height**. Grounded aircraft default to **Same height**. Settled\n airborne aircraft default to **Current**.\n5. To fine-tune spacing, expand **Adjust formation**. Choose the follower and\n check the parent shown beside its callsign. Enter signed offsets in metres\n or drag the selected follower. Top edits horizontal spacing. Front and Side\n also edit height. Positive **Above** means higher than the parent.\n6. **Reset** restores one follower’s spacing. **Reset all** restores all\n spacing for the current leader, reference and height choice. **Undo**\n reverses your last action, including a change of leader or reference.\n Choosing a height option replaces custom heights.\n7. Choose **Use capture** to update the browser draft. **Save to project**\n stores it for reuse. **Apply to station** changes the full station formation\n after confirmation. Check **Live formation** for aircraft confirmation.\n\nDelayed observations retry automatically. A temporary outage preserves the\nlast verified sample. A scope or revision conflict requires a new capture.\nTo measure again after editing, choose **Reset all**, then **Refresh**.\n\n![Capture current spacing with leader, reference and height choices](../assets/smart-swarm/capture-01-options.png)",
       "title": "Smart Swarm operator workflow"
     },
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.smart_swarm_operator_workflow/markdown",
-      "content_hash": "485b945d0dd8e403ea60e943b5c19c4d11045a446d2e4d3c8f92745d848d6ab3",
+      "content_hash": "aff74395c75a416cc7c52074deb91793775cceedbbfba311eac81605da338cac",
       "heading": "Capture the spacing already on the field",
-      "id": "mds.smart_swarm_operator_workflow:004-02-capture-the-spacing-already-on-the-field",
+      "id": "mds.smart_swarm_operator_workflow:006-02-capture-the-spacing-already-on-the-field",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/smart-swarm-field-workflow.md",
@@ -2252,15 +2273,15 @@
         "formation",
         "capture"
       ],
-      "text": "| Height | Use it when |\n|---|---|\n| **Same height** (ground default) | All aircraft should follow at the same intended height. |\n| **Current** (settled-airborne default) | Preserve the estimated height differences of the captured cluster. |\n| **Keep plan** | Retain the saved relative heights. |\n\n**Current** is available only when native samples confirm every member is airborne\nand its height was stable during capture. It uses the common PX4 global MSL datum,\nnever each aircraft's separate height above home or local-down origin. This copies\nestimates, not surveyed physical heights. A disabled Current option has an info\ncontrol explaining what to resolve. Mixed/uncertain states or unstable airborne\nheight have no automatic choice: select the intended available Height explicitly.\nOnce you deliberately select Height, Refresh preserves that choice. Before a\ndeliberate selection, a new successful capture can update the automatic default.\nThe scene and selected aircraft's **Height from leader** readout show the same\ndraft (0 m for **Same height**) before Use capture; nothing moves until a\nseparate explicit mission action. Symbols are not physical footprints and the\ngrid is a reference plane, not terrain. The read-only 3D scene also works without WebGL.\n\n![Current heights selected during a settled airborne capture](../assets/smart-swarm/capture-current-heights.png)",
+      "text": "![Captured spacing in the linked formation views](../assets/smart-swarm/capture-02-design.png)\n\n| Height | Use it when |\n|---|---|\n| **Same height** (ground default) | All aircraft should follow at the same intended height. |\n| **Current** (settled-airborne default) | Preserve the estimated height differences of the captured cluster. |\n| **Keep plan** | Retain the saved relative heights. |\n\n**Current** uses comparable PX4 global MSL estimates on the ground or in the\nair. Inspect the height differences before using them. Mixed or uncertain\nstates can require an explicit choice.\nOnce you deliberately select Height, Refresh preserves that choice. Before a\ndeliberate selection, a new successful capture can update the automatic default.\nThe scene and selected aircraft's **Height from leader** readout show the same\ndraft (0 m for **Same height**) before Use capture; nothing moves until a\nseparate explicit mission action. Symbols are not physical footprints and the\ngrid is a reference plane, not terrain. The read-only 3D scene also works without WebGL.\n\n![Current heights selected during a settled airborne capture](../assets/smart-swarm/capture-current-heights.png)",
       "title": "Smart Swarm operator workflow"
     },
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.smart_swarm_operator_workflow/markdown",
-      "content_hash": "cd6ab0d55fd563dd0e3c6570585fd9c161419e81b55b7c856e120edc4175dd8c",
+      "content_hash": "6b6c15f7dee1eb3398b02b4810193fe82a690e8cd9dc95df089c12c2b0229c1a",
       "heading": "More than one cluster",
-      "id": "mds.smart_swarm_operator_workflow:005-01-more-than-one-cluster",
+      "id": "mds.smart_swarm_operator_workflow:007-01-more-than-one-cluster",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/smart-swarm-field-workflow.md",
@@ -2273,15 +2294,15 @@
         "formation",
         "capture"
       ],
-      "text": "### More than one cluster\n\nCapture keeps the cluster selected in Design or Operate. Its **Formation** selector\nappears only when there are multiple formations with followers. From **All clusters**,\nchoose the intended formation first; capture does not silently choose or combine\nindependent leaders. Each capture updates only the selected aircraft’s spacing.\nCapture another cluster if needed, then review and Apply the complete draft;\nUndo reverses one capture at a time. Single-aircraft independent leaders have no\nrelative spacing to capture. Roles, heights and spacing of other clusters stay intact.\n\nCapture records PX4's estimated horizontal spacing, not surveyed physical\nspacing. It does not calibrate GNSS, heading, home or altitude. Planned heights\nfollow the visible Height choice; estimated height differences are copied when\nCurrent is selected, including the automatic settled-airborne selection.\nTurning the leader after a Leader-relative capture\nrotates its future targets. Review again if positions or heading have changed.\n\nCapture requires the selected aircraft and their upstream references. It never\nsilently stops a running controller. If following is running, use\n**Hold all**, confirm the aircraft have stopped following, then capture.\nApplying a captured draft repeats the inactive-state check; a concurrent Start\ndoes not turn a pre-start capture into an unnoticed active update.",
+      "text": "### More than one cluster\n\nCapture keeps the cluster selected in Design or Operate. Its **Formation** selector\nappears only when there are multiple formations with followers. From **All clusters**,\nchoose the intended formation first; capture does not silently choose or combine\nindependent leaders. Each capture updates only the selected aircraft’s spacing.\nCapture another cluster if needed, then review and Apply the complete draft;\nUndo reverses one capture at a time. Single-aircraft independent leaders have no\nrelative spacing to capture. Roles, heights and spacing of other clusters stay intact.\n\nCapture records PX4's estimated horizontal spacing, not surveyed physical\nspacing. It does not calibrate GNSS, heading, home or altitude. Planned heights\nfollow the visible Height choice; estimated height differences are copied when\nCurrent is selected, including the automatic settled-airborne selection.\nWith **Geographic**, North and East spacing stays fixed when the parent\nturns. With **Leader-relative**, Forward and Right rotate with each parent’s\nheading. After a yaw change, Swarm Return can bring the leader back over its\nlaunch point while followers finish over different spots. Review the heading\nand spacing before starting.\n\nCapture requires the selected aircraft and their upstream references. It never\nsilently stops a running controller. If following is running, use\n**Hold all**, confirm the aircraft have stopped following, then capture.\nApplying a captured draft repeats the inactive-state check; a concurrent Start\ndoes not turn a pre-start capture into an unnoticed active update.",
       "title": "Smart Swarm operator workflow"
     },
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.smart_swarm_operator_workflow/markdown",
-      "content_hash": "a0e9ef623cbd57aa48a676f032cef515492043329853a0476656cec151ba0f51",
+      "content_hash": "e4746aed09a183387147f77492210cc1867c1c7ff01e812e374440a97d169647",
       "heading": "Take off and start following",
-      "id": "mds.smart_swarm_operator_workflow:006-01-take-off-and-start-following",
+      "id": "mds.smart_swarm_operator_workflow:008-01-take-off-and-start-following",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/smart-swarm-field-workflow.md",
@@ -2294,15 +2315,15 @@
         "formation",
         "capture"
       ],
-      "text": "## Take off and start following\n\n1. Open **Smart Swarm -> Operate**. The complete first cluster is selected in\n **To** by default; no extra selection step is needed. Confirm that cluster and\n fresh aircraft states. Overview inspection and command targets do not select\n this cluster. Resolve any named PX4 or connectivity blocker.\n2. Select **Takeoff**. Review the aircraft selection and altitude. For a group,\n **All armed first** waits for every selected aircraft before releasing takeoff.\n It reduces partial launches; it cannot make a distributed launch atomic.\n3. Confirm takeoff and watch every aircraft reach a stable hover. Manual/RC or\n QGC takeoff is supported too; an earlier MDS Takeoff command is not required.\n4. Select **Start Swarm**, review the formation and confirm. Wait for follower\n engagement on every member before moving the leader.\n5. Begin with gentle translation. For Leader-relative, test a slow heading change separately:\n followers need additional motion to travel around the leader as it turns.\n\nOpen the **PX4** control on an aircraft row to read the Takeoff verdict and\nnative reasons below that aircraft. In the **Start Swarm** review, use **PX4\nreports** to inspect the current-mode verdict for a recipient. Tap a reason\nto expand its explanation when PX4 provides one. The review actions stay\nvisible while you scroll.\n\n\n![Operate defaults to the full cluster with controls above the status roster; synthetic SITL aircraft](../assets/smart-swarm/operate-recipients.png)",
+      "text": "## Take off and start following\n\n1. Open **Smart Swarm -> Operate**. The complete first cluster is selected in\n **To** by default; no extra selection step is needed. Confirm that cluster and\n fresh aircraft states. Overview inspection and command targets do not select\n this cluster. Resolve any named PX4 or connectivity blocker.\n2. Select **Takeoff**. Review the aircraft selection and altitude. For a group,\n **All armed first** waits for every selected aircraft before releasing takeoff.\n It reduces partial launches; it cannot make a distributed launch atomic.\n3. Confirm takeoff and watch every aircraft reach a stable hover. Manual/RC or\n QGC takeoff is supported too; an earlier MDS Takeoff command is not required.\n4. Select **Start Swarm**, review the formation and confirm. Wait for follower\n engagement on every member before moving the leader.\n5. Begin with gentle translation. For Leader-relative, test a slow heading change separately:\n followers need additional motion to travel around the leader as it turns.\n\nOn a Takeoff row, inspect the ground and height icons and open **PX4** for\nthe native verdict. Expand a reason for more detail when available. Recheck\nrefreshes the report. Start Swarm omits the preflight height comparison.\nFor a separate launch, choose **Other actions → Takeoff remaining** and\nverify the grounded aircraft. The earlier **To** selection stays in place.\n\n\n![Operate defaults to the full cluster with controls above the status roster; synthetic SITL aircraft](../assets/smart-swarm/operate-recipients.png)",
       "title": "Smart Swarm operator workflow"
     },
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.smart_swarm_operator_workflow/markdown",
-      "content_hash": "23a5a87d13572158cece1f59bed585378ddff96558d370631be241c4e2d60778",
-      "heading": "Command a subset or retry one follower",
-      "id": "mds.smart_swarm_operator_workflow:007-01-command-a-subset-or-retry-one-follower",
+      "content_hash": "76ce1a5196b24badf2035ac67fef0f3a7f851923d4e34035034ee6e39221483c",
+      "heading": "Fly two aircraft while a third is offline",
+      "id": "mds.smart_swarm_operator_workflow:009-01-fly-two-aircraft-while-a-third-is-offline",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/smart-swarm-field-workflow.md",
@@ -2315,15 +2336,36 @@
         "formation",
         "capture"
       ],
-      "text": "### Command a subset or retry one follower\n\n1. Open **To**, select the intended aircraft and choose **Use N aircraft**.\n **Cluster** restores the full displayed formation. Cancel changes nothing.\n2. Select **Start Swarm**. For a follower-only Start, the review identifies its\n required **Leader reference**; no Start is sent to that source aircraft.\n The review leads with the most urgent current issue. Expand **Aircraft checks**\n to see per-aircraft reasons. During a link interruption, open reasons stay\n under **Last reported checks**.\n3. Confirm when ready, then verify the selected follower reports Following.\n An already-running selected follower must first be stopped with\n **Other actions → Stop following**, or finish its previous action.\n\n![To stages an exact recipient choice on a phone](../assets/smart-swarm/operate-recipient-picker.png)\n\n![Follower-only Start identifies its read-only leader reference; synthetic SITL review](../assets/smart-swarm/operate-selected-follower.png)\n\nSources may be flying manually or already leading. They must have fresh native\nairborne evidence and not be taking off, returning or landing. An active relay\nmust have applied the saved follow relationship. Resolve any named issue;\nthere is no automatic inclusion or force bypass. Reference-based Start requires\nupdated companion software. The same Start receipt is looked up if its result\nis uncertain; changing To does not replace that pending command.\n\n**To** controls Takeoff, Start, Rejoin, Swarm Return, Sequential RTL and individual **Other actions**.\nDeselecting an aircraft does not stop existing following or edit its role.\n**Hold all** alone recovers the entire displayed cluster, regardless of To.\nAn accepted reduced Takeoff becomes the To choice for the next Start and Return;\ncancelling the Takeoff review leaves To unchanged. Choices are remembered for\neach cluster/operator/runtime in this browser session. A first visit selects\nthe full cluster; polls, reconnects and new members never silently add targets.\n\n![One recipient choice across launch, following and return](../assets/smart-swarm/command-scope.svg)",
+      "text": "### Fly two aircraft while a third is offline\n\nCheck **To** in Smart Swarm even if you already selected a pair on Overview.\nSelect the leader and the intended follower. Choose **Use 2 aircraft**.\nCheck the two names in the review. The third row may still say **Telemetry\ndelayed**. Leave it visible. No reconnection is needed for this pair.\n\n| Intent | Control | Who receives it |\n| --- | --- | --- |\n| Launch or start | **Takeoff** or **Start Swarm** | The reviewed pair |\n| Pause the pair | **⋯ → Stop following** or **Hold selection** | The pair in **To** |\n| Recover a failed join | **Retry followers** or **Rejoin** | Only the eligible followers named in the review |\n| Return together | **Return** | The selected leader and follower |\n| Land or return independently | **Land here** or **RTL** | The reviewed selection |\n| Stop the entire cluster | **Hold all** | Everyone in that cluster, including the third aircraft |\n\nIf someone is already following, removing them from **To** does not stop\ntheir controller. Check their status separately. An omitted follower can\nremain in motion and will not receive the pair’s Land. Only a selected\nfollower can trigger the Return wait for a missing follower.\n\nA warning does not add a recipient. For a delayed preview, **Use last preview**\nis available on Takeoff and Start. If an outcome is unknown, check the\noriginal request in Activity. Review a new selection before retrying only\nthe affected aircraft. An unavailable leader needed by a selected follower\nis a dependency. If a formation cannot be verified, the operator can still\nreview a direct **Land here** or **RTL** for the intended aircraft.",
       "title": "Smart Swarm operator workflow"
     },
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.smart_swarm_operator_workflow/markdown",
-      "content_hash": "c55795fb9a3eda4dcfe281cfce1e63947095dff0209ba2762ab997d45e13b7da",
+      "content_hash": "7536479236ecdea94f21c7729c23d6606f2fd0ca31ab3ef94ba9b975c5f91696",
       "heading": "Command a subset or retry one follower",
-      "id": "mds.smart_swarm_operator_workflow:007-02-command-a-subset-or-retry-one-follower",
+      "id": "mds.smart_swarm_operator_workflow:010-01-command-a-subset-or-retry-one-follower",
+      "links": [],
+      "mime_type": "text/markdown",
+      "path": "docs/guides/smart-swarm-field-workflow.md",
+      "resource_id": "mds.smart_swarm_operator_workflow",
+      "route_hint": null,
+      "summary": "Planned or visually captured formation, Geographic (NED) and Leader-relative (Body), following, Hold, explicit role changes and independent-aircraft return.",
+      "tags": [
+        "swarm",
+        "operator",
+        "formation",
+        "capture"
+      ],
+      "text": "### Command a subset or retry one follower\n\n1. Open **To**, select the intended aircraft and choose **Use N aircraft**.\n **Cluster** restores the full displayed formation. Cancel changes nothing.\n2. Select **Start Swarm**. For a follower-only Start, the review identifies its\n required **Leader reference**; no Start is sent to that source aircraft.\n The review leads with the most urgent current issue. Expand **Aircraft checks**\n to see per-aircraft reasons. During a link interruption, open reasons stay\n under **Last reported checks**.\n3. Confirm when ready, then verify the selected follower reports Following.\n An already-running selected follower must first be stopped with\n **Other actions → Stop following**, or finish its previous action.\n\n![All three simulated aircraft are airborne and the original pair remains selected in To](../assets/smart-swarm/retained-pair.png)\n\n![To stages an exact recipient choice on a phone](../assets/smart-swarm/operate-recipient-picker.png)\n\n![Follower-only Start identifies its read-only leader reference; synthetic SITL review](../assets/smart-swarm/operate-selected-follower.png)\n\nSources may be flying manually or already leading. They must have fresh native\nairborne evidence and not be taking off, returning or landing. An active relay\nmust have applied the saved follow relationship. Resolve any named issue;\nthere is no automatic inclusion or force bypass. Reference-based Start requires\nupdated companion software. The same Start receipt is looked up if its result\nis uncertain; changing To does not replace that pending command.\n\n**To** controls Takeoff, Start, Rejoin, Swarm Return, Sequential RTL and individual **Other actions**.\nDeselecting an aircraft does not stop existing following or edit its role.\n**Hold all** alone recovers the entire displayed cluster, regardless of To.\nAn accepted reduced Takeoff becomes the To choice for the next Start and Return;\ncancelling the Takeoff review leaves To unchanged. Choices are remembered for\neach cluster/operator/runtime in this browser session. A first visit selects\nthe full cluster; polls, reconnects and new members never silently add targets.",
+      "title": "Smart Swarm operator workflow"
+    },
+    {
+      "audience": "operator",
+      "canonical_url": "/api/v1/simurgh/context/mds.smart_swarm_operator_workflow/markdown",
+      "content_hash": "0b339a367cb3df871ce1ef48fbc338591c8e31a18c3d0c262ced2a7185b35a8a",
+      "heading": "Command a subset or retry one follower",
+      "id": "mds.smart_swarm_operator_workflow:010-02-command-a-subset-or-retry-one-follower",
       "links": [
         "https://docs.px4.io/main/en/flight_modes/offboard.html#offboard-parameters",
         "https://mavsdk.mavlink.io/main/en/cpp/guide/offboard.html"
@@ -2339,7 +2381,7 @@
         "formation",
         "capture"
       ],
-      "text": "**Pilot takeover.** A follower that observes Return, Land or another external mode change\nreleases control for that session. If peer or own-motion data goes stale while the\nfollower owns Offboard, it first replaces its repeating velocity with zero body\nvelocity and zero yaw rate. It waits for a new PX4 mode report before relinquishing\nOffboard to native Hold. If the neutral update takes longer than 250 ms, or mode\nreports stop for 2.5 s, the companion stops its setpoint sender. PX4 then handles\nOffboard loss according to the aircraft configuration. Check native mode on the\nflight controller if the ground station reports an unconfirmed handoff.\n[MAVSDK Offboard behavior](https://mavsdk.mavlink.io/main/en/cpp/guide/offboard.html)\nand [PX4 Offboard-loss behavior](https://docs.px4.io/main/en/flight_modes/offboard.html#offboard-parameters).\n\nTakeoff, Start, Hold all and both return actions stay above the bounded status roster, even for\nlarge clusters. A single cluster has no formation selector; multiple clusters\nshow one selector. Large recipient summaries collapse to a count, while To and\nthe aircraft details retain exact identities. Scrolling the roster selects no\naircraft and dispatches nothing.",
+      "text": "![One recipient choice across launch, following and return](../assets/smart-swarm/command-scope.svg)\n\n**Pilot takeover.** A follower that observes Return, Land or another external mode change\nreleases control for that session. If peer or own-motion data goes stale while the\nfollower owns Offboard, it first replaces its repeating velocity with zero body\nvelocity and zero yaw rate. It waits for a new PX4 mode report before relinquishing\nOffboard to native Hold. If the neutral update takes longer than 250 ms, or mode\nreports stop for 2.5 s, the companion stops its setpoint sender. PX4 then handles\nOffboard loss according to the aircraft configuration. Check native mode on the\nflight controller if the ground station reports an unconfirmed handoff.\n[MAVSDK Offboard behavior](https://mavsdk.mavlink.io/main/en/cpp/guide/offboard.html)\nand [PX4 Offboard-loss behavior](https://docs.px4.io/main/en/flight_modes/offboard.html#offboard-parameters).\n\nThe main action stays above the roster. **Hold all**, **Land here**, **RTL**\nand **Jog** appear below it as applicable. Click the **REL** heading to\nswitch the altitude column to **MSL**. Click it again to switch back. A single cluster has no formation selector; multiple clusters\nshow one selector. Large recipient summaries collapse to a count, while To and\nthe aircraft details retain exact identities. Scrolling the roster selects no\naircraft and dispatches nothing.",
       "title": "Smart Swarm operator workflow"
     },
     {
@@ -2347,7 +2389,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.smart_swarm_operator_workflow/markdown",
       "content_hash": "c4cbf50eaa60a0812c7a00991974c5c98bda8dde24afa7d665d553db313c2c7a",
       "heading": "Operator briefing and planned RC handover",
-      "id": "mds.smart_swarm_operator_workflow:008-01-operator-briefing-and-planned-rc-handover",
+      "id": "mds.smart_swarm_operator_workflow:011-01-operator-briefing-and-planned-rc-handover",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/smart-swarm-field-workflow.md",
@@ -2368,7 +2410,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.smart_swarm_operator_workflow/markdown",
       "content_hash": "ca44056572a688868bde243c267cf0a69f0415b57bb3885921881dabbb2cad7e",
       "heading": "Pause and resume",
-      "id": "mds.smart_swarm_operator_workflow:009-01-pause-and-resume",
+      "id": "mds.smart_swarm_operator_workflow:012-01-pause-and-resume",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/smart-swarm-field-workflow.md",
@@ -2389,7 +2431,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.smart_swarm_operator_workflow/markdown",
       "content_hash": "05782eceb0ce4c56abc734816461ef3fc7d4a42a27caf30efbcc6a7d92a23f15",
       "heading": "Change spacing or roles",
-      "id": "mds.smart_swarm_operator_workflow:010-01-change-spacing-or-roles",
+      "id": "mds.smart_swarm_operator_workflow:013-01-change-spacing-or-roles",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/smart-swarm-field-workflow.md",
@@ -2410,7 +2452,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.smart_swarm_operator_workflow/markdown",
       "content_hash": "c54297d04c90b3d2b0dd64c6c94cdf31e6e513dcb6ed1a2283e7f9cc17c6bb7c",
       "heading": "Review height observations",
-      "id": "mds.smart_swarm_operator_workflow:011-01-review-height-observations",
+      "id": "mds.smart_swarm_operator_workflow:014-01-review-height-observations",
       "links": [
         "https://docs.px4.io/main/en/advanced_config/tuning_the_ecl_ekf"
       ],
@@ -2431,9 +2473,9 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.smart_swarm_operator_workflow/markdown",
-      "content_hash": "7212465bc272d8462f584ec34e422407e92af4f8eddedf71f4b3ffa6d73cb569",
+      "content_hash": "35f93d0630e510d8018d87b2cf74c62ea026664765ac97a0c7c5ebfafb401217",
       "heading": "Automatic rejoin after leader-data loss",
-      "id": "mds.smart_swarm_operator_workflow:012-01-automatic-rejoin-after-leader-data-loss",
+      "id": "mds.smart_swarm_operator_workflow:015-01-automatic-rejoin-after-leader-data-loss",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/smart-swarm-field-workflow.md",
@@ -2446,7 +2488,7 @@
         "formation",
         "capture"
       ],
-      "text": "## Automatic rejoin after leader-data loss\n\nBy default, the follower requests protective Hold after 5 seconds without usable\nleader data. Automatic rejoin has a 15-second deadline measured from the last\nusable leader sample. Within that window, the follower needs fresh own\nnavigation, confirmed armed and airborne native Hold, and a continuous second\nof fresh, advancing leader position and heading before it can rejoin. A data\ngap resets the stability check. **Data restored · Holding** means data is back\nwhile the follower is still holding. Changes to the node timing settings take\neffect after a grounded companion restart. Verify the running values on the node.\n\nAt the deadline, automatic recovery ends and the follower releases Smart Swarm\ncontrol. Later leader updates alone cannot restart following. If an aircraft\nshows **Rejoin required**, include it in **To** and select **Rejoin**. The review\nnames the selected aircraft that will rejoin, the already-following selections\nthat stay in place, and the read-only leader references. Confirm after the\nnative checks pass to start a new operation for only the named Rejoin targets.\nYour **To** selection carries forward. If receipt is unconfirmed, check the\noriginal Rejoin command.\n\nThe action rail follows the selected aircraft. Takeoff is shown before flight;\nSwarm Return stays prominent while the selected flight is ongoing. Once the\nselected aircraft are already following, Start moves under **Other actions**.\nRejoin is offered for interrupted followers while their leader remains in an\nongoing flight context. Confirmed landing restores the normal Start action.\nMissing observations alone do not turn an ongoing flight into a ground setup.\nThe inspector still shows current observation availability. Pending command and\nReturn receipts stay accessible for checking, even if the current job is missing.\n\n**Hold all**, a newer local Hold/Land/Return, pilot takeover, disarm, landing or\na changed formation cancels automatic recovery. Open the follower details to\ncompare **Receiving updates** with **PX4 mode** and verify **Following** after\nrejoin.",
+      "text": "## Automatic rejoin after leader-data loss\n\nBy default, the follower requests protective Hold after 5 seconds without usable\nleader data. Automatic rejoin has a 15-second deadline measured from the last\nusable leader sample. Within that window, the follower needs fresh own\nnavigation, confirmed armed and airborne native Hold, and a continuous second\nof fresh, advancing leader position and heading before it can rejoin. A data\ngap resets the stability check. **Data restored · Holding** means data is back\nwhile the follower is still holding. Changes to the node timing settings take\neffect after a grounded companion restart. Verify the running values on the node.\n\nAt the deadline, automatic recovery ends and the follower releases Smart Swarm\ncontrol. Later leader updates alone cannot restart following. If an aircraft\nshows **Rejoin required**, include it in **To** and select **Rejoin**. The review\nnames the selected aircraft that will rejoin, the already-following selections\nthat stay in place, and the read-only leader references. Confirm after the\nnative checks pass to start a new operation for only the named Rejoin targets.\nYour **To** selection carries forward. If receipt is unconfirmed, check the\noriginal Rejoin command.\n\nThe main action changes from **Takeoff** to **Start Swarm** once the chosen\naircraft are airborne. **Return** appears when the formation is active.\nRejoin is offered for interrupted followers while their leader remains in an\nongoing flight context. Confirmed landing restores Takeoff.\nMissing observations alone do not turn an ongoing flight into a ground setup.\nThe inspector still shows current observation availability. Pending command and\nReturn receipts stay accessible for checking, even if the current job is missing.\n\n**Hold all**, a newer local Hold/Land/Return, pilot takeover, disarm, landing or\na changed formation cancels automatic recovery. Open the follower details to\ncompare **Receiving updates** with **PX4 mode** and verify **Following** after\nrejoin.",
       "title": "Smart Swarm operator workflow"
     },
     {
@@ -2454,7 +2496,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.smart_swarm_operator_workflow/markdown",
       "content_hash": "53399f8b39297de41853bac784feae9f2bf4b6b3d9ca882c43b59fa47e4aea7c",
       "heading": "Inspect a follower’s link",
-      "id": "mds.smart_swarm_operator_workflow:013-01-inspect-a-follower-s-link",
+      "id": "mds.smart_swarm_operator_workflow:016-01-inspect-a-follower-s-link",
       "links": [
         "https://docs.px4.io/v1.17/en/flight_modes_mc/return",
         "https://docs.px4.io/v1.17/en/msg_docs/VehicleLocalPosition"
@@ -2476,9 +2518,9 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.smart_swarm_operator_workflow/markdown",
-      "content_hash": "78cb38e539becea73cc5b4ac0e0ad1bccd46ec77e1256c000322997f868cee4f",
+      "content_hash": "c1253721560b993f3efb0ff3ebf2f5a80c818661d2dec33de94b00262e9a5e53",
       "heading": "Return and land",
-      "id": "mds.smart_swarm_operator_workflow:014-01-return-and-land",
+      "id": "mds.smart_swarm_operator_workflow:017-01-return-and-land",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/smart-swarm-field-workflow.md",
@@ -2491,15 +2533,15 @@
         "formation",
         "capture"
       ],
-      "text": "## Return and land",
+      "text": "## Return and land\n\nOn arrival, the leader can still be broadcasting its role from the original\nStart while the home move owns vehicle control. Planned Land checks the\ncurrent flight owner and separately asks the matching role process to finish.\nDirect recovery commands can still interrupt the planned handoff.",
       "title": "Smart Swarm operator workflow"
     },
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.smart_swarm_operator_workflow/markdown",
-      "content_hash": "9de031125da0d2d5b12d391d4323bc50cd503282ac7dd825769d1eedbbceee24",
+      "content_hash": "f0b4b2a7899c8cbdaef71034e7af8c8c02365be61d3d411e0f992183015a649c",
       "heading": "Land in formation",
-      "id": "mds.smart_swarm_operator_workflow:015-01-land-in-formation",
+      "id": "mds.smart_swarm_operator_workflow:018-01-land-in-formation",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/smart-swarm-field-workflow.md",
@@ -2512,7 +2554,7 @@
         "formation",
         "capture"
       ],
-      "text": "### Land in formation\n\nUse independent aircraft only. PX4 controls each descent separately after\nLand. Vertical spacing and simultaneous touchdown are not guaranteed.\n\n1. On **Smart Swarm → Operate**, check **To**. Include the flying leader and\n every follower still tracking it. Leave grounded aircraft out. An omitted\n follower may keep following without receiving Land.\n2. Choose **Swarm Return**. Check **Leader home → Land in formation** and any\n **Review advisories**. Clear the whole formation’s path and landing area.\n The leader flies horizontally to its recorded launch point, keeping its\n current altitude and heading. Followers keep tracking their offsets.\n3. Choose **Start Swarm Return** and watch **Going home → Landing → Landed**.\n When the leader settles over launch, MDS requests PX4 Land for **To**.\n Each aircraft descends at its current position, even if a follower is\n still catching up. There is no transfer to individual launch pads.\n\nOpen **Aircraft details** for landing and disarm confirmation. A failed step can\ntrigger one native **PX4 Return** attempt for aircraft still under verified MDS\ncontrol. Pilot takeover and newer commands take priority. **Cancel remaining**\nstops future steps without triggering fallback. Issued commands continue.\nAfter a lost response use **Check return receipt**.",
+      "text": "### Land in formation\n\nUse independent aircraft only. PX4 controls each descent separately after\nLand. Vertical spacing and simultaneous touchdown are not guaranteed.\n\n1. On **Smart Swarm → Operate**, check **To**. Include the flying leader and\n every follower still tracking it. Leave grounded aircraft out. An omitted\n follower may keep following without receiving Land.\n2. Choose **Return** to open **Swarm Return**. Compare the projected landing points with launch circles.\n **At launch mark** describes where an aircraft is expected to land. Its current\n distance from home can be different after Jog. Check any\n **Review advisories**. Clear the whole formation’s path and landing area.\n The leader flies horizontally to its recorded launch point, keeping its\n current altitude and heading. Followers keep tracking their offsets.\n3. Choose **Start Swarm Return** and watch **Going home → Settling → Landing → Landed**.\n The leader holds over launch for two seconds of stable observations. If it has\n reached the pad but remains unsettled after five seconds, or if a follower\n is missing at settlement, a single 20-second countdown appears.\n4. Clear the current landing locations. Recovery can finish early.\n **Land now** ends the wait. **Hold all** cancels pending automatic landing\n and requests Hold for the cluster. Check the outcome for each aircraft.\n At zero, eligible aircraft land in place even if the leader remains unsettled\n or a follower is still in an owned Hold. Expect differences in spacing\n and touchdown times. Pilot control takes precedence.\n5. Check **Aircraft details** for ground and disarm confirmation. Missing\n authority or missing reports can leave aircraft unconfirmed. A failure\n does not request automatic RTL. **Cancel remaining** stops future steps.\n Commands already issued continue.\n\n![Projected landings after a 60-degree turn using Geographic spacing in SITL](../assets/smart-swarm/projected-landings.png)",
       "title": "Smart Swarm operator workflow"
     },
     {
@@ -2520,7 +2562,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.smart_swarm_operator_workflow/markdown",
       "content_hash": "7ba08de90f4c993f40506b404f5dbcb73444b60e4167c9a0d16f7d2a5407fb75",
       "heading": "Return independently",
-      "id": "mds.smart_swarm_operator_workflow:016-01-return-independently",
+      "id": "mds.smart_swarm_operator_workflow:019-01-return-independently",
       "links": [
         "https://docs.px4.io/main/en/flight_modes/return"
       ],
@@ -2543,7 +2585,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.smart_swarm_operator_workflow/markdown",
       "content_hash": "074490de28647ee989c5677de5c923b81a4e3f5021ba4e490be585a9e08f726a",
       "heading": "Resolve a blocked step",
-      "id": "mds.smart_swarm_operator_workflow:017-01-resolve-a-blocked-step",
+      "id": "mds.smart_swarm_operator_workflow:020-01-resolve-a-blocked-step",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/smart-swarm-field-workflow.md",
@@ -2782,7 +2824,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.fleet_ops/markdown",
-      "content_hash": "9d36a7ee9ba8ae3db1d9eae524241e16f7e2840a83af71c7183db93d26ec8f81",
+      "content_hash": "1b7369234eb978b3bb89b2f7b559dc626d587c4805adfd06f0adfd66155885b3",
       "heading": "Fleet Ops",
       "id": "mds.fleet_ops:001-01-fleet-ops",
       "links": [],
@@ -2795,13 +2837,13 @@
         "fleet",
         "operations"
       ],
-      "text": "# Fleet Ops\n\nOpen **Fleet Ops** to see which aircraft are connected and which report the same software as the ground station. Select an aircraft row to inspect its hardware ID, revision, update branch and last check. An offline row shows its last observed software state when available, or **Unknown**. Hover, focus or tap the information icon beside **Software sync** for help with eligibility and selection.\n\n1. Choose **Sync online** to preview online aircraft with a known revision. To review a subset, choose **Select aircraft**, tick the intended aircraft and choose **Sync selected**. Searching or filtering the roster preserves your selection.\n2. Check the aircraft identities, eligibility and destination revision in **Review sync**. Use **SITL Control** to replace image-managed simulators. **Cancel** closes the preview. **Apply sync** starts the update for the reviewed recipients.\n3. Leave the page if you need another dashboard. Returning to Fleet Ops in the same tab restores the operation. **Verified** means the GCS read the requested branch and exact target commit from that hardware ID, with a clean worktree and zero tracking drift. A partial result lists each unconfirmed aircraft.\n4. If the connection drops, use **Refresh sync status** to read the existing receipt. A preview expires after five minutes. After a GCS interruption, review aircraft software before starting a fresh update.\n\n![Fleet Ops showing the online count and reported software state of four example aircraft](../assets/fleet-ops/overview.png)\n\n![Sync preview listing the two selected hardware IDs and the destination revision](../assets/fleet-ops/sync-preview.png)\n\n[View the help control on a phone](../assets/fleet-ops/mobile-help.png).\n\nA clean matching revision on another branch counts as synced when tracking is even. The branch name appears in aircraft details. To align it deliberately, go to **Maintenance → Repository access → Align branch** and review that aircraft.",
+      "text": "# Fleet Ops\n\nOpen **Fleet Ops** to see which aircraft are connected, which report the same software as the ground station, and whether their assigned data and settings are confirmed. Software uses **Up to date**, **Update available** and **Unknown**. Data & settings uses **Synced**, **Pending**, **Review**, **Last seen** and **Unknown**; an offline row is muted and never treated as current. Select an aircraft row to inspect its hardware ID, revision, assignment evidence and update branch.\n\nFind an aircraft by callsign, slot or hardware ID. On a narrow screen, tap the row to expand software and data details. Open **⋯**, right-click or press and hold an aircraft for its actions. On a keyboard use **Shift+F10**, or focus **⋯** and press **Enter**. Press **Escape** to close the menu.\n\n- **Review software sync** previews just that hardware ID. Check the recipient and destination before **Apply sync**. Cancelling leaves the batch checkboxes unchanged.\n- **Review data resync** opens the current assignment for inspection. **Manage addresses** opens the connection review. Both depend on station access and receiver support.\n- **Smart Swarm flight controls** opens that aircraft in Smart Swarm. Opening the link sends no command and leaves the saved recipient list unchanged.\n\nThe compact Data & settings icon also appears on Overview aircraft cards and in aircraft details. Open it for the same evidence and choose **Resync data** when the receiver is enrolled. Resync rechecks the current station assignment and uses the existing authenticated receiver pull; it does not restart an aircraft, clear local overrides or submit a flight command. A changed project remains **Pending** until the receiver reports active readback.",
       "title": "Fleet Ops guide"
     },
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.fleet_ops/markdown",
-      "content_hash": "f2ccaa1ce33754dd1911058a03364dcd83adae0be2728bc247853068e7e25945",
+      "content_hash": "61a62a6bc6238984ed060ab90e719918cd3865b5706e0ee335c4f94efc620b2e",
       "heading": "Fleet Ops",
       "id": "mds.fleet_ops:001-02-fleet-ops",
       "links": [],
@@ -2814,7 +2856,26 @@
         "fleet",
         "operations"
       ],
-      "text": "The dashboard software notice opens a read-only review. A revision difference, local edits, tracking drift, an unavailable revision, or an explicit managed service/profile discrepancy can raise the notice. Each affected aircraft contributes once. The notice clears with the next shared status update.\n\n**Maintenance** contains Wi-Fi profiles, MAVLink routing, per-aircraft repository access and service reports. The original Wi-Fi and MAVLink bookmarks still work. The GCS Runtime link opens host administration. Installations that use a separate Fleet Ops mutation token can set it under **Repository access → Maintenance token** for the current tab.",
+      "text": "1. Choose **Sync online** to preview online aircraft with a known revision. To review a subset, choose **Select aircraft**, tick the intended aircraft and choose **Sync selected**. Searching or filtering the roster preserves your selection.\n2. Check the aircraft identities, eligibility and destination revision in **Review sync**. Use **SITL Control** to replace image-managed simulators. **Cancel** closes the preview. **Apply sync** starts the update for the reviewed recipients.\n3. Leave the page if you need another dashboard. Returning to Fleet Ops in the same tab restores the operation. **Verified** means the GCS read the requested branch and exact target commit from that hardware ID, with a clean worktree and zero tracking drift. A partial result lists each unconfirmed aircraft.\n4. If the connection drops, use **Refresh sync status** to read the existing receipt. A preview expires after five minutes. After a GCS interruption, review aircraft software before starting a fresh update.\n\n![Fleet Ops showing the online count and reported software state of four example aircraft](../assets/fleet-ops/overview.png)\n\n![Sync preview listing the two selected hardware IDs and the destination revision](../assets/fleet-ops/sync-preview.png)\n\n[View the help control on a phone](../assets/fleet-ops/mobile-help.png).\n\nA clean matching revision on another branch counts as synced when tracking is even. The branch name appears in aircraft details. To align it deliberately, go to **Maintenance → Repository access → Align branch** and review that aircraft.\n\nThe dashboard software notice opens a read-only review. A revision difference, local edits, tracking drift, an unavailable revision, or an explicit managed service/profile discrepancy can raise the notice. Each affected aircraft contributes once. The notice clears with the next shared status update.",
+      "title": "Fleet Ops guide"
+    },
+    {
+      "audience": "operator",
+      "canonical_url": "/api/v1/simurgh/context/mds.fleet_ops/markdown",
+      "content_hash": "ac85d9a5801040ccf355c87d8e9dc86d4b73a7b75caf8a956f638b430bf2fd44",
+      "heading": "Fleet Ops",
+      "id": "mds.fleet_ops:001-03-fleet-ops",
+      "links": [],
+      "mime_type": "text/markdown",
+      "path": "docs/guides/fleet-ops.md",
+      "resource_id": "mds.fleet_ops",
+      "route_hint": "/fleet-ops",
+      "summary": "Fleet operations, status, sync, and sidecar workflows.",
+      "tags": [
+        "fleet",
+        "operations"
+      ],
+      "text": "**Maintenance** contains Wi-Fi profiles, MAVLink routing, per-aircraft repository access and service reports. The original Wi-Fi and MAVLink bookmarks still work. The GCS Runtime link opens host administration. Installations that use a separate Fleet Ops mutation token can set it under **Repository access → Maintenance token** for the current tab.",
       "title": "Fleet Ops guide"
     },
     {
@@ -2877,9 +2938,9 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.fleet_ops/markdown",
-      "content_hash": "f161b103c8bf88400681257f25e80013828aaeac79ebac40b6ab15a6ff670679",
-      "heading": "Synced",
-      "id": "mds.fleet_ops:005-01-synced",
+      "content_hash": "3c992c5a765b3a5010c271b1abd1830dc17953d422ef1d55d330b3dda88bee36",
+      "heading": "Software: Up to date",
+      "id": "mds.fleet_ops:005-01-software-up-to-date",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/fleet-ops.md",
@@ -2890,7 +2951,45 @@
         "fleet",
         "operations"
       ],
-      "text": "### Synced\n\nThe node reports the same revision as the GCS, a clean worktree and zero commits ahead or behind. Aircraft presence and flight readiness have their own indicators.\n\nAfter a confirmed apply, Fleet Ops waits for the exact target branch and\ncommit, a clean worktree, and zero ahead/behind drift. The bounded verification\nwindow defaults to 150 seconds through\n`MDS_GCS_GIT_SYNC_VERIFY_TIMEOUT_SEC`. That budget covers the node's startup\njitter, fetch/reset, post-sync validation, runtime reconcile, deferred restart,\nand final status polling. Nodes are checked concurrently, so the deadline is\nnot multiplied by fleet size. Override it only for a measured deployment path;\naccepted values are 30 through 900 seconds, and invalid or out-of-range values\nfall back to 150 seconds. Changing it requires a GCS restart.\n\nFleet Ops also surfaces the latest node-local git-sync runtime summary. If\n`service_reload_status=warning` and a deferred action ends in\n`manual_unit_update_required`, the repository sync succeeded but the node could\nnot install an updated systemd unit file with its current controlled sudoers.\nRerun the node installer or refresh sudoers before expecting service unit\nchanges to apply automatically.\n\nA successful `service_reload_status=updated` is a completed unit update, not\nan attention condition.\n\nFor SITL containers, `service_reload_status=skipped` is expected. SITL does not\nown real-node systemd units inside the git-sync path, so Fleet Ops treats that\nstate as healthy/not applicable rather than drift.\n\nThe **Review software** filter shows confirmed repository differences. The\n**Attention** filter includes unconfirmed revisions, node-local git-sync\nruntime warnings, and managed sidecar configuration issues.",
+      "text": "### Software: Up to date\n\nThe node reports the same revision as the GCS, a clean worktree and zero commits ahead or behind. Aircraft presence and flight readiness have their own indicators.",
+      "title": "Fleet Ops guide"
+    },
+    {
+      "audience": "operator",
+      "canonical_url": "/api/v1/simurgh/context/mds.fleet_ops/markdown",
+      "content_hash": "1409ef1ac201fb22d68e79bb469ec4ba072da5cb6349221d694e22b550dfd443",
+      "heading": "Data & settings: Synced",
+      "id": "mds.fleet_ops:006-01-data-settings-synced",
+      "links": [],
+      "mime_type": "text/markdown",
+      "path": "docs/guides/fleet-ops.md",
+      "resource_id": "mds.fleet_ops",
+      "route_hint": "/fleet-ops",
+      "summary": "Fleet operations, status, sync, and sidecar workflows.",
+      "tags": [
+        "fleet",
+        "operations"
+      ],
+      "text": "### Data & settings: Synced\n\nThe current station-owned receiver assignment matches the aircraft's selected\nand running content, enrollment identity, process boot and verified consumers.\nAn active Smart Swarm controller must also report the applied formation. A\nsaved-only project draft does not replace the active station formation. Local\nsettings exceptions appear as **Review** with key names only. Wi-Fi profiles,\nPX4 parameters and station sign-in have separate owners, linked from details.\n\n**Pending** distinguishes checking, receiving and activation using available\nreadback. No percentage is estimated. **Resync data** rechecks the exact enrolled\nreceiver; an offline aircraft waits for its ordinary next authenticated pull.\nOlder software without the required readback cannot produce a green result.\n\nAfter a confirmed apply, Fleet Ops waits for the exact target branch and\ncommit, a clean worktree, and zero ahead/behind drift. The bounded verification\nwindow defaults to 150 seconds through\n`MDS_GCS_GIT_SYNC_VERIFY_TIMEOUT_SEC`. That budget covers the node's startup\njitter, fetch/reset, post-sync validation, runtime reconcile, deferred restart,\nand final status polling. Nodes are checked concurrently, so the deadline is\nnot multiplied by fleet size. Override it only for a measured deployment path;\naccepted values are 30 through 900 seconds, and invalid or out-of-range values\nfall back to 150 seconds. Changing it requires a GCS restart.\n\nFleet Ops also surfaces the latest node-local git-sync runtime summary. If\n`service_reload_status=warning` and a deferred action ends in\n`manual_unit_update_required`, the repository sync succeeded but the node could\nnot install an updated systemd unit file with its current controlled sudoers.\nRerun the node installer or refresh sudoers before expecting service unit\nchanges to apply automatically.\n\nA successful `service_reload_status=updated` is a completed unit update, not\nan attention condition.\n\nFor SITL containers, `service_reload_status=skipped` is expected. SITL does not\nown real-node systemd units inside the git-sync path, so Fleet Ops treats that\nstate as healthy/not applicable rather than drift.",
+      "title": "Fleet Ops guide"
+    },
+    {
+      "audience": "operator",
+      "canonical_url": "/api/v1/simurgh/context/mds.fleet_ops/markdown",
+      "content_hash": "fd0c963e9c72948afdc7aa27e43746196e9b71900c97a3fe33b4ebd835c9673c",
+      "heading": "Data & settings: Synced",
+      "id": "mds.fleet_ops:006-02-data-settings-synced",
+      "links": [],
+      "mime_type": "text/markdown",
+      "path": "docs/guides/fleet-ops.md",
+      "resource_id": "mds.fleet_ops",
+      "route_hint": "/fleet-ops",
+      "summary": "Fleet operations, status, sync, and sidecar workflows.",
+      "tags": [
+        "fleet",
+        "operations"
+      ],
+      "text": "The **Review software** filter shows confirmed repository differences. The\n**Attention** filter includes unconfirmed revisions, node-local git-sync\nruntime warnings, and managed sidecar configuration issues.",
       "title": "Fleet Ops guide"
     },
     {
@@ -2898,7 +2997,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.fleet_ops/markdown",
       "content_hash": "275c25c560bc4ccff7acaa6a3f49af7b95d9cb823d275ee90afad05d8274eb4d",
       "heading": "Auth",
-      "id": "mds.fleet_ops:006-01-auth",
+      "id": "mds.fleet_ops:007-01-auth",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/fleet-ops.md",
@@ -2917,7 +3016,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.fleet_ops/markdown",
       "content_hash": "9c290bf9ad9914802aa7a3a71f17c6ff3f922061fcf95f783897ac0283c5f7dd",
       "heading": "MAVLink",
-      "id": "mds.fleet_ops:007-01-mavlink",
+      "id": "mds.fleet_ops:008-01-mavlink",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/fleet-ops.md",
@@ -2936,7 +3035,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.fleet_ops/markdown",
       "content_hash": "38d3d1cde68c1030a4d689d5a7aaa94a41b3129c3d751b5aeec6266b0fc769cd",
       "heading": "Wi-Fi",
-      "id": "mds.fleet_ops:008-01-wi-fi",
+      "id": "mds.fleet_ops:009-01-wi-fi",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/fleet-ops.md",
@@ -2955,7 +3054,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.fleet_ops/markdown",
       "content_hash": "97bcec2c53a736ea6fa80667bb24ab47fb4c15cc86e0a4c8cc5eea202f51fbce",
       "heading": "Aircraft connections",
-      "id": "mds.fleet_ops:009-01-aircraft-connections",
+      "id": "mds.fleet_ops:010-01-aircraft-connections",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/fleet-ops.md",
@@ -2974,7 +3073,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.fleet_ops/markdown",
       "content_hash": "056008164f8b590a852126dea14eb70b0882a4caa3757921fe35845c6b356d56",
       "heading": "Aircraft connections",
-      "id": "mds.fleet_ops:009-02-aircraft-connections",
+      "id": "mds.fleet_ops:010-02-aircraft-connections",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/fleet-ops.md",
@@ -2993,7 +3092,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.fleet_ops/markdown",
       "content_hash": "3801e9349dc61745cc46f1b4fccb5bd7ffde5edf8dfef8c3e03853ae3ac9e692",
       "heading": "Aircraft connections",
-      "id": "mds.fleet_ops:009-03-aircraft-connections",
+      "id": "mds.fleet_ops:010-03-aircraft-connections",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/fleet-ops.md",
@@ -3012,7 +3111,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.fleet_ops/markdown",
       "content_hash": "590c9476262d68826ca3a4ea53a96ff98d308c161f1e2f7e687191341bfd2f96",
       "heading": "Connectivity",
-      "id": "mds.fleet_ops:010-01-connectivity",
+      "id": "mds.fleet_ops:011-01-connectivity",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/fleet-ops.md",
@@ -3031,7 +3130,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.fleet_ops/markdown",
       "content_hash": "5f0a5c2afb66b9377c37d68b7799c3bc6352e9edcebf465f3988fe594d356e11",
       "heading": "Connectivity",
-      "id": "mds.fleet_ops:010-02-connectivity",
+      "id": "mds.fleet_ops:011-02-connectivity",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/fleet-ops.md",
@@ -3050,7 +3149,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.fleet_ops/markdown",
       "content_hash": "c74f266d19015bab53019c314b1a35db3e42737cb95de85392717a6359e044b6",
       "heading": "Connectivity",
-      "id": "mds.fleet_ops:010-03-connectivity",
+      "id": "mds.fleet_ops:011-03-connectivity",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/fleet-ops.md",
@@ -3069,7 +3168,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.fleet_ops/markdown",
       "content_hash": "7dde82a07506bd9ea12fe9a8093e57766222905fa82119d25b7c5d0761125511",
       "heading": "Dashboard Links",
-      "id": "mds.fleet_ops:011-01-dashboard-links",
+      "id": "mds.fleet_ops:012-01-dashboard-links",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/fleet-ops.md",
@@ -3088,7 +3187,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.fleet_ops/markdown",
       "content_hash": "50d003dc3ad3723eee6a9f47eed7fe213b5915e53b6e4d937f8b7cdc902b5eb3",
       "heading": "Related Guides",
-      "id": "mds.fleet_ops:012-01-related-guides",
+      "id": "mds.fleet_ops:013-01-related-guides",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/fleet-ops.md",
@@ -5537,7 +5636,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.project_setup/markdown",
-      "content_hash": "0c54f1735e64db3aacbe42bc19ba4cf80a214a5c15de09a084ef5d9fcde2d7b7",
+      "content_hash": "5ca8e85eb73fb500e1c94e709e70fbc30f86e1688b7c4b134819f7af405ac406",
       "heading": "Define an aircraft",
       "id": "mds.project_setup:003-01-define-an-aircraft",
       "links": [],
@@ -5550,13 +5649,13 @@
         "project",
         "configuration"
       ],
-      "text": "## Define an aircraft\n\n1. Select an aircraft row. **Identity** contains the hardware ID, show slot and callsign. **Connection** contains the aircraft’s planned address, optional MAVLink system ID and serial settings. Enter a host name or an IP address. Under **Serial port**, select a device preset, choose **Custom device…** to enter a device such as `/dev/ttyUSB0` or `COM9`, or select **SITL / none** to clear the device. **Additional fields** holds your own values.\n2. Edit the fields and choose **Save**. To create an offline definition, choose **Add aircraft**, enter its identity and connection, and choose **Save aircraft**. Find it again through aircraft search. **Remove aircraft** reviews its slot and dependent records before saving.\n3. Open **Origin**. Choose **Coordinates** for a surveyed point or **Station show** to use a disarmed aircraft standing at its assigned launch mark. Review the position and choose **Save origin**. The project keeps the measuring aircraft, slot and sample time. Open **Station settings → Origin** to change the active GCS origin. [Origin sources and requirements](../features/origin-system.md#saving-a-portable-project-origin)\n\nTo correct a planned hardware ID, use the pencil beside **Hardware ID**. Enter the ID reported by the intended aircraft and confirm the displayed old and new IDs. The full roster is checked, including offline aircraft. The saved formation uses the new ID and the show slot keeps its assignment. A recorded origin measurement keeps its original aircraft ID. Review the physical pairing separately in **Enrollment**.\n\n![Expanded H2 with labeled groups](../assets/operator-workspaces/project-setup-saved.png)\n\n<details>\n<summary>Show origin and hardware ID screenshots</summary>\n\n![A grounded synthetic H2 supplies a position for show slot P2. The launch offsets are available under Station fix.](../assets/operator-workspaces/project-origin-station-show.png)\n\n![The ID confirmation shows H2 changing to H22. The aircraft keeps show slot P2 and the earlier origin measurement stays attributed to H2.](../assets/operator-workspaces/project-hardware-id-review.png)\n\n</details>",
+      "text": "## Define an aircraft\n\nOpen an aircraft by callsign or hardware ID. **⋯**, right-click, a long press or **Shift+F10** opens the same row menu. Choose **Edit aircraft** for details, **Change hardware ID** to review a correction or **Remove aircraft** to check dependencies. Save pending edits before opening another workspace. **Smart Swarm flight controls** opens the aircraft in that workspace without sending a command or replacing the saved recipients.\n\n1. Select an aircraft row. **Identity** contains the hardware ID, show slot and callsign. **Connection** contains the aircraft’s planned address, optional MAVLink system ID and serial settings. Enter a host name or an IP address. Under **Serial port**, select a device preset, choose **Custom device…** to enter a device such as `/dev/ttyUSB0` or `COM9`, or select **SITL / none** to clear the device. **Additional fields** holds your own values.\n2. Edit the fields and choose **Save**. To create an offline definition, choose **Add aircraft**, enter its identity and connection, and choose **Save aircraft**. Find it again through aircraft search. **Remove aircraft** reviews its slot and dependent records before saving.\n3. Open **Origin**. Choose **Coordinates** for a surveyed point or **Station show** to use a disarmed aircraft standing at its assigned launch mark. Review the position and choose **Save origin**. The project keeps the measuring aircraft, slot and sample time. Open **Station settings → Origin** to change the active GCS origin. [Origin sources and requirements](../features/origin-system.md#saving-a-portable-project-origin)\n\nTo correct a planned hardware ID, use the pencil beside **Hardware ID**. Enter the ID reported by the intended aircraft and confirm the displayed old and new IDs. The full roster is checked, including offline aircraft. The saved formation uses the new ID and the show slot keeps its assignment. A recorded origin measurement keeps its original aircraft ID. Review the physical pairing separately in **Enrollment**.\n\n![Expanded H2 with labeled groups](../assets/operator-workspaces/project-setup-saved.png)\n\n<details>\n<summary>Show origin and hardware ID screenshots</summary>",
       "title": "Mission Config"
     },
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.project_setup/markdown",
-      "content_hash": "aa066b54918426b2e37db0047ce8d88dcbf6b97427c67b6bea9a75179a220aea",
+      "content_hash": "51f70f65c44f690573c378e660f4cc0d660ffd847014086369400ff16f48b1e0",
       "heading": "Define an aircraft",
       "id": "mds.project_setup:003-02-define-an-aircraft",
       "links": [],
@@ -5569,13 +5668,13 @@
         "project",
         "configuration"
       ],
-      "text": "If another editor saved first, **Review changes** keeps the draft available for comparison. Project revisions and their content hashes live in the mode-specific SQLite catalog. Referenced objects live in its asset store. Software updates continue to use Git.\n\nThe ground station address comes from companion bootstrap and installation settings. If an older definition contains a GCS address, expand **Legacy GCS address** to inspect it. Ordinary edits and project backups preserve the historical value. The destination station keeps its own connection settings when it restores a project.",
+      "text": "![A grounded synthetic H2 supplies a position for show slot P2. The launch offsets are available under Station fix.](../assets/operator-workspaces/project-origin-station-show.png)\n\n![The ID confirmation shows H2 changing to H22. The aircraft keeps show slot P2 and the earlier origin measurement stays attributed to H2.](../assets/operator-workspaces/project-hardware-id-review.png)\n\n</details>\n\nIf another editor saved first, **Review changes** keeps the draft available for comparison. Project revisions and their content hashes live in the mode-specific SQLite catalog. Referenced objects live in its asset store. Software updates continue to use Git.\n\nThe ground station address comes from companion bootstrap and installation settings. If an older definition contains a GCS address, expand **Legacy GCS address** to inspect it. Ordinary edits and project backups preserve the historical value. The destination station keeps its own connection settings when it restores a project.",
       "title": "Mission Config"
     },
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.project_setup/markdown",
-      "content_hash": "3bcd7e31cf046f5eebd5458fb0977a451efeb15e25d697e12ea1364b45609327",
+      "content_hash": "d1dcef35a493fbef3def8f74af2d22e2efb40ea9df7df6b558321a5f7c20fff9",
       "heading": "Connect detected hardware",
       "id": "mds.project_setup:004-01-connect-detected-hardware",
       "links": [],
@@ -5588,13 +5687,13 @@
         "project",
         "configuration"
       ],
-      "text": "## Connect detected hardware\n\nOpen **Enrollment** from an aircraft’s expanded row to review its detected hardware. If it has yet to appear, the page shows which hardware ID it is waiting for. For an existing planned aircraft, **Link aircraft** reuses its slot and transport settings. For an unplanned new aircraft, **Enroll aircraft** saves the station enrollment and adds a definition to the current project when both writes succeed. The operator enters the details once.\n\nEnrollment fills in a single reported address or a unique match to the saved address. Expand **Control address · Change** to inspect it. When there are several choices and no match, select the LAN or VPN address this station should use. For a new aircraft, the selected address becomes its project address. An existing aircraft keeps its planned project address. If this station needs a different address, Enrollment saves the local choice. To change the portable address too, edit the aircraft in Mission Config. Observed interfaces and physical bindings stay with the installation.\n\nAn exported backup address is a hint. Review the intended aircraft in\n**Enrollment → Manage addresses** to approve it on the receiving station.\n[Aircraft connections](fleet-ops.md#aircraft-connections)\n\nAn enrolled aircraft appears in the review queue when its latest verified interface report omits its saved IPv4 address. Open **Review address**, select a reported LAN or VPN interface, and choose **Save address**. You can also keep the saved address or enter a custom one. Saving updates this station’s address for the aircraft. If another aircraft owns the address, review that aircraft first. A saved hostname or IPv6 address stays outside this IPv4 comparison.\n\n![Reviewing the saved address and the new LAN address for Drone 18](../assets/operator-workspaces/enrollment-changed-address.png)\n\n![Choosing between the reported LAN and VPN addresses for one aircraft](../assets/operator-workspaces/enrollment-addresses.png)",
+      "text": "## Connect detected hardware\n\nOpen **Enrollment** from an aircraft’s menu or expanded row to review its detected hardware. If it has yet to appear, the page shows which hardware ID it is waiting for. For an existing planned aircraft, **Link aircraft** reuses its slot and transport settings. For an unplanned new aircraft, **Enroll aircraft** saves the station enrollment and adds a definition to the current project when both writes succeed. The operator enters the details once.\n\nIn Enrollment, choose **⋯ → Review aircraft** to check the candidate. Confirm the node UUID and runtime under **Identification & network** when several boards report the same hardware ID. The menu offers the available enrollment, recovery, replacement, ignore or rejection reviews. Each decision still needs confirmation. If the candidate changes during review, inspect the current board again.\n\nEnrollment fills in a single reported address or a unique match to the saved address. Expand **Control address · Change** to inspect it. When there are several choices and no match, select the LAN or VPN address this station should use. For a new aircraft, the selected address becomes its project address. An existing aircraft keeps its planned project address. If this station needs a different address, Enrollment saves the local choice. To change the portable address too, edit the aircraft in Mission Config. Observed interfaces and physical bindings stay with the installation.\n\nAn exported backup address is a hint. Review the intended aircraft in\n**Enrollment → Manage addresses** to approve it on the receiving station.\n[Aircraft connections](fleet-ops.md#aircraft-connections)\n\nAn enrolled aircraft appears in the review queue when its latest verified interface report omits its saved IPv4 address. Open **Review address**, select a reported LAN or VPN interface, and choose **Save address**. You can also keep the saved address or enter a custom one. Saving updates this station’s address for the aircraft. If another aircraft owns the address, review that aircraft first. A saved hostname or IPv6 address stays outside this IPv4 comparison.",
       "title": "Mission Config"
     },
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.project_setup/markdown",
-      "content_hash": "09e57b6159b8c9d68cd10f95e31b4a616952ca9f308d1332b40c82956d42b339",
+      "content_hash": "ba7d233ea503dc4c644203acebbfa384e139c4604f2b2096977e351c377a97b0",
       "heading": "Connect detected hardware",
       "id": "mds.project_setup:004-02-connect-detected-hardware",
       "links": [],
@@ -5607,7 +5706,7 @@
         "project",
         "configuration"
       ],
-      "text": "Select a detected aircraft to see its silhouette and slot. **Suggested slot** comes from the aircraft report. **Project slot** and **Station slot** identify where the displayed assignment is saved. On a phone, **Aircraft list** returns to the queue. Open **Filters** for history or another runtime view.\n\nOn a SQLite station, **Enroll aircraft** and **Recover aircraft** save the fleet change and its decision receipt together. If the reply is interrupted, choose **Check save**. You can reload the same browser tab first. A recorded decision opens the aircraft for review. If the station has no receipt, **Retry save** repeats the original decision when the aircraft and reviewed settings still match. **Review aircraft** opens the current setup. Closing the tab ends browser-side recovery. An older or file-backed station requires checking the roster manually after an interrupted reply.\n\nAfter reinstalling a companion, review its new UUID and control address and choose **Recover aircraft** for the existing hardware ID. The recovered companion keeps the station slot. The previous enrollment appears as **Superseded** in the same runtime mode. Once enrolled, the replacement automatically receives the current project's shared aircraft preferences with its verified configuration. Machine identity, credentials and explicit board-local overrides stay with their installation.\n\nThe registry retains the station’s physical identity decision. If the project changed during enrollment, reopen the accepted aircraft and choose **Save aircraft definition** after review. Conflicting slots or addresses require a correction in Mission Config. For a replacement, review any project references to the previous aircraft before changing its definition. The current device report belongs in Fleet Ops. [Enrollment and bootstrap](mds-init-setup.md)",
+      "text": "![Reviewing the saved address and the new LAN address for Drone 18](../assets/operator-workspaces/enrollment-changed-address.png)\n\n![Choosing between the reported LAN and VPN addresses for one aircraft](../assets/operator-workspaces/enrollment-addresses.png)\n\nSelect a detected aircraft to see its silhouette and slot. **Suggested slot** comes from the aircraft report. **Project slot** and **Station slot** identify where the displayed assignment is saved. On a phone, **Aircraft list** returns to the queue. Open **Filters** for history or another runtime view.\n\nOn a SQLite station, **Enroll aircraft** and **Recover aircraft** save the fleet change and its decision receipt together. If the reply is interrupted, choose **Check save**. You can reload the same browser tab first. A recorded decision opens the aircraft for review. If the station has no receipt, **Retry save** repeats the original decision when the aircraft and reviewed settings still match. **Review aircraft** opens the current setup. Closing the tab ends browser-side recovery. An older or file-backed station requires checking the roster manually after an interrupted reply.\n\nAfter reinstalling a companion, review its new UUID and control address and choose **Recover aircraft** for the existing hardware ID. The recovered companion keeps the station slot. The previous enrollment appears as **Superseded** in the same runtime mode. Once enrolled, the replacement automatically receives the current project's shared aircraft preferences with its verified configuration. Machine identity, credentials and explicit board-local overrides stay with their installation.\n\nThe registry retains the station’s physical identity decision. If the project changed during enrollment, reopen the accepted aircraft and choose **Save aircraft definition** after review. Conflicting slots or addresses require a correction in Mission Config. For a replacement, review any project references to the previous aircraft before changing its definition. The current device report belongs in Fleet Ops. [Enrollment and bootstrap](mds-init-setup.md)",
       "title": "Mission Config"
     },
     {
@@ -5670,7 +5769,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.project_setup/markdown",
-      "content_hash": "05d62d7b885205cd90683af8b1e0a5f8303b185770111aa0da415abf3dd40161",
+      "content_hash": "da7c946a44f1ca1a9e82540d135bf42fb87160b5743787f4e91b5eb34754ac7e",
       "heading": "Active station edits",
       "id": "mds.project_setup:007-01-active-station-edits",
       "links": [],
@@ -5683,7 +5782,7 @@
         "project",
         "configuration"
       ],
-      "text": "### Active station edits\n\n**Save station changes** in the station tools at `/mission-config?station=1` updates the active GCS fleet. Design Swarm’s **Apply plan** updates the active formation. On a station prepared for SQLite both saves go to its external station database. Existing file-based installations use their configured station files. [Station storage and rollback](runtime-config-sources.md#active-fleet-and-formation) · [Station file format](config-json-format.md)\n\nThe station editor keeps your aircraft edits during background refreshes. If two editors change the same field, review the latest fleet before saving. For API clients, `GET /api/v1/config/fleet` returns the fleet’s ETag. Send that tag in `If-Match` on the fleet PUT to detect a conflicting save. HTTP 412 means the active fleet changed since the reviewed read.",
+      "text": "### Active station edits\n\nTap the station row to expand slot, link and software details. Open **⋯ → Edit aircraft** and choose **Update draft** to stage your changes. **Replace aircraft** opens Enrollment for an offline aircraft or one with unknown presence. **Remove aircraft** asks for confirmation before modifying the draft.\n\n**Save station changes** in the station tools at `/mission-config?station=1` updates the active GCS fleet. Design Swarm’s **Apply plan** updates the active formation. On a station prepared for SQLite both saves go to its external station database. Existing file-based installations use their configured station files. [Station storage and rollback](runtime-config-sources.md#active-fleet-and-formation) · [Station file format](config-json-format.md)\n\nThe station editor keeps your aircraft edits during background refreshes. If two editors change the same field, review the latest fleet before saving. For API clients, `GET /api/v1/config/fleet` returns the fleet’s ETag. Send that tag in `If-Match` on the fleet PUT to detect a conflicting save. HTTP 412 means the active fleet changed since the reviewed read.",
       "title": "Mission Config"
     },
     {
@@ -5709,9 +5808,9 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.dashboard_operator/markdown",
-      "content_hash": "ede426665b003eee6ebd972e6f17cb4876ddf68b28ab7b2d48c9731ae2b32888",
-      "heading": "Check the aircraft",
-      "id": "mds.dashboard_operator:002-01-check-the-aircraft",
+      "content_hash": "2e9adaa73f191df1bad5b54f6fa5a9770f37a9c2076d26888611c37b6387f923",
+      "heading": "Check who will receive a command",
+      "id": "mds.dashboard_operator:002-01-check-who-will-receive-a-command",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/dashboard-operator.md",
@@ -5723,7 +5822,67 @@
         "operations",
         "selection"
       ],
-      "text": "## Check the aircraft\n\n1. Confirm **REAL** or **SITL** at the top of the page.\n2. Check the available-aircraft and attention counts.\n3. Open an aircraft card to inspect current measurements\n and any issue. Inspection does not select it for commands.\n\n**Available** is the initial filter: an accepted heartbeat in the last minute.\nAfter ten seconds without a heartbeat the card dims and shows a clock; after\none minute it leaves Available. **All aircraft** still includes it, and\n**Command aircraft** finds recipients even when no longer available.\nThese display windows are configurable; they are not flight-readiness checks.\n\n**Board** is the initial view. **List** compares aircraft in compact rows;\n**Map** shows current trusted positions. Switching views keeps the same targets.\nAircraft without current positions remain in the list; the map provides a link\nto find them. A map marker opens inspection, not command selection.\n\n![Overview with explicit aircraft targets and general controls](../assets/operator-overview/overview-3-1440-dark.png)\n\nCallsigns are shown when configured; **H1**, **H2**, etc. identify the physical\naircraft even when names are duplicated. **P1**, **P2**, etc. identify position\nslots. Each card pairs an aircraft schematic with a small phase marker for\ngrounded, airborne, taking off, landing or unknown. The illustration is not an\nairframe footprint, heading or proof that motors stopped. Phase, named flight\nmode and ground readiness sit together beside it. One fixed strip below shows\nGNSS fix, altitude/datum, transport and battery in that order, in Board and List.\nThe GNSS slot shows **Unknown** until a receiver observation is available. A previous report\ncan be marked last known. The altitude reading keeps its unit and datum visible,\nwith the datum on a second line when space is tight. **AMSL** (legacy **MSL**)\nis elevation above mean sea level. Open the aircraft for the full reading.\nREL is the height above that aircraft’s current PX4 home. Aircraft can have\ndifferent homes even when they take off from the same field.",
+      "text": "## Check who will receive a command\n\n**To** lists the recipients. The online count and map filters can show a\ndifferent set. Overview and Smart Swarm remember separate selections.\nCheck **To** again when changing pages. To operate a pair, choose the two\naircraft by name and confirm **Use 2 aircraft** in the workspace you will use.\n\nAn offline bystander can still appear in the roster. Its status does not\nprevent the pair from operating. In Smart Swarm use **Other actions → Hold\nselection** or **Stop following** for the selected aircraft. **Hold all**\nalways addresses the entire displayed cluster.",
+      "title": "Overview operator guide"
+    },
+    {
+      "audience": "operator",
+      "canonical_url": "/api/v1/simurgh/context/mds.dashboard_operator/markdown",
+      "content_hash": "15e5911503bc6fe00cbea4fdc215b2ded507862ccca9f89337ab7a70f2e80bbe",
+      "heading": "Read an action",
+      "id": "mds.dashboard_operator:003-01-read-an-action",
+      "links": [],
+      "mime_type": "text/markdown",
+      "path": "docs/guides/dashboard-operator.md",
+      "resource_id": "mds.dashboard_operator",
+      "route_hint": "/",
+      "summary": "Fleet inspection, explicit targets, general commands, alerts and mission navigation.",
+      "tags": [
+        "dashboard",
+        "operations",
+        "selection"
+      ],
+      "text": "## Read an action\n\nWhile a button shows **Working** or **Checking**, the request or its receipt is still pending.\n**Check status** looks up an existing request. Inspect a partial result by aircraft before\ndeciding whether to try again. A station save confirms the draft only. After applying it,\ncheck **Data & settings** on the aircraft separately.\n\nOpen **⋯** with a click, tap or Enter. On aircraft rows you can also right-click,\npress and hold, or use Shift+F10. Escape closes the menu. In Fleet Ops and Mission Config,\n**Smart Swarm flight controls** opens the aircraft for inspection. Check **To** before sending.\n\n[Phone example in Fleet Ops](../assets/fleet-ops/aircraft-menu.png) ·\n[Phone example in Mission Config](../assets/fleet-ops/configuration-menu.png)",
+      "title": "Overview operator guide"
+    },
+    {
+      "audience": "operator",
+      "canonical_url": "/api/v1/simurgh/context/mds.dashboard_operator/markdown",
+      "content_hash": "c870b583f6c56457ba6df6cfafa7b43494bf701ff35a730246eaa9d3aca540e6",
+      "heading": "Check the aircraft",
+      "id": "mds.dashboard_operator:004-01-check-the-aircraft",
+      "links": [],
+      "mime_type": "text/markdown",
+      "path": "docs/guides/dashboard-operator.md",
+      "resource_id": "mds.dashboard_operator",
+      "route_hint": "/",
+      "summary": "Fleet inspection, explicit targets, general commands, alerts and mission navigation.",
+      "tags": [
+        "dashboard",
+        "operations",
+        "selection"
+      ],
+      "text": "## Check the aircraft\n\n1. Confirm **REAL** or **SITL** at the top of the page.\n2. Check the available-aircraft and attention counts.\n3. Open an aircraft card to inspect current measurements\n and any issue. Inspection does not select it for commands.\n\nOverview and Fleet Map share flight symbols. Skids on a solid line mean grounded.\nThree airflow marks under the aircraft mean airborne. Vertical arrows show\ntakeoff or landing. Hover\nthe symbol or focus the aircraft with Tab for its full state. On touch screens,\ntap the aircraft to open details. A dashed question mark means the state is unknown.\n\n**Available** is the initial filter: an accepted heartbeat in the last minute.\nAfter ten seconds without a heartbeat the card dims and shows a clock; after\none minute it leaves Available. **All aircraft** still includes it, and\n**Command aircraft** finds recipients even when no longer available.\nThese display windows are configurable; they are not flight-readiness checks.\n\n**Board** is the initial view. **List** compares aircraft in compact rows;\n**Map** shows current trusted positions. Switching views keeps the same targets.\nAircraft without current positions remain in the list; the map provides a link\nto find them. A map marker opens inspection, not command selection.\n\n![Overview with explicit aircraft targets and general controls](../assets/operator-overview/overview-3-1440-dark.png)",
+      "title": "Overview operator guide"
+    },
+    {
+      "audience": "operator",
+      "canonical_url": "/api/v1/simurgh/context/mds.dashboard_operator/markdown",
+      "content_hash": "1a80f5c939fc5fdb8a14e74e4ff1be90a421ad7c07c70e875997d48293f642c7",
+      "heading": "Check the aircraft",
+      "id": "mds.dashboard_operator:004-02-check-the-aircraft",
+      "links": [],
+      "mime_type": "text/markdown",
+      "path": "docs/guides/dashboard-operator.md",
+      "resource_id": "mds.dashboard_operator",
+      "route_hint": "/",
+      "summary": "Fleet inspection, explicit targets, general commands, alerts and mission navigation.",
+      "tags": [
+        "dashboard",
+        "operations",
+        "selection"
+      ],
+      "text": "Callsigns are shown when configured; **H1**, **H2**, etc. identify the physical\naircraft even when names are duplicated. **P1**, **P2**, etc. identify position\nslots. Each card pairs an aircraft schematic with a small phase marker for\ngrounded, airborne, taking off, landing or unknown. The illustration is not an\nairframe footprint, heading or proof that motors stopped. Phase, named flight\nmode and ground readiness sit together beside it. One fixed strip below shows\nGNSS fix, altitude/datum, transport and battery in that order, in Board and List.\nThe GNSS slot shows **Unknown** until a receiver observation is available. A previous report\ncan be marked last known. The altitude reading keeps its unit and datum visible,\nwith the datum on a second line when space is tight. **AMSL** (legacy **MSL**)\nis elevation above mean sea level. Open the aircraft for the full reading.\nREL is the height above that aircraft’s current PX4 home. Aircraft can have\ndifferent homes even when they take off from the same field.",
       "title": "Overview operator guide"
     },
     {
@@ -5731,7 +5890,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.dashboard_operator/markdown",
       "content_hash": "bb90268c1b5470a614eadaa3fbff40e71f9bdc9a67b807e3771b812162428b05",
       "heading": "Check the aircraft",
-      "id": "mds.dashboard_operator:002-02-check-the-aircraft",
+      "id": "mds.dashboard_operator:004-03-check-the-aircraft",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/dashboard-operator.md",
@@ -5751,7 +5910,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.dashboard_operator/markdown",
       "content_hash": "0fd726b33265acd814bf2cb027ad89216c94bd8f8a90297cbdae46a907e64654",
       "heading": "Check the aircraft",
-      "id": "mds.dashboard_operator:002-03-check-the-aircraft",
+      "id": "mds.dashboard_operator:004-04-check-the-aircraft",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/dashboard-operator.md",
@@ -5771,7 +5930,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.dashboard_operator/markdown",
       "content_hash": "04b2e19390a172aa3db53b83054d7ce4d8be33207b0f7b9dc49c8842d6abbd2c",
       "heading": "Check the aircraft",
-      "id": "mds.dashboard_operator:002-04-check-the-aircraft",
+      "id": "mds.dashboard_operator:004-05-check-the-aircraft",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/dashboard-operator.md",
@@ -5789,9 +5948,9 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.dashboard_operator/markdown",
-      "content_hash": "d97d157bec32f626f71fff651734407173cc0a1940a64ea8d081dd834d6f196c",
-      "heading": "Check the aircraft",
-      "id": "mds.dashboard_operator:002-05-check-the-aircraft",
+      "content_hash": "98b66515cc8001a0b674d36efa57d34bcc97e79f2ebe0a53da991cbe5ea5f2bc",
+      "heading": "Fleet Map",
+      "id": "mds.dashboard_operator:005-01-fleet-map",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/dashboard-operator.md",
@@ -5803,7 +5962,27 @@
         "operations",
         "selection"
       ],
-      "text": "Fleet Map's 2D and 3D aircraft popups use the same transport labels and console\ntheme. **Details** reveals the configured IP, reported network/interface and last\ntelemetry time. Selecting another aircraft closes its previous action/jog review;\nit cannot inherit a reviewed target. Source coordinates and map positioning are\nnot changed by this presentation update. A single bounded inspector serves the\n2D map providers and 3D scene: right-side on desktop, bottom sheet on phones.\nExpanded details scroll inside it instead of clipping behind the map boundary.\n\n![Bounded aircraft inspector, using synthetic aircraft and an offline grid rather than a surveyed basemap](../assets/operator-overview/map-inspector-desktop-dark.png)\n\nOverview Map fits the first available positions. Pan or zoom freely as updates\narrive. **Fit aircraft** frames the current positions again. **3D / Globe**\nopens the existing view in a separate tab and keeps your Overview selections.",
+      "text": "## Fleet Map\n\nOverview Map fits the first available positions. **Fit aircraft** frames the\ncurrent positions again. **3D / Globe** opens Fleet Map in a separate tab. On\nopening, Fleet Map copies the latest Overview search, Show filter, grouping,\ncluster, spacing and recipient highlights for the same station, runtime and\noperator. The copy is display-only. Later changes stay in their own tab.\nIf the browser blocks storage, Fleet Map opens with all aircraft visible.\n\nFleet Map remembers the last view used. On first visit it opens **Map**\nwhen a Mapbox token is configured, or **Scene** for metre-scaled comparisons\nwithout a token. Each view keeps its camera. Select\na marker or a name in **Aircraft** to open details. Overlapping markers\noffer an aircraft chooser. The inspector follows the same hardware through\nslot changes. Review its direct parent, altitude, battery and update age.\nExpand **Details** for GNSS, network, identifiers and timestamps. **Software**\nand **Data & settings** report separate evidence. Escape closes the menu,\nthen the inspector. Inspecting, filtering and moving the camera leave **To**\nunchanged.\n\n**Locate** centers once. **Track** follows the aircraft until manual movement\nor lost position. Use **Fit** after panning away. A delayed marker briefly\nshows the last reported position. It stays out of fit. The roster keeps\naircraft with missing fixes inspectable. **Map** and **Top** retain horizontal\npositions when a common MSL height is unavailable. The other projections\nrequire MSL height. **Origin** marks the station's assigned coordinates when\navailable. The labeled reference plane and hollow footprints show relative\nheight in the scene. The plane does not measure ground clearance.\nClick **REL** beside the aircraft list to switch all its readings to **MSL**.\nClick again to switch back. A missing reading shows a dash. This changes\nonly the displayed numbers. The 3D reference and aircraft commands stay unchanged.",
+      "title": "Overview operator guide"
+    },
+    {
+      "audience": "operator",
+      "canonical_url": "/api/v1/simurgh/context/mds.dashboard_operator/markdown",
+      "content_hash": "0bf6a1dd4f64912b3b6116eb2cdf2f75782ea3b20e8bfa2809a271b5d3fe9edd",
+      "heading": "Fleet Map",
+      "id": "mds.dashboard_operator:005-02-fleet-map",
+      "links": [],
+      "mime_type": "text/markdown",
+      "path": "docs/guides/dashboard-operator.md",
+      "resource_id": "mds.dashboard_operator",
+      "route_hint": "/",
+      "summary": "Fleet inspection, explicit targets, general commands, alerts and mission navigation.",
+      "tags": [
+        "dashboard",
+        "operations",
+        "selection"
+      ],
+      "text": "In **Top**, north is up and east is right. **Front** looks north, with east\nto the right. **Side** looks west, with north to the right. **3D** restores\nthe last orbit. Drag or use the arrow keys to orbit and tilt in 3D. Hold\nShift to pan. A single drag pans in flat views. Two fingers pan and pinch.\nThe wheel and **+** / **−** change scale. **F** fits the displayed positions.",
       "title": "Overview operator guide"
     },
     {
@@ -5811,7 +5990,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.dashboard_operator/markdown",
       "content_hash": "da3536eac3ed47c9948399ed8ad75174e0f81d0d3a43a811590c97b457b8b404",
       "heading": "Select command targets",
-      "id": "mds.dashboard_operator:003-01-select-command-targets",
+      "id": "mds.dashboard_operator:006-01-select-command-targets",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/dashboard-operator.md",
@@ -5831,7 +6010,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.dashboard_operator/markdown",
       "content_hash": "3f1b6d8f34d272d34d03c93e7f368fc73bbf32b22267edee74b86e3a16603e20",
       "heading": "Select command targets",
-      "id": "mds.dashboard_operator:003-02-select-command-targets",
+      "id": "mds.dashboard_operator:006-02-select-command-targets",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/dashboard-operator.md",
@@ -5851,7 +6030,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.dashboard_operator/markdown",
       "content_hash": "8341d6c8cba41101d359e686b48ca726b5a536c6c1ae145ea6ce74972ba16c62",
       "heading": "Send a general command",
-      "id": "mds.dashboard_operator:004-01-send-a-general-command",
+      "id": "mds.dashboard_operator:007-01-send-a-general-command",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/dashboard-operator.md",
@@ -5871,7 +6050,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.dashboard_operator/markdown",
       "content_hash": "0b0989a5b0a9a13c3a87949d8055f3e8f6712a8c388249cbf55ca16429374c96",
       "heading": "Send a general command",
-      "id": "mds.dashboard_operator:004-02-send-a-general-command",
+      "id": "mds.dashboard_operator:007-02-send-a-general-command",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/dashboard-operator.md",
@@ -5889,9 +6068,9 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.dashboard_operator/markdown",
-      "content_hash": "84482ee31cd2d52ec0d623caf1cba02dcbfea1432a3f91a25b7995b7671a51f6",
+      "content_hash": "92dc30a37e037d12946187cb3183335601d7d828910901abc6af187475a8ad09",
       "heading": "Read command progress",
-      "id": "mds.dashboard_operator:005-01-read-command-progress",
+      "id": "mds.dashboard_operator:008-01-read-command-progress",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/dashboard-operator.md",
@@ -5903,7 +6082,7 @@
         "operations",
         "selection"
       ],
-      "text": "## Read command progress\n\nFor **Precision Move**, review the selected aircraft and choose a reference frame and step. In **Planned** mode, the arrows stage a move and **Send move** submits it. **Live Jog** sends one step on each click or tap. Height and turn controls are beside the direction pad. **Hold** is in the dialog header for immediate access. Open **Manual values** or **Tuning** for exact inputs.\n\n**Tuning** identifies verified aircraft defaults or unavailable aircraft readback. Verified defaults are included in the move request; explicit inputs take precedence. Unavailable readback keeps station defaults labelled as such and does not replay a command or disable Hold. Change the portable baseline under **Settings → Project preset → Aircraft preferences → Advanced → Precision Move**. Fleet Nodes shows the selected aircraft’s saved and running values separately; restart its service to activate saved changes.\n\nThe top strip follows you between pages. Open **Activity** for commands in\nprogress, results observed this session, affected aircraft and rejection reasons.\n**History** holds earlier and acknowledged results from the GCS. **Logs** shows\nthe transfer stage and measured progress. An unchanged reading shows how long\nit has held. Reopen saved copies from **Flight Logs → Log transfers**.\n**Memos** links to software or maintenance items for review.\n\nRequest acceptance is not completion. Check partial, rejected or unconfirmed\noutcomes before retrying. An unconfirmed submission retains its request identity;\nits **Check** control looks up the receipt without sending it again. An\nunconfirmed request does not disable unrelated Hold, Land or Return actions;\ntheir own target-bound reviews remain separate. Nothing automatically replays\nwhen the connection returns.\n\nClosing a review or monitor is not a command to stop an aircraft. Use the named\nflight/recovery controls on Overview or the owning mission page.",
+      "text": "## Read command progress\n\nFor **Precision Move**, review the selected aircraft and choose a reference frame and step. In **Planned** mode, the arrows stage a move and **Send move** submits it. **Live Jog** sends one step on each click or tap. Height and turn controls are beside the direction pad. Drag the Jog handle or dock the panel on either side. During movement you can prepare the next step. Send it with another tap after completion. **Hold** stays available in the header. Open **Manual values** or **Tuning** for exact inputs.\n\n**Tuning** identifies verified aircraft defaults or unavailable aircraft readback. Verified defaults are included in the move request; explicit inputs take precedence. Unavailable readback keeps station defaults labelled as such and does not replay a command or disable Hold. Change the portable baseline under **Settings → Project preset → Aircraft preferences → Advanced → Precision Move**. Fleet Nodes shows the selected aircraft’s saved and running values separately; restart its service to activate saved changes.\n\nThe top strip follows you between pages. Open **Activity** for commands in\nprogress, results observed this session, affected aircraft and rejection reasons.\n**History** holds earlier and acknowledged results from the GCS. **Logs** shows\nthe transfer stage and measured progress. An unchanged reading shows how long\nit has held. Reopen saved copies from **Flight Logs → Log transfers**.\n**Memos** links to software or maintenance items for review.\n\nRequest acceptance is not completion. Check partial, rejected or unconfirmed\noutcomes before retrying. An unconfirmed submission retains its request identity;\nits **Check** control looks up the receipt without sending it again. An\nunconfirmed request does not disable unrelated Hold, Land or Return actions;\ntheir own target-bound reviews remain separate. Nothing automatically replays\nwhen the connection returns.\n\nClosing a review or monitor is not a command to stop an aircraft. Use the named\nflight/recovery controls on Overview or the owning mission page.",
       "title": "Overview operator guide"
     },
     {
@@ -5911,7 +6090,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.dashboard_operator/markdown",
       "content_hash": "1234d58f65b230f5437f07690a51a4347248eb28e75ce3b2e7500c7009ab4826",
       "heading": "Read command progress",
-      "id": "mds.dashboard_operator:005-02-read-command-progress",
+      "id": "mds.dashboard_operator:008-02-read-command-progress",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/dashboard-operator.md",
@@ -5931,7 +6110,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.dashboard_operator/markdown",
       "content_hash": "b8ca3f076c263b1726615cb9a10efd6177122ed75cc469c560183ed29d959061",
       "heading": "Understand unavailable data",
-      "id": "mds.dashboard_operator:006-01-understand-unavailable-data",
+      "id": "mds.dashboard_operator:009-01-understand-unavailable-data",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/dashboard-operator.md",
@@ -5951,7 +6130,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.dashboard_operator/markdown",
       "content_hash": "0d8db7a9f880cce7922295e3b8dc25ec080f0271e23baa3fefe753eba183b2fb",
       "heading": "Tablet and phone",
-      "id": "mds.dashboard_operator:007-01-tablet-and-phone",
+      "id": "mds.dashboard_operator:010-01-tablet-and-phone",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/dashboard-operator.md",
@@ -5971,7 +6150,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.dashboard_operator/markdown",
       "content_hash": "08e9c172cd5d684cd1f08b4bc436b1d45d0b4456eb95d8db11556aca302be3ec",
       "heading": "Mission workspaces",
-      "id": "mds.dashboard_operator:008-01-mission-workspaces",
+      "id": "mds.dashboard_operator:011-01-mission-workspaces",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/dashboard-operator.md",
@@ -5991,7 +6170,7 @@
       "canonical_url": "/api/v1/simurgh/context/mds.dashboard_operator/markdown",
       "content_hash": "18d10ad28ededf8f9726127207c14be673e1ab2b03597ca5d89e4803e5d8eedd",
       "heading": "Related guides",
-      "id": "mds.dashboard_operator:009-01-related-guides",
+      "id": "mds.dashboard_operator:012-01-related-guides",
       "links": [],
       "mime_type": "text/markdown",
       "path": "docs/guides/dashboard-operator.md",
@@ -19076,7 +19255,7 @@
     {
       "audience": "developer",
       "canonical_url": "/api/v1/simurgh/context/mds.gcs_deployment_reference/markdown",
-      "content_hash": "4c8157ee926632f76c2d791e4de720a26390bfa7e592f469793f9dec8c4d4411",
+      "content_hash": "8d5d0be2d666074b9e0de73ec9e9e23c52c3325c3d31960c452e2d895049f101",
       "heading": "Update a station from a chosen software source",
       "id": "mds.gcs_deployment_reference:003-01-update-a-station-from-a-chosen-software-source",
       "links": [],
@@ -19089,7 +19268,26 @@
         "setup",
         "reference"
       ],
-      "text": "## Update a station from a chosen software source\n\nUse the installer when changing the repository or branch, or when an update\nincludes dashboard, launcher, installer or dependency changes. Finish flights,\nstop simulators and back up station data first. Use the existing installation\ndirectory and service account. Check that the checkout has no local edits.\nFor the standard systemd installation, replace `main` with the branch you\nreviewed. Use the same repository and branch for the bootstrap and checkout.\n\n```bash\nbranch=main\nset -o pipefail\nsudo systemctl stop mds-gcs.service\ncurl -fsSL \"https://raw.githubusercontent.com/alireza787b/mavsdk_drone_show/$branch/tools/install_gcs.sh\" | \\\n sudo bash -s -- --repo-url https://github.com/alireza787b/mavsdk_drone_show.git --branch \"$branch\" --https --force --yes\n```\n\nWait for **All verifications passed**. If setup stops, use the\n[resume instructions](gcs-setup.md#resume-a-failed-installation). After verification run\n`sudo systemctl start mds-gcs.service`. Open **GCS Runtime** and compare the\nrunning revision and software source with your selection. On database-managed\nstations, Fleet Ops retains the prior approval until a new worker confirms the\nclean checkout, repository, branch, tracking ref and full revision. Restarting\nan arbitrary checkout cannot replace an existing approval.\n\nOn an installed systemd station, this workflow refreshes the protected recovery worker and keeps the existing GCS boot setting. Use the full installer for releases that change the recovery worker or its bundled files.\n\nIf a source change fails, use the installer with the previous repository and\nbranch at the previously approved revision. The checkout restore command below\nis for updates within the same source.",
+      "text": "## Update a station from a chosen software source\n\nUse the installer when changing the repository or branch, or when an update\nincludes dashboard, launcher, installer or dependency changes. Finish flights,\nstop simulators and back up station data first. Use the existing installation\ndirectory and service account. Check that the checkout has no local edits.\nFor the standard systemd installation, replace `main` with the branch you\nreviewed. Use the same repository and branch for the bootstrap and checkout.\n\n```bash\nbranch=main\nset -o pipefail\nsudo systemctl stop mds-gcs.service\ncurl -fsSL \"https://raw.githubusercontent.com/alireza787b/mavsdk_drone_show/$branch/tools/install_gcs.sh\" | \\\n sudo bash -s -- --repo-url https://github.com/alireza787b/mavsdk_drone_show.git --branch \"$branch\" --https --force --yes\n```\n\nWait for **All verifications passed**. If setup stops, use the\n[resume instructions](gcs-setup.md#resume-a-failed-installation). After verification run\n`sudo systemctl start mds-gcs.service`. Open **GCS Runtime** and compare the\nrunning revision and software source with your selection. On database-managed\nstations, Fleet Ops retains the prior approval until a new worker confirms the\nclean checkout, repository, branch, tracking ref and full revision. Restarting\nan arbitrary checkout cannot replace an existing approval.",
+      "title": "GCS deployment reference"
+    },
+    {
+      "audience": "developer",
+      "canonical_url": "/api/v1/simurgh/context/mds.gcs_deployment_reference/markdown",
+      "content_hash": "46d3764c329e01a0e6a69b4b64a1308c04d49ea952ada0df192cac2603a25143",
+      "heading": "Update a station from a chosen software source",
+      "id": "mds.gcs_deployment_reference:003-02-update-a-station-from-a-chosen-software-source",
+      "links": [],
+      "mime_type": "text/markdown",
+      "path": "docs/guides/gcs-deployment-reference.md",
+      "resource_id": "mds.gcs_deployment_reference",
+      "route_hint": null,
+      "summary": "Advanced source selection, manual installation and deployment maintenance.",
+      "tags": [
+        "setup",
+        "reference"
+      ],
+      "text": "The managed launcher automatically prepares the React dashboard before serving\nit. It reuses a verified matching release artifact or cached build, or builds\nthe current source in the service user's cache when needed. Public dashboard\nsettings remain separate from that bundle. At startup, the backend compares the\nactual local HTTP index, application scripts and public settings with the\ncurrent verified build in a bounded background check. Recovery API startup does\nnot wait for the dashboard. **Software details → Dashboard at startup** reports\nthat result separately from the backend source approval. **Unverified** means\nthe launch did not supply managed-dashboard evidence; **Needs review** means\nthe served files or settings could not be confirmed. **Check again** on an\nunconfirmed update repeats the same bounded diagnostic without another update\nor restart. Inspect service logs if the mismatch remains.\n\nOn an installed systemd station, this workflow refreshes the protected recovery worker and keeps the existing GCS boot setting. Use the full installer for releases that change the recovery worker or its bundled files.\n\nIf a source change fails, use the installer with the previous repository and\nbranch at the previously approved revision. The checkout restore command below\nis for updates within the same source.",
       "title": "GCS deployment reference"
     },
     {
@@ -19342,7 +19540,7 @@
     {
       "audience": "developer",
       "canonical_url": "/api/v1/simurgh/context/mds.gcs_deployment_reference/markdown",
-      "content_hash": "6488f696939fb42ba2184df903e86576d39cf94f74c783105395e341286f448e",
+      "content_hash": "fbbc9f502f12b786b3e67189fd63e9809c9efca120341cc835a8760bd8e357bb",
       "heading": "GCS Runtime",
       "id": "mds.gcs_deployment_reference:016-01-gcs-runtime",
       "links": [],
@@ -19355,13 +19553,13 @@
         "setup",
         "reference"
       ],
-      "text": "### GCS Runtime\n\nThe dashboard GCS Runtime page is the host-local control surface for the GCS\nprocess. It is intentionally narrow:\n\n- save host-local mode (`MDS_MODE`)\n- show running vs configured drift\n- schedule a controlled relaunch through the canonical launcher\n- expose repo/auth, MAVLink, and connectivity health summaries with guide links\n\nCurrent operator rules:\n\n- use GCS Runtime for host-local GCS behavior only\n- use Mission Config for saved aircraft definitions and the formation editor for formation data. On fresh installations these use station storage. Use Enrollment to pair an actual device.\n- do not treat GCS Runtime as the place to edit raw GitHub secrets\n- **Update GCS** checks the configured remote, then applies the reviewed revision to the checkout it inspected. It is also available when the last cached tracking reference matches the installed code; the server checks again before deciding whether an update is needed.\n If the local checkout changes before the update starts, review it again.\n Use the manual update path for launcher, frontend, tooling, or dependency changes.\n The station keeps its previous software approval until a new GCS process\n verifies the clean revision, repository, branch and tracking reference.\n If you see **Update unconfirmed**, use **Check again** to read the result\n without starting another update.\n\nIf a reviewed update leaves the GCS unable to start, stop it and restore the\nprevious software as the account that runs the station. For the standard\nsystemd installation, run these from the MDS checkout:\n\n```bash\nsudo systemctl stop mds-gcs\nsudo bash app/linux_dashboard_start.sh --restore-previous-software\nsudo systemctl start mds-gcs\n```\n\nFor a station started manually, use `bash app/linux_dashboard_start.sh --stop`,\nrun the same restore option as that user, then start with `--prod`. The\nreceipt limits the restore to the interrupted update and its previous\nrevision. After startup, **GCS Runtime** reports **Previous software restored**\nwhen the previous revision is running.\n\nWhen switching between SITL and real mode:",
+      "text": "### GCS Runtime\n\nThe dashboard GCS Runtime page is the host-local control surface for the GCS\nprocess. It is intentionally narrow:\n\n- save host-local mode (`MDS_MODE`)\n- show running vs configured drift\n- schedule a controlled relaunch through the canonical launcher\n- expose repo/auth, MAVLink, and connectivity health summaries with guide links\n\nCurrent operator rules:\n\n- use GCS Runtime for host-local GCS behavior only\n- use Mission Config for saved aircraft definitions and the formation editor for formation data. On fresh installations these use station storage. Use Enrollment to pair an actual device.\n- do not treat GCS Runtime as the place to edit raw GitHub secrets\n- **Update GCS** checks the configured remote, then applies the reviewed revision to the checkout it inspected. It is also available when the last cached tracking reference matches the installed code; the server checks again before deciding whether an update is needed.\n If the local checkout changes before the update starts, review it again.\n Use the manual update path for launcher, frontend, tooling, or dependency changes.\n The station keeps its previous software approval until a new GCS process\n verifies the clean revision, repository, branch and tracking reference.\n If you see **Update unconfirmed**, use **Check again** to read the result\n without starting another update.\n The waiting indicator follows the update and reconnection; success requires\n both the reviewed backend worker and its verified served dashboard. A\n **Dashboard unconfirmed** result keeps that distinction visible. The button\n still refuses frontend and dependency changes; use the installer above for\n those releases so their required build and setup stages run.\n\nIf a reviewed update leaves the GCS unable to start, stop it and restore the\nprevious software as the account that runs the station. For the standard\nsystemd installation, run these from the MDS checkout:\n\n```bash\nsudo systemctl stop mds-gcs\nsudo bash app/linux_dashboard_start.sh --restore-previous-software\nsudo systemctl start mds-gcs\n```",
       "title": "GCS deployment reference"
     },
     {
       "audience": "developer",
       "canonical_url": "/api/v1/simurgh/context/mds.gcs_deployment_reference/markdown",
-      "content_hash": "51da861f588ad2cb723a499d88ab5cebf1affdb64b2c6a67c7123428ae1a9fe0",
+      "content_hash": "05fbb2c5a21ede7e88048b345e46fd3118e836cba1ad46b8f413489e98a2b659",
       "heading": "GCS Runtime",
       "id": "mds.gcs_deployment_reference:016-02-gcs-runtime",
       "links": [],
@@ -19374,7 +19572,7 @@
         "setup",
         "reference"
       ],
-      "text": "- save the desired mode first\n- apply the restart so the backend comes back up cleanly in the new mode\n- the launcher now injects the current runtime env into the fresh tmux session\n before starting the backend, so long-lived tmux server state no longer keeps\n an old `MDS_MODE`\n- stop old SITL containers if you are leaving SITL; the backend now fences\n mode-mismatched heartbeats at intake, but explicit cleanup is still the right\n operational practice\n\nWhen using the constrained GCS self-update path:\n\n- the checkout must be clean and tracking a remote branch\n- the fetched upstream must be fast-forward-only\n- pending changes must stay off blocked surfaces such as:\n - `app/`\n - `tools/`\n - files installed with the protected station recovery worker\n - dependency manifests like `package.json`, `requirements*.txt`,\n `pyproject.toml`\n- GCS Runtime will refuse those blocked updates and tell the operator to use\n the manual update workflow instead",
+      "text": "For a station started manually, use `bash app/linux_dashboard_start.sh --stop`,\nrun the same restore option as that user, then start with `--prod`. The\nreceipt limits the restore to the interrupted update and its previous\nrevision. After startup, **GCS Runtime** reports **Previous software restored**\nwhen the previous revision is running.\n\nWhen switching between SITL and real mode:\n\n- save the desired mode first\n- apply the restart so the backend comes back up cleanly in the new mode\n- the launcher now injects the current runtime env into the fresh tmux session\n before starting the backend, so long-lived tmux server state no longer keeps\n an old `MDS_MODE`\n- stop old SITL containers if you are leaving SITL; the backend now fences\n mode-mismatched heartbeats at intake, but explicit cleanup is still the right\n operational practice\n\nWhen using the constrained GCS self-update path:\n\n- the checkout must be clean and tracking a remote branch\n- the fetched upstream must be fast-forward-only\n- pending changes must stay off blocked surfaces such as:\n - `app/`\n - `tools/`\n - files installed with the protected station recovery worker\n - dependency manifests like `package.json`, `requirements*.txt`,\n `pyproject.toml`\n- GCS Runtime will refuse those blocked updates and tell the operator to use\n the manual update workflow instead",
       "title": "GCS deployment reference"
     },
     {
@@ -20111,8 +20309,8 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.smart_swarm_operator_workflow/markdown",
-      "chunk_count": 20,
-      "content_hash": "8808c488da49628c5f6c02e404bc2ab1c9f722e5f48c4fa92f78be48427ba789",
+      "chunk_count": 22,
+      "content_hash": "c268b1940ef64a14ab750fe81db726fe85a2485fd7614fac6fd074c74dd366e2",
       "id": "mds.smart_swarm_operator_workflow",
       "mime_type": "text/markdown",
       "path": "docs/guides/smart-swarm-field-workflow.md",
@@ -20146,8 +20344,8 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.fleet_ops/markdown",
-      "chunk_count": 17,
-      "content_hash": "37848cf31333f7bd8a8b14b46484833b02351ead2ea0dc7db7c0537b778e5e96",
+      "chunk_count": 20,
+      "content_hash": "03eb5f4d692dab960746d1ccfa84fa449b6cd188e3af36db0819250ea15e8c6b",
       "id": "mds.fleet_ops",
       "mime_type": "text/markdown",
       "path": "docs/guides/fleet-ops.md",
@@ -20228,7 +20426,7 @@
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.project_setup/markdown",
       "chunk_count": 10,
-      "content_hash": "9dff5d8ba40f208bc9e1920cc2f751feeac6aece765b4d48b2303bcbe18ec912",
+      "content_hash": "7f6fa45fd4f07f278f89082a76aedcd6919806988589d5bf6ab02bb1e0f73c29",
       "id": "mds.project_setup",
       "mime_type": "text/markdown",
       "path": "docs/guides/project-setup.md",
@@ -20243,8 +20441,8 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.dashboard_operator/markdown",
-      "chunk_count": 16,
-      "content_hash": "d0816d862300fca4befecfc0328fbdca284782fc52f9afb07d09f738e4119c35",
+      "chunk_count": 20,
+      "content_hash": "1e255721e99284e800fb22775588ff1b47dae9d737863f2a3878cc001527d8ed",
       "id": "mds.dashboard_operator",
       "mime_type": "text/markdown",
       "path": "docs/guides/dashboard-operator.md",
@@ -20465,8 +20663,8 @@
     {
       "audience": "developer",
       "canonical_url": "/api/v1/simurgh/context/mds.gcs_deployment_reference/markdown",
-      "chunk_count": 18,
-      "content_hash": "cd9c7972e636ccc04907f94db0ecee48d2e9fc3a8d2cf5aa6bd92bd791871e04",
+      "chunk_count": 19,
+      "content_hash": "aef92471de97d0fc126bc9cec76360777d83fe7b1e5b962f0d80061a1fe5a2ff",
       "id": "mds.gcs_deployment_reference",
       "mime_type": "text/markdown",
       "path": "docs/guides/gcs-deployment-reference.md",

@@ -81,6 +81,8 @@ class DroneCommunicator:
 
     def _get_live_swarm_assignment(self) -> Dict[str, Any]:
         """Read an installed revision without disk, network or process probes."""
+        if self._native_context is not None:
+            return self._swarm_assignment_cache.snapshot(managed_saved=self.drone_config.swarm or {})
         return self._swarm_assignment_cache.snapshot()
 
     def _refresh_runtime_swarm_assignment(self):
@@ -101,8 +103,6 @@ class DroneCommunicator:
             offline = getattr(self.params, 'offline_swarm', Params.offline_swarm)
             url = getattr(self.params, 'swarm_url', Params.swarm_url)
             if self._native_context is not None:
-                latest = self._native_context.swarm_entry(int(self.drone_config.hw_id))
-                self._swarm_assignment_cache.install_saved(latest)
                 return
             if not offline and url:
                 if not allow_network:
@@ -141,10 +141,9 @@ class DroneCommunicator:
                     offline = getattr(self.params, 'offline_swarm', Params.offline_swarm)
                     self.stop_flag.wait(0.25 if offline else 2.0)
 
-        self._assignment_threads = [
-            threading.Thread(target=runtime_loop, name="swarm-runtime-cache", daemon=True),
-            threading.Thread(target=saved_loop, name="swarm-saved-cache", daemon=True),
-        ]
+        self._assignment_threads = [threading.Thread(target=runtime_loop, name="swarm-runtime-cache", daemon=True)]
+        if self._native_context is None:
+            self._assignment_threads.append(threading.Thread(target=saved_loop, name="swarm-saved-cache", daemon=True))
         for thread in self._assignment_threads:
             thread.start()
 

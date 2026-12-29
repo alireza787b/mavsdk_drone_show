@@ -1,3 +1,4 @@
+import { ActionButton } from '../ui/ActionButton';
 import React, { useMemo, useState } from 'react';
 import { FaArrowDown, FaPause, FaPlay } from 'react-icons/fa';
 import { OperatorNotice, PageActionBar } from '../ui';
@@ -46,7 +47,8 @@ export default function RuntimeLogsWorkspace({ tab, droneId, sourceLabel, contex
         </button>
         <button type="button" className="operator-button operator-button--ghost" aria-pressed={following}
           onClick={() => { setPaused(false); setFollowing(value => !value); }}><FaArrowDown aria-hidden="true" /> Follow latest</button>
-      </> : <button type="button" className="operator-button operator-button--ghost" disabled={history.listBusy} onClick={history.refresh}>Refresh</button>}
+      </> : <ActionButton className="operator-button operator-button--ghost" phase={history.listBusy ? 'checking' : 'idle'}
+        checkingLabel="Reading…" onClick={history.refresh}>Refresh</ActionButton>}
         secondary={live ? <button type="button" className="operator-button operator-button--ghost" onClick={() => { stream.clear(); setClearEpoch(value => value + 1); }}>Clear view</button>
           : <button type="button" className="operator-button operator-button--ghost" disabled={!history.sessions.length || Boolean(queryError)} onClick={() => setExportOpen(true)}>Export</button>} />
     </div>

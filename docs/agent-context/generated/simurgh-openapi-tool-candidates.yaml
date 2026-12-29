@@ -1,5 +1,5 @@
 artifact: simurgh_openapi_tool_candidates
-candidate_count: 304
+candidate_count: 307
 candidates:
 - callable: false
   classification:
@@ -9257,6 +9257,41 @@ candidates:
     inferred_risk_class: operate
     inferred_sensitivity:
     - fleet_identity
+    - configuration
+    recommended_registry_exposure: candidate_exclude_or_guard_after_review
+    review_reasons:
+    - keyword:sync
+    - non_get_method
+    - receiver-specific private configuration delivery, not model evidence
+  has_request_body: false
+  id: candidate.gcs.post.api.v1.fleet.configuration.resync
+  parameters: []
+  promotion_contract:
+    loaded_by_default_registry: false
+    requires_docs: true
+    requires_human_review: true
+    requires_policy_review: true
+    requires_tests: true
+  registry_candidate:
+    default_callable: false
+    default_exposure: exclude
+    reviewed_registry_entry_required: true
+  response_schema: {}
+  review_status: needs_review
+  source:
+    method: POST
+    operation_id: resync_configuration_api_v1_fleet_configuration_resync_post
+    path: /api/v1/fleet/configuration/resync
+    summary: Resync Configuration
+    tags:
+    - Companion configuration
+- callable: false
+  classification:
+    default_registry_exposure: exclude
+    eligible_read_only_mcp_candidate: false
+    inferred_risk_class: operate
+    inferred_sensitivity:
+    - fleet_identity
     - repository
     recommended_registry_exposure: candidate_exclude_or_guard_after_review
     review_reasons:
@@ -10533,6 +10568,46 @@ candidates:
     - mission_state
     recommended_registry_exposure: candidate_exclude_or_guard_after_review
     review_reasons:
+    - keyword:land
+    - non_get_method
+  has_request_body: false
+  id: candidate.gcs.post.api.v1.swarm.runtime.swarm.return.by.return.id.land.now
+  parameters:
+  - description: ''
+    in: path
+    name: return_id
+    required: true
+    schema:
+      title: Return Id
+      type: string
+  promotion_contract:
+    loaded_by_default_registry: false
+    requires_docs: true
+    requires_human_review: true
+    requires_policy_review: true
+    requires_tests: true
+  registry_candidate:
+    default_callable: false
+    default_exposure: exclude
+    reviewed_registry_entry_required: true
+  response_schema: {}
+  review_status: needs_review
+  source:
+    method: POST
+    operation_id: land_now_api_v1_swarm_runtime_swarm_return__return_id__land_now_post
+    path: /api/v1/swarm/runtime/swarm-return/{return_id}/land-now
+    summary: Land Now
+    tags:
+    - Smart Swarm
+- callable: false
+  classification:
+    default_registry_exposure: exclude
+    eligible_read_only_mcp_candidate: false
+    inferred_risk_class: operate
+    inferred_sensitivity:
+    - mission_state
+    recommended_registry_exposure: candidate_exclude_or_guard_after_review
+    review_reasons:
     - non_get_method
     - request_body_present
   has_request_body: true
@@ -10956,6 +11031,37 @@ candidates:
     summary: Upload Leader Trajectory
     tags:
     - Swarm Trajectories
+- callable: false
+  classification:
+    default_registry_exposure: exclude
+    eligible_read_only_mcp_candidate: false
+    inferred_risk_class: operate
+    inferred_sensitivity: []
+    recommended_registry_exposure: candidate_exclude_or_guard_after_review
+    review_reasons:
+    - non_get_method
+  has_request_body: false
+  id: candidate.gcs.post.api.v1.system.dashboard.verification
+  parameters: []
+  promotion_contract:
+    loaded_by_default_registry: false
+    requires_docs: true
+    requires_human_review: true
+    requires_policy_review: true
+    requires_tests: true
+  registry_candidate:
+    default_callable: false
+    default_exposure: exclude
+    reviewed_registry_entry_required: true
+  response_schema: {}
+  review_status: needs_review
+  source:
+    method: POST
+    operation_id: verify_dashboard_api_v1_system_dashboard_verification_post
+    path: /api/v1/system/dashboard-verification
+    summary: Verify Dashboard
+    tags:
+    - GCS Management
 - callable: false
   classification:
     default_registry_exposure: exclude
@@ -12357,9 +12463,9 @@ policy:
 schema_version: 1
 source:
   openapi: 3.1.0
-  openapi_sha256: 11d4a76e8a9c78162c171e7241132f7a7575ed083a01cb23fb55db916b09934b
+  openapi_sha256: b2dd9349794c6c78e0a37e17f879b69ac8827d8d1d216a6d9876cf020892736d
   title: GCS Server API
-  version: '6.3'
+  version: '6.7'
 summary:
   registry_coverage:
     eligible_read_only_candidate_count: 85

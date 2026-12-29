@@ -62,6 +62,7 @@ async def test_failed_probe_startup_reaps_its_actual_helper(inert_probe, interru
             await task
         assert len(processes) == 1 and processes[0].returncode is not None
         assert api.native_helper_spawn_attempted
+        assert not api._unreaped_probe_helpers
     finally:
         if not task.done():
             task.cancel()
@@ -86,6 +87,7 @@ async def test_repeated_cancel_cannot_abandon_probe_cleanup_worker(inert_probe, 
             while not entered.is_set():
                 assert not task.done(), 'startup cancellation skipped owned cleanup'
                 await asyncio.sleep(.005)
+        assert api._unreaped_probe_helpers == {processes[0]}
         for _ in range(2):
             task.cancel()
             await asyncio.sleep(.01)
@@ -94,6 +96,7 @@ async def test_repeated_cancel_cannot_abandon_probe_cleanup_worker(inert_probe, 
         with pytest.raises(asyncio.CancelledError):
             await task
         assert processes[0].returncode is not None
+        assert not api._unreaped_probe_helpers and api.native_helper_spawn_attempted
     finally:
         release.set()
         if not task.done():
@@ -110,6 +113,20 @@ async def test_existing_foreign_tcp_listener_refuses_probe_without_spawning(iner
             await api._ensure_live_probe_server(foreign.getsockname()[1], unused_udp_port)
         assert foreign.getsockopt(socket.SOL_SOCKET, socket.SO_ACCEPTCONN) == 1
     assert not processes and not api.native_helper_spawn_attempted
+    assert not api._unreaped_probe_helpers
+
+
+async def test_handover_fence_rejects_spawn_and_releases_port_claims(inert_probe, unused_tcp_port, unused_udp_port):
+    api, _, processes = inert_probe
+    with api._native_admission.lock:
+        api._native_admission.fenced = True
+    with pytest.raises(RuntimeError, match="handover in progress"):
+        await api._ensure_live_probe_server(unused_tcp_port, unused_udp_port)
+    assert not processes and not api.native_helper_spawn_attempted
+    assert not api._unreaped_probe_helpers
+    for kind, port in (("tcp", unused_tcp_port), ("udp", unused_udp_port)):
+        with socket.socket(socket.AF_UNIX) as claim:
+            claim.bind(f"\0mds-mavsdk-{kind}-{port}")
 
 
 async def test_ready_probe_hands_live_child_to_caller_before_owned_close(
@@ -130,5 +147,6 @@ async def test_ready_probe_hands_live_child_to_caller_before_owned_close(
     assert server.ready()
     await api._close_live_probe_server(server)
     assert server.process.returncode is not None
+    assert not api._unreaped_probe_helpers and api.native_helper_spawn_attempted
     assert not ownership._endpoint_inodes("tcp", unused_tcp_port)
     assert not ownership._endpoint_inodes("udp", unused_udp_port)

@@ -2,12 +2,6 @@ import React from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import SitlControlPage from './SitlControlPage';
-jest.mock('../features/fleet-overview/useFleetResources', () => () => ({
-  drones: [{ hw_ID: '1', update_time: 1760000000, telemetry_available: true }],
-  config: { response: { data: [{ hw_id: '1' }] } },
-  configuredIds: ['1'],
-  nowMs: 1760000000000,
-}));
 
 import { GIT_COMMIT } from '../version';
 import {
@@ -25,6 +19,12 @@ import {
   restartSitlInstance,
   runSitlInstanceAction,
 } from '../services/sitlControlService';
+jest.mock('../features/fleet-overview/useFleetResources', () => () => ({
+  drones: [{ hw_ID: '1', update_time: 1760000000, telemetry_available: true }],
+  config: { response: { data: [{ hw_id: '1' }] } },
+  configuredIds: ['1'],
+  nowMs: 1760000000000,
+}));
 
 jest.mock('../services/sitlControlService', () => ({
   getSitlControlPolicy: jest.fn(),
@@ -213,6 +213,8 @@ describe('SitlControlPage', () => {
     getSitlControlOperations.mockResolvedValue({ operations: [] });
     render(<SitlControlPage />, { wrapper: MemoryRouter });
     expect(await screen.findByText(dockerReady ? 'Simulator image needed' : 'Docker unavailable')).toBeInTheDocument();
+    expect(screen.getByText(dockerReady ? 'No local simulators running' : 'Local inventory unavailable')).toBeVisible();
+    expect(Boolean(screen.queryByLabelText('Simulator status'))).toBe(dockerReady);
     const guide = screen.getByRole('link', { name: 'Setup guide' });
     expect(guide).toHaveAttribute('href', expect.stringContaining('docs/guides/sitl-control.md'));
     expect(screen.getByRole('button', { name: 'Add aircraft' })).toBeDisabled();
@@ -294,10 +296,8 @@ describe('SitlControlPage', () => {
     expect(await screen.findByText('Reconciling SITL fleet')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /reconciling sitl fleet/i }));
 
-    await waitFor(() => {
-      expect(getSitlControlOperation).toHaveBeenCalledWith('sitl-op-1');
-      expect(screen.getByText('Waiting for readiness')).toBeInTheDocument();
-    });
+    await waitFor(() => expect(getSitlControlOperation).toHaveBeenCalledWith('sitl-op-1'));
+    expect(await screen.findByText('Waiting for readiness')).toBeInTheDocument();
   });
 
   test('uses the station startup policy and retains an explicit override', async () => {
@@ -338,17 +338,16 @@ describe('SitlControlPage', () => {
     fireEvent.click(await screen.findByRole('button', { name: /images/i }));
     fireEvent.click(screen.getByRole('button', { name: /save image/i }));
 
-    const imageCard = await screen.findByText(/source mavsdk-drone-show-sitl:latest/i);
-    const releaseCard = imageCard.closest('.sitl-collapsible');
-    expect(within(releaseCard).getByLabelText(/source image repository/i)).toHaveValue('mavsdk-drone-show-sitl');
-    const outputTagInput = within(releaseCard).getByRole('textbox', { name: /output docker tag/i });
+    expect(await screen.findByText(/source mavsdk-drone-show-sitl:latest/i)).toBeVisible();
+    expect(screen.getByLabelText(/source image repository/i)).toHaveValue('mavsdk-drone-show-sitl');
+    const outputTagInput = screen.getByRole('textbox', { name: /output docker tag/i });
     await waitFor(() => {
       expect(outputTagInput).toHaveValue(GIT_COMMIT);
     });
-    expect(within(releaseCard).getByLabelText(/export archive/i)).not.toBeChecked();
-    expect(within(releaseCard).getByLabelText(/compress/i)).not.toBeChecked();
+    expect(screen.getByLabelText(/export archive/i)).not.toBeChecked();
+    expect(screen.getByLabelText(/compress/i)).not.toBeChecked();
     fireEvent.change(outputTagInput, { target: { value: 'release-demo' } });
-    fireEvent.click(within(releaseCard).getAllByRole('button', { name: /^save image$/i }).slice(-1)[0]);
+    fireEvent.click(screen.getAllByRole('button', { name: /^save image$/i }).slice(-1)[0]);
 
     const saveDialog = await screen.findByRole('dialog');
     fireEvent.click(within(saveDialog).getByRole('button', { name: /^save image$/i }));
