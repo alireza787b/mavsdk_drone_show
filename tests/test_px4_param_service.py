@@ -223,6 +223,33 @@ async def test_build_snapshot_treats_component_information_failures_as_best_effo
     assert row.short_description is None
 
 
+
+async def test_snapshot_continues_after_vehicle_metadata_times_out(monkeypatch, tmp_path):
+    import src.px4_params.service as service_module
+
+    cancelled = asyncio.Event()
+    started = asyncio.Event()
+
+    async def stalled_metadata():
+        started.set()
+        try:
+            await asyncio.Future()
+        finally:
+            cancelled.set()
+
+    drone = SimpleNamespace(
+        param=FakeParamPlugin(),
+        component_information=SimpleNamespace(access_float_params=stalled_metadata),
+    )
+    service = Px4ParamService(SimpleNamespace(PX4_PARAMETER_OPERATION_STATE_DIR=tmp_path), hw_id="1")
+    monkeypatch.setattr(service_module, "_VEHICLE_METADATA_TIMEOUT_SEC", 0.01)
+
+    result = await service.build_snapshot(drone)
+
+    assert started.is_set() and cancelled.is_set()
+    assert result.snapshot.total_params == 3
+
+
 async def test_get_param_value_auto_detects_type():
     service = _build_service()
     drone = _build_drone()

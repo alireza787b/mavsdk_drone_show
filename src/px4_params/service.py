@@ -38,6 +38,9 @@ from src.px4_params.operations import Px4ParamOperationStore
 from src.px4_param_values import parameter_values_match
 
 
+_VEHICLE_METADATA_TIMEOUT_SEC = 5.0
+
+
 class Px4ParamService:
     """Thin service for snapshot/read/write operations against local PX4 parameters."""
 
@@ -392,7 +395,9 @@ class Px4ParamService:
             return {}
 
         try:
-            float_params = await component_information.access_float_params()
+            float_params = await asyncio.wait_for(
+                component_information.access_float_params(), timeout=_VEHICLE_METADATA_TIMEOUT_SEC,
+            )
         except Exception:
             return {}
 

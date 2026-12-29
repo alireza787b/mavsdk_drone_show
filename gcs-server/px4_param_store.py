@@ -147,7 +147,12 @@ def fetch_snapshots_for_targets(deps: Any, request: Px4ParamFleetSnapshotRequest
     lookup = {str(drone["hw_id"]): drone for drone in drones}
     snapshots = []
     errors = []
-    timeout_sec = float(getattr(deps.Params, "PX4_PARAMETER_HTTP_TIMEOUT_SEC", 20.0))
+    # Allow for companion transport setup and optional vehicle metadata before bulk read.
+    bulk_timeout_sec = float(getattr(deps.Params, "PX4_PARAMETER_MAVLINK_SNAPSHOT_TIMEOUT_SEC", 45.0))
+    timeout_sec = max(
+        float(getattr(deps.Params, "PX4_PARAMETER_HTTP_TIMEOUT_SEC", 20.0)),
+        bulk_timeout_sec + 30.0,
+    )
     port = int(getattr(deps.Params, "drone_api_port", 7070))
 
     for hw_id in request.hw_ids:

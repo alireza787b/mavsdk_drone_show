@@ -42,10 +42,11 @@ comparison retain their existing owners and do not change with these timings.
 
 The legacy heartbeat and receive-wait values still travel with existing presets
 for older companions. Current companions use the saved parameter read timeout
-for MAVSDK and the SDK handles the underlying transfer. The GCS request defaults
-to a 20-second wait and can expire before the companion's bulk-read deadline.
-Optional mavlink2rest
-deployments may continue using their existing UDP endpoint.
+for MAVSDK and the SDK handles the underlying transfer. GCS allows 75 seconds
+per aircraft by default, including connection setup and optional vehicle
+metadata. The dashboard allows 80 seconds per aircraft. A longer companion
+bulk-read timeout does not extend an existing dashboard request.
+Optional mavlink2rest deployments may continue using their existing UDP endpoint.
 An older companion can try to open UDP 14569 during a snapshot read. If you
 roll back to that code and a service already owns the port, keep the affected
 snapshot operation paused until you verify an isolated route or restore a

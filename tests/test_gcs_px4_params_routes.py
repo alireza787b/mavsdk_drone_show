@@ -209,7 +209,7 @@ def test_fetch_px4_snapshots_preserves_drone_error_detail(monkeypatch):
             }
 
     def fake_request(method, url, json=None, timeout=None):
-        del method, url, json, timeout
+        assert timeout == 75.0
         return FakeResponse()
 
     monkeypatch.setattr(requests, "request", fake_request)

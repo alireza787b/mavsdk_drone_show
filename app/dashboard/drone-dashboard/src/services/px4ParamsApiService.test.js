@@ -68,7 +68,7 @@ describe('px4ParamsApiService', () => {
     expect(gcsApi.postGcsResource).toHaveBeenCalledWith(
       'px4ParamsSnapshots',
       { hw_ids: ['1', '3'], component_id: 1 },
-      { timeout: 45000 }
+      { timeout: 160000 }
     );
   });
 
