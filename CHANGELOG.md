@@ -12,7 +12,8 @@ and this project uses simple two-part versioning: `X.Y` (Major.Minor).
 - Keep enrollment available while companion activation waits for PixEagle
   camera-only setup. Show pending setup in Enrollment.
 - Pair PixEagle from Fleet Ops, watch an adaptive preview in Overview and
-  open a read-only PixEagle tab with station sign-in.
+  open a read-only PixEagle tab with station sign-in. Overview shows setup,
+  transport and recovery actions without changing command recipients.
 
 ## [6.7] - 2026-12-28
 

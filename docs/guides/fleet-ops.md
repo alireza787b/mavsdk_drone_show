@@ -250,25 +250,36 @@ routing setup](mavlink-routing-setup.md)
 
 ### Connect a PixEagle camera
 
-After enrolling the Linux companion, opt in to PixEagle’s camera-only role on
-that companion. This keeps local image tracking and compatible AI models
-available to PixEagle operators. MDS keeps aircraft access on the shared board.
-Give the station and PixEagle separate HTTPS hostnames trusted by the browser.
-Serve the station dashboard and API from the same origin. On PixEagle, use the
-production remote browser-session profile. The companion needs its own enrolled
-MDS machine credential. [PixEagle setup and standalone restore](https://github.com/alireza787b/PixEagle/blob/main/docs/setup/setup-profiles.md#use-pixeagle-as-a-camera-on-an-mds-companion)
+You can install MDS or PixEagle first. On the shared Linux companion, use
+PixEagle’s **camera-only** role and finish MDS enrollment. MDS keeps the
+aircraft connection. Local tracking and compatible AI models remain available
+to PixEagle operators. If PixEagle was already running, restart it after
+enrollment. See [setup in either order and standalone restore](https://github.com/alireza787b/PixEagle/blob/main/docs/setup/setup-profiles.md#use-pixeagle-as-a-camera-on-an-mds-companion).
 
-1. Sign in to MDS as an administrator. In **Fleet Ops**, inspect the equipped
-   aircraft and choose **Camera → Connect**.
-2. Choose **Open PixEagle**. Sign in to PixEagle if needed, compare the code
-   and aircraft in both tabs, then choose **Allow camera**. When the request
-   includes station sign-in, this also approves a viewer session for signed-in
-   MDS users.
-3. Return to MDS and wait for **Connected**. Sign out of the PixEagle
-   administrator account when you finish. In [Overview](dashboard-operator.md#watch-a-camera),
-   select the aircraft's camera icon to check the picture.
+Use a trusted HTTPS hostname for each dashboard. Both must be reachable
+from the browser over the LAN or VPN. Serve the station dashboard and API
+from the same origin. On PixEagle, use the production remote browser-session
+profile. The companion needs its own enrolled MDS machine credential.
+
+1. Sign in as an MDS administrator. In **Overview**, select **Set up** on
+   the aircraft. You can also open **Fleet Ops**, inspect the row marked
+   **Camera** and choose **Camera** in the details or the **⋯** menu.
+2. Check the aircraft ID and mode. Leave **Advanced → Port** on **Auto**
+   unless you configured a different PixEagle HTTPS port. Choose **Connect**.
+3. Choose **Open PixEagle**. Sign in as a PixEagle administrator if asked.
+   Check the station, aircraft and code in both tabs. **Copy code** is optional.
+   If your browser blocks clipboard access, select the code manually.
+4. Choose **Allow camera** only when the details match. If station sign-in is
+   offered, this also grants signed-in MDS users PixEagle Viewer access,
+   including downloads of available recordings and model files.
+5. Return to MDS and wait for **Camera connected**. Follow **Overview** and
+   select the camera icon to [watch](dashboard-operator.md#watch-a-camera).
+   To test the Viewer link in the same browser, first sign out of the
+   PixEagle administrator account.
 
 ![MDS Fleet Ops shows the comparison code for simulated aircraft H1](../assets/fleet-ops/pixeagle-camera-approval.png)
+
+[Aircraft menu](../assets/fleet-ops/pixeagle-camera-menu.png) · [Phone layout](../assets/fleet-ops/pixeagle-camera-mobile.png) · [Connected and ready to watch](../assets/fleet-ops/pixeagle-camera-connected.png)
 
 ![Silent PixEagle and MDS camera walkthrough](../assets/fleet-ops/pix-mds-camera-walkthrough.gif)
 
@@ -277,18 +288,28 @@ tracking, MDS WebRTC preview, the read-only MDS Viewer, JPEG fallback, reconnect
 and access removal.
 
 The project ZIP carries the camera request and any HTTPS port override.
-The station creates and maintains its read-only credential after approval.
+The station creates and renews its read-only preview credential after approval.
+Passwords, credentials and browser sessions stay out of the export.
 When moving a project to another station, approve that station on PixEagle.
 
 For a dry run, configure PixEagle’s `VIDEO_FILE` source with a local MP4 and the
 `LOOP` policy. Follow the same pairing steps and check for moving video in
 [Overview](dashboard-operator.md#watch-a-camera). [PixEagle video-file setup](https://github.com/alireza787b/PixEagle/blob/main/docs/video/02-input-sources/video-file.md)
 
-Use **Reconnect** when the saved approval needs a fresh credential. If PixEagle
-needs a new approval, **Reconnect** requests a fresh code. Compare the code on
-both dashboards and approve it on PixEagle. Open **Remove access** and confirm
-**Disconnect** to end station access. If the companion is offline, MDS blocks
-access immediately and sends the removal when it can reach the same companion.
+| What you see | Next step |
+| --- | --- |
+| **Waiting for approval** | Follow **Open PixEagle** in the dialog. A closed tab can be reopened while the request is valid. |
+| **Request expired** or **declined** | Select **Connect** to request another code. |
+| **Port mismatch** | Clear the port to return to **Auto**, or enter the configured HTTPS port. |
+| **Camera offline** or **Camera status unavailable** | Check the companion and station connection, then choose **Check again**. |
+| **Access expired** or a new approval is needed | Select **Reconnect**. If a code appears, compare and approve it again. |
+| **Waiting for PixEagle to confirm disconnection** | Bring the original companion online. Reopen **Camera** to check for confirmation. |
+
+To end sharing, open **Fleet Ops → ⋯ → Camera**, choose **Disconnect** and
+confirm. **Back** cancels the request before it is sent.
+MDS blocks access immediately and waits for acknowledgment if the companion
+is offline. Local PixEagle video and tracking can keep running. Once the
+dialog says **Camera off**, an advertised camera can still show **Set up**.
 
 Before replacing a companion and reusing its hardware ID, disconnect its camera
 while the original device is reachable. Wait for the confirmation before
