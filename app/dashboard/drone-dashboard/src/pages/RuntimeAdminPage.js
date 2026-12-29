@@ -1,4 +1,5 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { ActionButton } from '../components/ui/ActionButton';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   FaBookOpen,
@@ -33,6 +34,7 @@ import {
   listAuthTokensResponse,
   listAuthUsersResponse,
   fetchGcsResource,
+  postGcsResource,
   GCS_ROUTE_KEYS,
   revokeAuthTokenResponse,
   saveGcsConfigResponse,
@@ -127,6 +129,11 @@ function buildNotice(payload, fallbackTone = 'neutral') {
   };
 }
 
+function dashboardMatchesWorker(dashboard, software) {
+  return dashboard?.state === 'verified' && dashboard.commit === software?.commit
+    && dashboard.launch_id === software?.launch_id;
+}
+
 function RuntimeAdminPage({ runtimeOverride = null, gitInfoOverride = null }) {
   const runtimeState = useGcsRuntimeStatus() || {};
   const { refresh: refreshRuntime } = runtimeState;
@@ -150,9 +157,13 @@ function RuntimeAdminPage({ runtimeOverride = null, gitInfoOverride = null }) {
   const [optimisticConfig, setOptimisticConfig] = useState(null);
   const [notice, setNotice] = useState(null);
   const [saving, setSaving] = useState(false);
+  const [securityAction, setSecurityAction] = useState(null);
+  const [securityNeedsCheck, setSecurityNeedsCheck] = useState(false);
+  const securityLock = useRef(false);
   const [applying, setApplying] = useState(false);
   const [updating, setUpdating] = useState(false);
   const [restartWatch, setRestartWatch] = useState(null);
+  const [restartStage, setRestartStage] = useState('');
   const [authUsers, setAuthUsers] = useState([]);
   const [authTokens, setAuthTokens] = useState([]);
   const [showRevokedTokens, setShowRevokedTokens] = useState(false);
@@ -199,8 +210,11 @@ function RuntimeAdminPage({ runtimeOverride = null, gitInfoOverride = null }) {
       listAuthUsersResponse(),
       listAuthTokensResponse(),
     ]);
-    setAuthUsers(usersResponse?.data?.users || []);
-    setAuthTokens(tokensResponse?.data?.tokens || []);
+    const users = usersResponse?.data?.users || [];
+    const tokens = tokensResponse?.data?.tokens || [];
+    setAuthUsers(users);
+    setAuthTokens(tokens);
+    return { users, tokens };
   }, [auth.dashboardAuthEnabled, auth.role]);
 
   useEffect(() => {
@@ -232,6 +246,8 @@ function RuntimeAdminPage({ runtimeOverride = null, gitInfoOverride = null }) {
     )
   );
   const savedUpdate = runtime.raw?.software_update;
+  const runningDashboard = runtime.raw?.running_dashboard;
+  const dashboardVerified = dashboardMatchesWorker(runningDashboard, runtime.raw?.running_software);
   const controlledUpdateHint = effectiveRestartRequired
     ? 'Apply the pending runtime restart before attempting an in-place GCS update.'
     : 'Only runtime-safe fast-forward changes are eligible here. Frontend, launcher, tooling, and dependency updates still require the manual update path.';
@@ -276,6 +292,7 @@ function RuntimeAdminPage({ runtimeOverride = null, gitInfoOverride = null }) {
     }
 
     setNotice(null);
+    setRestartStage(update ? 'Waiting for the reviewed revision' : 'Reconnecting to GCS');
     setRestartWatch({
       targetMode: String(targetMode || effectiveConfiguredMode || '').trim().toLowerCase(),
       firstCheckMs: Math.max(Number(payload.restart_delay_ms || 0), 2000) + 2500,
@@ -311,10 +328,18 @@ function RuntimeAdminPage({ runtimeOverride = null, gitInfoOverride = null }) {
             && update.last_verified.commit === software.commit
             && software.tracked_changes === false
             && software.launch_id !== restartWatch.previousLaunchId) {
-            setRestartWatch(null);
-            setNotice({ tone: 'success', message: `GCS updated to ${software.commit.slice(0, 8)}.`, warnings: [] });
-            refreshRuntime?.();
-            return;
+            if (!response.data.running_dashboard) {
+              setRestartStage('Verifying dashboard');
+            } else {
+              if (!dashboardMatchesWorker(response.data.running_dashboard, software)) {
+                setRestartWatch({ ...restartWatch, timedOut: true, dashboardUnconfirmed: true });
+                return;
+              }
+              setRestartWatch(null);
+              setNotice({ tone: 'success', message: `GCS updated to ${software.commit.slice(0, 8)}.`, warnings: [] });
+              refreshRuntime?.();
+              return;
+            }
           }
           if (matchesReview && update.phase === 'unconfirmed') {
             setRestartWatch({ ...restartWatch, timedOut: true });
@@ -323,6 +348,7 @@ function RuntimeAdminPage({ runtimeOverride = null, gitInfoOverride = null }) {
         }
       } catch (error) {
         // Expected while the launcher recycles the API process.
+        if (!stopped) setRestartStage('Reconnecting to GCS');
       }
 
       if (stopped) return;
@@ -388,6 +414,28 @@ function RuntimeAdminPage({ runtimeOverride = null, gitInfoOverride = null }) {
     }
   };
 
+  const runSecurityAction = async (id, operation) => {
+    if (securityLock.current || (securityNeedsCheck && id !== 'lists' && id !== 'logout')) return;
+    securityLock.current = true;
+    setSecurityAction({ id });
+    try {
+      await operation();
+    } finally {
+      securityLock.current = false;
+      setSecurityAction(null);
+    }
+  };
+
+  const checkSecurityLists = async () => {
+    setAuthNotice(null);
+    try {
+      await refreshSecurityLists();
+      setSecurityNeedsCheck(false);
+    } catch {
+      setAuthNotice({ tone: 'warning', message: 'Security lists unavailable. Check the station connection.' });
+    }
+  };
+
   const openUserDialog = (user = null) => {
     setAuthNotice(null);
     setUserDialog(user ? { mode: 'edit', username: user.username } : { mode: 'create', username: '' });
@@ -402,6 +450,16 @@ function RuntimeAdminPage({ runtimeOverride = null, gitInfoOverride = null }) {
   const closeUserDialog = () => {
     setUserDialog(null);
     setUserDraft({ username: '', password: '', role: 'operator', disabled: false });
+  };
+
+  const securityFailure = (error, message) => {
+    const status = error?.response?.status;
+    const uncertain = !status || status === 408 || status >= 500;
+    if (uncertain) setSecurityNeedsCheck(true);
+    setAuthNotice(uncertain
+      ? { tone: 'warning', message: message + ' Check the account lists before making another request.' }
+      : { tone: 'danger', message: error?.response?.data?.detail || error?.message });
+    return uncertain;
   };
 
   const handleSaveUser = async (event) => {
@@ -425,10 +483,14 @@ function RuntimeAdminPage({ runtimeOverride = null, gitInfoOverride = null }) {
         });
       }
       closeUserDialog();
-      await refreshSecurityLists();
+      const lists = await refreshSecurityLists();
+      const saved = lists?.users.find(user => user.username === (userDialog.username || userDraft.username).trim());
+      if (!saved || saved.role !== userDraft.role || Boolean(saved.disabled) !== Boolean(userDraft.disabled)) {
+        throw new Error('User readback did not match');
+      }
       setAuthNotice({ tone: 'success', message: 'User saved.' });
     } catch (error) {
-      setAuthNotice({ tone: 'danger', message: error?.response?.data?.detail || error?.message || 'Failed to save user.' });
+      if (securityFailure(error, 'User save unconfirmed.')) closeUserDialog();
     }
   };
 
@@ -436,10 +498,12 @@ function RuntimeAdminPage({ runtimeOverride = null, gitInfoOverride = null }) {
     setAuthNotice(null);
     try {
       await updateAuthUserResponse(username, { disabled });
-      await refreshSecurityLists();
+      const lists = await refreshSecurityLists();
+      const saved = lists?.users.find(user => user.username === username);
+      if (!saved || Boolean(saved.disabled) !== disabled) throw new Error('User readback did not match');
       setAuthNotice({ tone: 'success', message: disabled ? 'User disabled.' : 'User enabled.' });
     } catch (error) {
-      setAuthNotice({ tone: 'danger', message: error?.response?.data?.detail || error?.message || 'Failed to update user.' });
+      securityFailure(error, 'User update unconfirmed.');
     }
   };
 
@@ -457,13 +521,17 @@ function RuntimeAdminPage({ runtimeOverride = null, gitInfoOverride = null }) {
         scopes,
         ttl_hours: Number(tokenDraft.ttl_hours) || undefined,
       });
-      setRevealedToken(response?.data?.token || null);
+      if (!response?.data?.token) throw new Error('Token creation receipt unavailable');
+      setRevealedToken(response.data.token);
       setTokenDraft({ name: '', scopes: 'operator', ttl_hours: 4 });
       setTokenDialogOpen(false);
-      await refreshSecurityLists();
       setAuthNotice({ tone: 'success', message: 'Token created. Copy it now; it will not be shown again.' });
+      await refreshSecurityLists().catch(() => {
+        setSecurityNeedsCheck(true);
+        setAuthNotice({ tone: 'warning', message: 'Token created. Copy it now, then refresh accounts to update the token list.' });
+      });
     } catch (error) {
-      setAuthNotice({ tone: 'danger', message: error?.response?.data?.detail || error?.message || 'Failed to create token.' });
+      if (securityFailure(error, 'Token creation unconfirmed.')) setTokenDialogOpen(false);
     }
   };
 
@@ -471,10 +539,11 @@ function RuntimeAdminPage({ runtimeOverride = null, gitInfoOverride = null }) {
     setAuthNotice(null);
     try {
       await revokeAuthTokenResponse(tokenId);
-      await refreshSecurityLists();
+      const lists = await refreshSecurityLists();
+      if (!lists?.tokens.some(token => token.id === tokenId && token.revoked)) throw new Error('Token readback did not match');
       setAuthNotice({ tone: 'success', message: 'Token revoked.' });
     } catch (error) {
-      setAuthNotice({ tone: 'danger', message: error?.response?.data?.detail || error?.message || 'Failed to revoke token.' });
+      securityFailure(error, 'Token revocation unconfirmed.');
     }
   };
 
@@ -510,17 +579,28 @@ function RuntimeAdminPage({ runtimeOverride = null, gitInfoOverride = null }) {
       ) : null}
 
       {restartWatch?.timedOut ? (
-        <OperatorNotice tone="warning" title={restartWatch.update ? 'Update unconfirmed' : 'Restart unconfirmed'} action={(
-          <button type="button" className="runtime-admin-page__action-btn"
-            onClick={() => setRestartWatch({ ...restartWatch, timedOut: false, firstCheckMs: 0 })}>
+        <OperatorNotice tone="warning" title={restartWatch.dashboardUnconfirmed ? 'Dashboard unconfirmed' : restartWatch.update ? 'Update unconfirmed' : 'Restart unconfirmed'} action={(
+          <ActionButton className="runtime-admin-page__action-btn" pendingLabel="Requesting verification…"
+            onClick={async () => {
+              if (restartWatch.dashboardUnconfirmed) {
+                try {
+                  await postGcsResource('/api/v1/system/dashboard-verification', {});
+                } catch (_error) {
+                  setNotice({ tone: 'warning', message: 'Dashboard verification could not start. Inspect the service logs.', warnings: [] });
+                  return;
+                }
+              }
+              setRestartWatch({ ...restartWatch, timedOut: false, firstCheckMs: 0 });
+            }}>
             <FaRedoAlt aria-hidden="true" /> Check again
-          </button>
+          </ActionButton>
         )}>
-          The station hasn’t confirmed the new runtime yet.
+          {restartWatch.dashboardUnconfirmed ? 'Backend source is verified. The served dashboard has not been verified; inspect Software details.'
+            : 'The station hasn’t confirmed the new runtime yet.'}
         </OperatorNotice>
       ) : restartWatch ? (
         <OperatorNotice tone="info" title={restartWatch.update ? 'Updating GCS' : 'GCS reconnecting'} icon={<FaRedoAlt />}>
-          <span>{restartWatch.update ? 'Waiting for the reviewed revision'
+          <span>{restartWatch.update ? restartStage
             : restartWatch.targetMode ? `Waiting for ${restartWatch.targetMode.toUpperCase()}` : 'Waiting for the station'}</span>
           <progress className="operator-progress" aria-label="Station reconnecting" />
         </OperatorNotice>
@@ -594,26 +674,25 @@ function RuntimeAdminPage({ runtimeOverride = null, gitInfoOverride = null }) {
             </div>
 
             <div className="runtime-admin-page__control-actions">
-              <button
-                type="button"
+              <ActionButton phase={saving ? 'pending' : 'idle'} pendingLabel="Saving…"
                 className="runtime-admin-page__action-btn"
                 onClick={handleSave}
                 disabled={!hasDraftChanges || saving || applying || Boolean(restartWatch)}
                 aria-label="Save runtime settings"
               >
                 <FaSave />
-                <span>{saving ? 'Saving...' : 'Save only'}</span>
-              </button>
-              <button
-                type="button"
+                <span>Save only</span>
+              </ActionButton>
+              <ActionButton phase={applying ? 'pending' : restartWatch && !restartWatch.update && !restartWatch.timedOut ? 'checking' : 'idle'}
+                pendingLabel="Scheduling…" checkingLabel="Checking restart…"
                 className="runtime-admin-page__action-btn runtime-admin-page__action-btn--primary"
                 onClick={handleApply}
                 disabled={(!effectiveRestartRequired && !hasDraftChanges) || saving || applying || Boolean(restartWatch)}
                 aria-label={hasDraftChanges ? 'Apply runtime changes and restart GCS' : 'Apply persisted runtime settings with restart'}
               >
                 <FaRedoAlt />
-                <span>{applying ? 'Scheduling...' : hasDraftChanges ? 'Save + restart' : 'Apply restart'}</span>
-              </button>
+                <span>{hasDraftChanges ? 'Save + restart' : 'Apply restart'}</span>
+              </ActionButton>
             </div>
           </div>
 
@@ -656,6 +735,12 @@ function RuntimeAdminPage({ runtimeOverride = null, gitInfoOverride = null }) {
               <dd>{gitInfo.commit || 'Unknown'}</dd>
             </div>
             <div>
+              <dt>Dashboard at startup</dt>
+              <dd><StatusPill tone={dashboardVerified ? 'good' : 'warning'}>
+                {dashboardVerified ? 'Verified' : runningDashboard?.state === 'unconfirmed' ? 'Needs review' : 'Unverified'}
+              </StatusPill></dd>
+            </div>
+            <div>
               <dt>Repo sync</dt>
               <dd>
                 <StatusPill tone={repoSyncTone}>
@@ -692,16 +777,16 @@ function RuntimeAdminPage({ runtimeOverride = null, gitInfoOverride = null }) {
             {!restartWatch && !notice && savedUpdate?.phase === 'restored' && (
               <StatusPill tone="neutral">Previous software restored</StatusPill>
             )}
-            <button
-              type="button"
+            <ActionButton phase={updating ? 'pending' : restartWatch?.update && !restartWatch.timedOut ? 'checking' : 'idle'}
+              pendingLabel="Scheduling…" checkingLabel="Checking update…"
               className="runtime-admin-page__action-btn"
               onClick={handleRuntimeUpdate}
               disabled={!canRunControlledUpdate || saving || applying || updating || Boolean(restartWatch && !restartWatch.timedOut)}
               aria-label="Run controlled GCS update"
             >
               <FaRedoAlt />
-              <span>{updating ? 'Checking…' : 'Update GCS'}</span>
-            </button>
+              <span>Update GCS</span>
+            </ActionButton>
           </div>
         </article>
 
@@ -717,14 +802,22 @@ function RuntimeAdminPage({ runtimeOverride = null, gitInfoOverride = null }) {
             </StatusPill>
             <StatusPill>{auth.role || 'open'}</StatusPill>
             {auth.user ? (
-              <button type="button" className="runtime-admin-page__icon-action" onClick={auth.logout} aria-label="Log out">
+              <ActionButton className="runtime-admin-page__icon-action" phase={securityAction?.id === 'logout' ? 'pending' : 'idle'} pendingLabel="Signing out…" disabled={Boolean(securityAction)} onClick={() => runSecurityAction('logout', async () => {
+                  try { await auth.logout(); }
+                  catch { setAuthNotice({ tone: 'warning', message: 'Logout unconfirmed. Check the station connection.' }); }
+                })} aria-label="Log out">
                 <FaSignOutAlt aria-hidden="true" />
                 <span>Logout</span>
-              </button>
+              </ActionButton>
             ) : null}
           </div>
 
-          {authNotice ? (
+          {auth.role === 'admin' && (securityNeedsCheck || securityAction?.id === 'lists') && <ActionButton className="runtime-admin-page__action-btn"
+                  phase={securityAction?.id === 'lists' ? 'checking' : 'idle'} checkingLabel="Checking lists…"
+                  disabled={Boolean(securityAction)} onClick={() => runSecurityAction('lists', checkSecurityLists)}>
+                  Refresh accounts
+                </ActionButton>}
+                {authNotice ? (
             <OperatorNotice tone={authNotice.tone || 'neutral'} title="Security action">
               {authNotice.message}
             </OperatorNotice>
@@ -743,7 +836,7 @@ function RuntimeAdminPage({ runtimeOverride = null, gitInfoOverride = null }) {
               <section className="runtime-admin-page__security-panel">
                 <div className="runtime-admin-page__security-panel-header">
                   <h3>Users</h3>
-                  <button type="button" className="runtime-admin-page__action-btn" onClick={() => openUserDialog()}>
+                  <button type="button" className="runtime-admin-page__action-btn" disabled={Boolean(securityAction) || securityNeedsCheck} onClick={() => openUserDialog()}>
                     <FaPlus aria-hidden="true" />
                     <span>Add</span>
                   </button>
@@ -754,13 +847,15 @@ function RuntimeAdminPage({ runtimeOverride = null, gitInfoOverride = null }) {
                       <span>{user.username}</span>
                       <StatusPill tone={user.disabled ? 'warning' : 'neutral'}>{user.disabled ? 'disabled' : user.role}</StatusPill>
                       <span className="runtime-admin-page__mini-actions">
-                        <button type="button" onClick={() => openUserDialog(user)} aria-label={`Edit ${user.username}`}>
+                        <button type="button" disabled={Boolean(securityAction) || securityNeedsCheck} onClick={() => openUserDialog(user)} aria-label={`Edit ${user.username}`}>
                           <FaUserEdit aria-hidden="true" />
                           <span>Edit</span>
                         </button>
-                        <button type="button" onClick={() => handleDisableUser(user.username, !user.disabled)}>
+                        <ActionButton phase={securityAction?.id === `user:${user.username}` ? 'pending' : 'idle'}
+                          pendingLabel="Updating user…" disabled={Boolean(securityAction) || securityNeedsCheck}
+                          onClick={() => runSecurityAction(`user:${user.username}`, () => handleDisableUser(user.username, !user.disabled))}>
                           {user.disabled ? 'Enable' : 'Disable'}
-                        </button>
+                        </ActionButton>
                       </span>
                     </div>
                   ))}
@@ -781,7 +876,7 @@ function RuntimeAdminPage({ runtimeOverride = null, gitInfoOverride = null }) {
                         {showRevokedTokens ? 'Hide revoked' : `Revoked ${revokedAuthTokens.length}`}
                       </button>
                     ) : null}
-                    <button type="button" className="runtime-admin-page__action-btn" onClick={() => setTokenDialogOpen(true)}>
+                    <button type="button" className="runtime-admin-page__action-btn" disabled={Boolean(securityAction) || securityNeedsCheck} onClick={() => { setAuthNotice(null); setTokenDialogOpen(true); }}>
                       <FaPlus aria-hidden="true" />
                       <span>Create</span>
                     </button>
@@ -800,9 +895,11 @@ function RuntimeAdminPage({ runtimeOverride = null, gitInfoOverride = null }) {
                       <StatusPill tone={token.revoked ? 'danger' : 'good'}>
                         {token.revoked ? 'revoked' : 'active'}
                       </StatusPill>
-                      <button type="button" disabled={token.revoked} onClick={() => handleRevokeToken(token.id)}>
+                      <ActionButton phase={securityAction?.id === `token:${token.id}` ? 'pending' : 'idle'}
+                        pendingLabel="Revoking token…" disabled={token.revoked || Boolean(securityAction) || securityNeedsCheck}
+                        onClick={() => runSecurityAction(`token:${token.id}`, () => handleRevokeToken(token.id))}>
                         Revoke
-                      </button>
+                      </ActionButton>
                     </div>
                   ))}
                   {!visibleAuthTokens.length ? (
@@ -940,20 +1037,21 @@ function RuntimeAdminPage({ runtimeOverride = null, gitInfoOverride = null }) {
           className="runtime-admin-page__dialog"
           role="presentation"
           onMouseDown={(event) => {
-            if (event.target === event.currentTarget) {
+            if (!securityAction && event.target === event.currentTarget) {
               closeUserDialog();
             }
           }}
         >
-          <form className="runtime-admin-page__dialog-panel" role="dialog" aria-modal="true" aria-label="User security editor" onSubmit={handleSaveUser}>
+          <form className="runtime-admin-page__dialog-panel" role="dialog" aria-modal="true" aria-label="User security editor" onSubmit={event => { event.preventDefault(); runSecurityAction('user', () => handleSaveUser(event)); }}>
             <header>
               <span><FaUserShield aria-hidden="true" /></span>
               <div>
                 <strong>{userDialog.mode === 'edit' ? 'Edit user' : 'Add user'}</strong>
                 <small>{userDialog.mode === 'edit' ? userDialog.username : 'Create a dashboard login'}</small>
               </div>
-              <button type="button" onClick={closeUserDialog} aria-label="Close user editor">×</button>
+              <button type="button" disabled={Boolean(securityAction)} onClick={closeUserDialog} aria-label="Close user editor">×</button>
             </header>
+            {authNotice?.tone === 'danger' && <p role="alert">{authNotice.message}</p>}
             <label>
               <span>Username</span>
               <input
@@ -994,12 +1092,13 @@ function RuntimeAdminPage({ runtimeOverride = null, gitInfoOverride = null }) {
               <span>Disable this login</span>
             </label>
             <footer>
-              <button type="button" className="runtime-admin-page__action-btn" onClick={closeUserDialog}>
+              <button type="button" className="runtime-admin-page__action-btn" disabled={Boolean(securityAction)} onClick={closeUserDialog}>
                 Cancel
               </button>
-              <button type="submit" className="runtime-admin-page__action-btn runtime-admin-page__action-btn--primary">
+              <ActionButton type="submit" className="runtime-admin-page__action-btn runtime-admin-page__action-btn--primary"
+                phase={securityAction?.id === 'user' ? 'pending' : 'idle'} pendingLabel="Saving user…" disabled={Boolean(securityAction)}>
                 Save user
-              </button>
+              </ActionButton>
             </footer>
           </form>
         </div>
@@ -1010,20 +1109,21 @@ function RuntimeAdminPage({ runtimeOverride = null, gitInfoOverride = null }) {
           className="runtime-admin-page__dialog"
           role="presentation"
           onMouseDown={(event) => {
-            if (event.target === event.currentTarget) {
+            if (!securityAction && event.target === event.currentTarget) {
               setTokenDialogOpen(false);
             }
           }}
         >
-          <form className="runtime-admin-page__dialog-panel" role="dialog" aria-modal="true" aria-label="Create API token" onSubmit={handleCreateToken}>
+          <form className="runtime-admin-page__dialog-panel" role="dialog" aria-modal="true" aria-label="Create API token" onSubmit={event => { event.preventDefault(); runSecurityAction('token', () => handleCreateToken(event)); }}>
             <header>
               <span><FaKey aria-hidden="true" /></span>
               <div>
                 <strong>Create API token</strong>
                 <small>For scripted tools or field diagnostics</small>
               </div>
-              <button type="button" onClick={() => setTokenDialogOpen(false)} aria-label="Close token editor">×</button>
+              <button type="button" disabled={Boolean(securityAction)} onClick={() => setTokenDialogOpen(false)} aria-label="Close token editor">×</button>
             </header>
+            {authNotice?.tone === 'danger' && <p role="alert">{authNotice.message}</p>}
             <label>
               <span>Purpose</span>
               <input
@@ -1054,12 +1154,13 @@ function RuntimeAdminPage({ runtimeOverride = null, gitInfoOverride = null }) {
               />
             </label>
             <footer>
-              <button type="button" className="runtime-admin-page__action-btn" onClick={() => setTokenDialogOpen(false)}>
+              <button type="button" className="runtime-admin-page__action-btn" disabled={Boolean(securityAction)} onClick={() => setTokenDialogOpen(false)}>
                 Cancel
               </button>
-              <button type="submit" className="runtime-admin-page__action-btn runtime-admin-page__action-btn--primary">
+              <ActionButton type="submit" className="runtime-admin-page__action-btn runtime-admin-page__action-btn--primary"
+                phase={securityAction?.id === 'token' ? 'pending' : 'idle'} pendingLabel="Creating token…" disabled={Boolean(securityAction)}>
                 Create token
-              </button>
+              </ActionButton>
             </footer>
           </form>
         </div>

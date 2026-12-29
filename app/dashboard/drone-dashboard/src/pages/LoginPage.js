@@ -1,3 +1,4 @@
+import { ActionButton } from '../components/ui/ActionButton';
 import React, { useRef, useState } from 'react';
 import { FiArrowRight, FiExternalLink } from 'react-icons/fi';
 
@@ -122,10 +123,11 @@ function LoginPage() {
                 required
               />
               {error && <p className="login-page__error" role="alert">{error}</p>}
-              <button type="submit" disabled={submitting}>
-                {submitting ? 'Signing in…' : 'Sign in'}
+              <ActionButton type="submit" phase={submitting ? 'pending' : error ? 'error' : 'idle'}
+                pendingLabel="Signing in…" retryLabel="Try sign-in again">
+                Sign in
                 <FiArrowRight aria-hidden="true" />
-              </button>
+              </ActionButton>
             </form>
           )}
           <a className="login-page__help" href={AUTH_GUIDE_URL} target="_blank" rel="noreferrer">

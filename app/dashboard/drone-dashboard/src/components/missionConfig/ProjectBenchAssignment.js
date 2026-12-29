@@ -1,3 +1,4 @@
+import { ActionButton } from '../ui/ActionButton';
 import React, { useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useReconnectRehearsal } from '../../features/fleet-ops/ReconnectRehearsalContext';
@@ -73,8 +74,8 @@ export default function ProjectBenchAssignment({ name, saved, fleet, disabled, o
         {stale && <p role="status">Bench assignments changed while you were reviewing. Refresh before choosing aircraft again.</p>}
         {failure && <p role="alert">{actionError || 'Assignment unconfirmed. Check Fleet Ops before trying again.'}</p>}
         {refreshError && <p role="alert">Could not check the saved copy. Try again.</p>}
-        {(failure || stale) && <button type="button" className="operator-button operator-button--ghost" disabled={busy || disabled || refreshing}
-          onClick={refresh}>Refresh saved revision</button>}
+        {(failure || stale) && <ActionButton phase={refreshing ? 'checking' : 'idle'} type="button" className="operator-button operator-button--ghost" disabled={busy || disabled || refreshing}
+          onClick={refresh}>Refresh saved revision</ActionButton>}
       </div>} />
   </section>;
 }

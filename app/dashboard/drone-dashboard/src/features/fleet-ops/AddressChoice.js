@@ -1,3 +1,4 @@
+import { ActionButton } from '../../components/ui/ActionButton';
 import React, { useId, useState } from 'react';
 import { canonicalHost } from '../../utilities/networkAddress';
 import './AddressChoice.css';
@@ -37,7 +38,7 @@ export default function AddressChoice({ configuredIp, reportedIp, observed = [],
     {choice === 'custom' && <input aria-label={ipv4Only ? 'Custom IPv4 address' : 'Custom control address'} aria-describedby={error ? id + '-error' : undefined}
       inputMode={inputMode} placeholder={placeholder} value={custom} onChange={event => change({ choice, custom: event.target.value })} />}
     {error && choice && <small id={id + '-error'} className="fleet-address-error">{error}</small>}
-    {onConfirm && <button type="button" className="operator-button operator-button--primary" disabled={!!error}
-      onClick={() => onConfirm(choice, address)}>{confirmLabel}</button>}
+    {onConfirm && <ActionButton pendingLabel="Confirming…" type="button" className="operator-button operator-button--primary" disabled={!!error}
+      onClick={() => onConfirm(choice, address)}>{confirmLabel}</ActionButton>}
   </fieldset>;
 }

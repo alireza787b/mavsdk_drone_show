@@ -146,6 +146,9 @@ def get_gcs_git_report():
 
     Delegates to functions.git_manager.get_local_git_report() for implementation.
     """
+    root = Path(BASE_DIR)
+    if not os.environ.get("GIT_DIR") and not any((path / ".git").exists() for path in (root, *root.parents)):
+        return {"error": "Source archive · Git history unavailable"}
     return get_local_git_report()
 
 

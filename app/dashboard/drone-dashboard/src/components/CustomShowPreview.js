@@ -1,3 +1,4 @@
+import { ActionButton } from './ui/ActionButton';
 import React, { useState } from 'react';
 import { MdRoute } from 'react-icons/md';
 import { useTheme } from '../contexts/ThemeContext';
@@ -35,9 +36,9 @@ export default function CustomShowPreview({ info, refreshKey, onRefresh }) {
         src={src} onError={() => setFailedUrl(src)} />
     </FullSizePlot> : <div className="custom-show-page__empty-preview">
       <MdRoute aria-hidden="true" /><span role="status">{error || (pinned && !savedTheme ? 'No saved preview' : 'Preview unavailable')}</span>
-      {(!pinned || savedTheme) && <button type="button" className="operator-button" disabled={busy} onClick={refresh}>
-        {busy ? 'Loading…' : 'Refresh preview'}
-      </button>}
+      {(!pinned || savedTheme) && <ActionButton phase={busy ? 'checking' : 'idle'} checkingLabel="Loading…" type="button" className="operator-button" disabled={busy} onClick={refresh}>
+        Refresh preview
+      </ActionButton>}
     </div>}
   </figure>;
 }

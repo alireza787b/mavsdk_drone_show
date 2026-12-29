@@ -134,6 +134,51 @@ def test_revoked_token_cannot_fetch_previously_reviewed_intent(api):
     assert api.client.get(FETCH_PATH, params=api.query, headers=headers(api.drone)).status_code == 401
 
 
+def test_resync_targets_are_exact_idempotent_and_offline_without_flight_calls(api):
+    endpoint = FETCH_PATH + '/resync'
+    first = api.client.post(endpoint, headers=headers(api.admin), json={'hw_ids': ['1', '01', '2']})
+    assert first.status_code == 200, first.text
+    result = first.json()
+    assert result['operational_adoption'] is False
+    assert [row['hw_id'] for row in result['results']] == ['1', '2']
+    assert result['results'][0]['stage'] == 'waiting'
+    assert result['results'][1]['state'] == 'review'
+    count = api.service.catalog._db.execute('SELECT COUNT(*) FROM configuration_delivery_intents').fetchone()[0]
+    again = api.client.post(endpoint, headers=headers(api.admin), json={'hw_ids': ['1']})
+    assert again.status_code == 200
+    assert api.service.catalog._db.execute('SELECT COUNT(*) FROM configuration_delivery_intents').fetchone()[0] == count
+
+
+def test_resync_enforces_admin_and_revoked_receiver_principal(api):
+    for token in (api.viewer, api.drone):
+        assert api.client.post(FETCH_PATH + '/resync', headers=headers(token), json={'hw_ids': ['1']}).status_code == 403
+    auth = AuthService(AuthSettings.from_env())
+    auth.store.revoke_token(api.drone['id'])
+    response = api.client.post(FETCH_PATH + '/resync', headers=headers(api.admin), json={'hw_ids': ['1']})
+    assert response.status_code == 200
+    assert response.json()['results'][0]['state'] == 'review'
+    assert api.service.catalog._db.execute('SELECT COUNT(*) FROM configuration_delivery_intents').fetchone()[0] == 0
+
+
+@pytest.mark.parametrize('ids', [[], [''], ['-1'], ['١'], ['1;reboot'], ['1' * 90], [True]])
+def test_resync_rejects_malformed_targets_before_any_publication(api, ids):
+    response = api.client.post(FETCH_PATH + '/resync', headers=headers(api.admin), json={'hw_ids': ids})
+    assert response.status_code == 422
+    assert api.service.catalog._db.execute('SELECT COUNT(*) FROM configuration_delivery_intents').fetchone()[0] == 0
+
+
+def test_resync_storage_errors_are_safe_and_preserve_scope_pin(api, monkeypatch):
+    import api_routes.receiver_configuration as routes
+    def broken(*_args, **kwargs):
+        assert kwargs['expected_scope'][1] == 1
+        raise OSError('secret-path/password=value')
+    monkeypatch.setattr(routes, 'current_publication', broken)
+    response = api.client.post(FETCH_PATH + '/resync', headers=headers(api.admin), json={'hw_ids': ['1']})
+    assert response.status_code == 200
+    assert response.json()['results'][0]['state'] == 'unknown'
+    assert 'secret-path' not in response.text and 'password' not in response.text
+
+
 def test_legacy_file_station_does_not_claim_atomic_delivery(api):
     api.deps.active_station_store = lambda: None
     assert api.client.get(ADMIN_PATH, headers=headers(api.admin)).status_code == 503

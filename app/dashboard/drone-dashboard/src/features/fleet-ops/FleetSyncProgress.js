@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { FaRedo, FaTimes } from 'react-icons/fa';
 import { Link } from 'react-router-dom';
+import { ActionButton } from '../../components/ui/ActionButton';
 import InfoHint from '../../components/InfoHint';
 import { activeOperation } from './useFleetSync';
 
@@ -35,7 +36,7 @@ function ProgressTargets({ rows, label = 'Reviewed aircraft' }) {
     {rows.length > limit && <button className="operator-button operator-button--ghost" type="button" onClick={() => setLimit(n => n + 32)}>Show more aircraft</button>}
   </div>;
 }
-export default function FleetSyncProgress({ sync }) {
+export default function FleetSyncProgress({ sync, progressRef }) {
   const { operation, preview, busy, readError } = sync;
   if (!sync.id && !busy && !sync.error) return null;
   const rows = Object.values(operation?.per_aircraft_state || {});
@@ -56,7 +57,7 @@ export default function FleetSyncProgress({ sync }) {
   const when = operation?.completed_at || operation?.updated_at;
   const canApply = Boolean(reviewing && preview && !sync.checking && !busy && counts.ready);
   const canForget = !busy && !active && (!sync.checking || readError?.response?.status === 404);
-  return <section className="fleet-sync" aria-label="Software sync progress">
+  return <section ref={progressRef} tabIndex={-1} className="fleet-sync" aria-label="Software sync progress">
     <header><div className="fleet-sync-title" role="status">
       <div className="fleet-heading-with-hint">
         <h2>{title}</h2>
@@ -89,14 +90,15 @@ export default function FleetSyncProgress({ sync }) {
       {!reviewing && <p className="fleet-sync-revision">Target <code>{operation.target_commit?.slice(0, 12) || 'Unknown'}</code> · {operation.target_branch || 'Unknown branch'}</p>}
     </details>}
     {!reviewing && !active && retryIds.length > 0 && <footer>
-      <button type="button" className="operator-button operator-button--ghost" disabled={Boolean(busy || sync.checking)}
-        onClick={() => sync.prepare(retryIds)}>{phase === 'expired' ? 'Refresh preview' : 'Review unconfirmed'} · {retryIds.length}</button>
+      <ActionButton phase={busy === 'preview' ? 'checking' : 'idle'} className="operator-button operator-button--ghost"
+        disabled={Boolean(busy || sync.checking)} onClick={() => sync.prepare(retryIds)}>{phase === 'expired' ? 'Refresh preview' : 'Review unconfirmed'} · {retryIds.length}</ActionButton>
     </footer>}
     {reviewing && <footer>
       <button type="button" className="operator-button operator-button--ghost" disabled={Boolean(busy || sync.checking)} onClick={sync.clear}>Cancel</button>
-      {preview ? <button type="button" className="operator-button operator-button--primary" disabled={!canApply} onClick={sync.apply}>Apply sync</button>
-        : <button type="button" className="operator-button operator-button--primary" disabled={Boolean(busy || !rows.length || sync.checking)}
-          onClick={() => sync.prepare(rows.map(row => row.hw_id))}>Refresh preview</button>}
+      {preview ? <ActionButton phase={busy === 'apply' ? 'pending' : sync.checking ? 'checking' : 'idle'}
+          pendingLabel="Sending…" className="operator-button operator-button--primary" disabled={!canApply} onClick={sync.apply}>Apply sync</ActionButton>
+        : <ActionButton phase={busy === 'preview' ? 'checking' : 'idle'} className="operator-button operator-button--primary" disabled={Boolean(busy || !rows.length || sync.checking)}
+          onClick={() => sync.prepare(rows.map(row => row.hw_id))}>Refresh preview</ActionButton>}
     </footer>}
   </section>;
 }

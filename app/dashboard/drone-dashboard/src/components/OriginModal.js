@@ -1,3 +1,4 @@
+import { ActionButton } from './ui/ActionButton';
 import React, { useEffect, useMemo, useState } from 'react';
 import PropTypes from 'prop-types';
 import { FaSyncAlt } from 'react-icons/fa';
@@ -287,27 +288,27 @@ const OriginModal = ({
             )}
 
             {selectedDroneId && (
-              <button
+              <ActionButton phase={loading ? 'checking' : 'idle'}
                 className="retry-button"
                 onClick={handleRetryCompute}
                 disabled={loading || saving}
               >
                 <FaSyncAlt />
                 Retry with latest telemetry
-              </button>
+              </ActionButton>
             )}
           </div>
         )}
 
         <div className="modal-actions">
           {errors.submit && <span className="error-message">{errors.submit}</span>}
-          <button
+          <ActionButton phase={saving ? 'pending' : 'idle'} pendingLabel="Saving…"
             onClick={handleSubmit}
             className="ok-button"
             disabled={loading || saving || (originMethod === 'drone' && !hasMatchingCandidate)}
           >
-            {saving ? 'Saving...' : 'Set Origin'}
-          </button>
+            Set Origin
+          </ActionButton>
           <button onClick={onClose} className="cancel-button" disabled={loading || saving}>
             Cancel
           </button>

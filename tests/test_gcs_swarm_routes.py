@@ -137,7 +137,7 @@ def test_revision_patch_preserves_receipt_metadata_outside_assignment():
     assert 'acknowledged_unavailable_hw_ids' not in persisted
 
 
-def test_revision_apply_requires_explicit_unavailable_confirmation():
+def test_revision_apply_reports_unavailable_without_blocking_station_publication():
     deps = _make_deps()
     before = deps.load_swarm()
     after = [dict(m) for m in before]
@@ -146,11 +146,6 @@ def test_revision_apply_requires_explicit_unavailable_confirmation():
     app.include_router(create_swarm_router(deps))
     payload = {'version': 1, 'revision': topology_revision(before), 'assignments': after}
     with TestClient(app) as client:
-        rejected = client.put('/api/v1/config/swarm?commit=false', json=payload)
-        assert rejected.status_code == 409
-        assert rejected.json()['detail']['unavailable_hw_ids'] == ['2']
-        deps.save_swarm.assert_not_called()
-        payload['acknowledged_unavailable_hw_ids'] = ['2']
         accepted = client.put('/api/v1/config/swarm?commit=false', json=payload)
     assert accepted.status_code == 200
     assert accepted.json()['application']['nodes'][1]['status'] == 'not_reachable'
@@ -192,9 +187,9 @@ def test_application_status_requires_effective_revision_not_just_fetched_revisio
         result = client.put('/api/v1/config/swarm?commit=false', json={
             'revision': revision, 'assignments': after,
         })
-        assert result.status_code == 409
-        assert result.json()['detail']['code'] == 'formation_apply_pending'
-    deps.save_swarm.assert_not_called()
+        assert result.status_code == 200
+        assert all(node['status'] == 'pending' for node in result.json()['application']['nodes'])
+    deps.save_swarm.assert_called_once()
 
 
 def test_legacy_node_can_accept_first_apply_without_false_applied_status():

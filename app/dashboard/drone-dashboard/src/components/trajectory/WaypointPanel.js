@@ -1,3 +1,4 @@
+import { ActionButton } from '../ui/ActionButton';
 // src/components/trajectory/WaypointPanel.js
 
 import React, { useState, useRef, useEffect } from 'react';
@@ -541,7 +542,7 @@ const WaypointPanel = ({
               disabled={isApplyingEdit}
             />
             <div className="edit-buttons">
-              <button onClick={handleEditSave} className="edit-btn save-btn" data-help="Save (Enter)" aria-label="Save edit" disabled={isApplyingEdit}><MdCheck aria-hidden="true" /></button>
+              <ActionButton iconOnly phase={isApplyingEdit ? 'pending' : 'idle'} pendingLabel="Saving…" onClick={handleEditSave} className="edit-btn save-btn" data-help="Save (Enter)" aria-label="Save edit" disabled={isApplyingEdit}><MdCheck aria-hidden="true" /></ActionButton>
               <button onClick={handleEditCancel} className="edit-btn cancel-btn" data-help="Cancel (Esc)" aria-label="Cancel edit" disabled={isApplyingEdit}><MdClose aria-hidden="true" /></button>
             </div>
           </div>
@@ -589,7 +590,7 @@ const WaypointPanel = ({
                 )}
               </select>
               <div className="edit-buttons">
-                <button onClick={handleEditSave} className="edit-btn save-btn" data-help="Save (Enter)" aria-label="Save edit" disabled={isApplyingEdit}><MdCheck aria-hidden="true" /></button>
+                <ActionButton iconOnly phase={isApplyingEdit ? 'pending' : 'idle'} pendingLabel="Saving…" onClick={handleEditSave} className="edit-btn save-btn" data-help="Save (Enter)" aria-label="Save edit" disabled={isApplyingEdit}><MdCheck aria-hidden="true" /></ActionButton>
                 <button onClick={handleEditCancel} className="edit-btn cancel-btn" data-help="Cancel (Esc)" aria-label="Cancel edit" disabled={isApplyingEdit}><MdClose aria-hidden="true" /></button>
               </div>
             </div>
@@ -643,7 +644,7 @@ const WaypointPanel = ({
                 }
               />
               <div className="edit-buttons">
-                <button onClick={handleEditSave} className="edit-btn save-btn" data-help="Save (Enter)" aria-label="Save edit" disabled={isApplyingEdit}><MdCheck aria-hidden="true" /></button>
+                <ActionButton iconOnly phase={isApplyingEdit ? 'pending' : 'idle'} pendingLabel="Saving…" onClick={handleEditSave} className="edit-btn save-btn" data-help="Save (Enter)" aria-label="Save edit" disabled={isApplyingEdit}><MdCheck aria-hidden="true" /></ActionButton>
                 <button onClick={handleEditCancel} className="edit-btn cancel-btn" data-help="Cancel (Esc)" aria-label="Cancel edit" disabled={isApplyingEdit}><MdClose aria-hidden="true" /></button>
               </div>
             </div>

@@ -43,6 +43,7 @@ export const GCS_ROUTE_KEYS = Object.freeze({
   fleetGitSync: 'fleetGitSync',
   fleetGitSyncDryRun: 'fleetGitSyncDryRun',
   fleetGitSyncApply: 'fleetGitSyncApply',
+  fleetConfigurationResync: 'fleetConfigurationResync',
   fleetSidecars: 'fleetSidecars',
   connectivityProfile: 'connectivityProfile',
   origin: 'origin',
@@ -155,6 +156,7 @@ export const GCS_ROUTES = Object.freeze({
   [GCS_ROUTE_KEYS.fleetGitSync]: '/api/v1/fleet/git-sync',
   [GCS_ROUTE_KEYS.fleetGitSyncDryRun]: '/api/v1/fleet/git-sync/dry-run',
   [GCS_ROUTE_KEYS.fleetGitSyncApply]: '/api/v1/fleet/git-sync/apply',
+  [GCS_ROUTE_KEYS.fleetConfigurationResync]: '/api/v1/fleet/configuration/resync',
   [GCS_ROUTE_KEYS.fleetSidecars]: '/api/v1/fleet/sidecars',
   [GCS_ROUTE_KEYS.connectivityProfile]: '/api/v1/fleet/sidecars/connectivity/profile',
   [GCS_ROUTE_KEYS.origin]: '/api/v1/origin',
@@ -935,6 +937,10 @@ export async function dryRunFleetGitSyncResponse(payload = {}, config = {}) {
 
 export async function applyFleetGitSyncResponse(payload = {}, config = {}) {
   return postGcsResource(GCS_ROUTE_KEYS.fleetGitSyncApply, payload, withFleetOpsMutationToken(config));
+}
+
+export async function resyncFleetConfigurationResponse(payload = {}, config = {}) {
+  return postGcsResource(GCS_ROUTE_KEYS.fleetConfigurationResync, payload, withFleetOpsMutationToken(config));
 }
 
 export async function getFleetGitOperationResponse(id, config = {}) {

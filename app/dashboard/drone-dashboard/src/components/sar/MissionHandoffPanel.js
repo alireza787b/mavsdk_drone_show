@@ -1,3 +1,4 @@
+import { ActionButton } from '../ui/ActionButton';
 import React, { useMemo } from 'react';
 
 const formatFindingLabel = (finding) => (
@@ -67,13 +68,13 @@ const MissionHandoffPanel = ({
           )}
 
           <div className="qs-finding-detail__actions qs-stack-offset-lg">
-            <button
+            <ActionButton pendingLabel="Copying…"
               type="button"
               className="qs-btn qs-btn-secondary"
               onClick={onCopyBrief}
             >
               Copy Brief
-            </button>
+            </ActionButton>
             <button
               type="button"
               className="qs-btn qs-btn-secondary"

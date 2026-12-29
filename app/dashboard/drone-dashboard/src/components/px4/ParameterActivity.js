@@ -1,3 +1,4 @@
+import { ActionButton } from '../ui/ActionButton';
 import React from 'react';
 import { OUTCOME_LABELS, parameterKey, parameterOutcome } from '../../utilities/px4ParameterValues';
 import { isReceiptUncertain } from '../../features/px4-parameters/parameterReceipts';
@@ -7,6 +8,20 @@ const jobLabel = record => record.error && !record.job ? 'Outcome unconfirmed' :
   completed: 'Complete', partial: 'Partially complete', failed: 'Failed', unknown: 'Outcome unconfirmed' }[record.job?.status] || 'Awaiting receipt');
 
 export default function ParameterActivity({ receipts, aircraft, onLookup, storageError }) {
+  const [checking, setChecking] = React.useState(new Set());
+  const checkReceipt = async record => {
+    const key = record.idempotencyKey;
+    setChecking(current => new Set(current).add(key));
+    try {
+      await onLookup(record);
+    } finally {
+      setChecking(current => {
+        const next = new Set(current);
+        next.delete(key);
+        return next;
+      });
+    }
+  };
   return <details className="px4-activity" open={receipts.some(item => item.error || item.job?.status === 'unknown') || undefined}>
     <summary>Activity{receipts.length ? ` · ${receipts.length}` : ''}{receipts.some(isReceiptUncertain) ? ' · unconfirmed or active' : ''}</summary>
     {storageError && <p role="alert" className="px4-inline-warning">{storageError}</p>}
@@ -27,7 +42,8 @@ export default function ParameterActivity({ receipts, aircraft, onLookup, storag
             {result?.snapshot_refresh_error && <tr><td colSpan="4">Snapshot refresh: {result.snapshot_refresh_error}</td></tr>}
           </React.Fragment>;
         })}</tbody></table></div>
-      <div className="px4-text-actions"><button type="button" className="operator-button operator-button--ghost" onClick={() => onLookup(record)}>Check receipt</button><small>{new Date(record.createdAt).toLocaleString()}</small></div>
+      <div className="px4-text-actions"><ActionButton className="operator-button operator-button--ghost" phase={checking.has(record.idempotencyKey) ? 'checking' : 'idle'}
+        checkingLabel="Checking receipt…" onClick={() => checkReceipt(record)}>Check receipt</ActionButton><small>{new Date(record.createdAt).toLocaleString()}</small></div>
       <details className="px4-details"><summary>Receipt identity</summary><dl className="px4-facts"><dt>Job</dt><dd>{record.job?.job_id || 'Not confirmed'}</dd><dt>Review</dt><dd>{record.reviewId}</dd><dt>Request</dt><dd>{record.idempotencyKey}</dd></dl></details>
     </details>)}
   </details>;

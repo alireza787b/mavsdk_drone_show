@@ -51,6 +51,12 @@ export function formatCompactDroneIdentity(posValue, hwValue, fallback = 'Unassi
   return fallback;
 }
 
+export function globeAircraftLabel(drone) {
+  const identity = formatCompactDroneIdentity(drone.pos_id, drone.hw_id);
+  const alias = String(drone.operator_alias || drone.callsign || '').trim();
+  return alias ? `${alias} · H${drone.hw_id}` : identity;
+}
+
 export function getIdentityDoctrineCopy(surface = 'default') {
   const sharedChips = [
     { key: 'slot', label: 'P', detail: 'slot' },

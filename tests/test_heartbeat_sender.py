@@ -14,6 +14,24 @@ from unittest.mock import Mock, MagicMock, patch
 from src.heartbeat_sender import HeartbeatSender
 
 
+def test_formation_readback_distinguishes_idle_active_stale_corrupt_and_wrong_receiver(tmp_path, monkeypatch):
+    from src.heartbeat_sender import formation_readback
+    from src.swarm_runtime_state import write_runtime_swarm_assignment
+    path = tmp_path / 'assignment.json'
+    monkeypatch.setenv('MDS_SWARM_RUNTIME_ASSIGNMENT_PATH', str(path))
+    assert formation_readback('1', None)['formation_observed'] is True
+    write_runtime_swarm_assignment({'hw_id': 1, 'active': True, 'session_id': 'start', 'follow': 2,
+                                    'applied_revision': 'a' * 64})
+    active = {'hw_id': 1, 'active': True, 'session_id': 'start', 'follow': 2, 'applied_revision': 'a' * 64}
+    assert formation_readback('1', active)['active_formation'] == {'follow': 2, 'applied_revision': 'a' * 64}
+    assert formation_readback('2', active)['formation_observed'] is False
+    assert formation_readback('1', None)['formation_observed'] is False
+    write_runtime_swarm_assignment({'hw_id': 1, 'active': False})
+    assert formation_readback('1', None)['formation_observed'] is True
+    path.write_text('{corrupt')
+    assert formation_readback('1', None)['formation_observed'] is False
+
+
 @pytest.fixture(autouse=True)
 def reset_gcs_heartbeat_diagnostics(monkeypatch):
     monkeypatch.setattr(HeartbeatSender, '_gcs_connected', False)

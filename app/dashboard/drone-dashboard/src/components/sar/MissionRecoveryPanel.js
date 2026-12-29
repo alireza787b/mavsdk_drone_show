@@ -1,3 +1,4 @@
+import { ActionButton } from '../ui/ActionButton';
 import React from 'react';
 
 const ACTIVE_STATES = new Set(['executing', 'paused']);
@@ -91,14 +92,14 @@ const MissionRecoveryPanel = ({
                       <span className="qs-inline-chip">Live</span>
                     )}
                   </div>
-                  <button
+                  <ActionButton pendingLabel="Loading…"
                     type="button"
                     className="qs-mission-open"
                     onClick={() => onRecoverMission && onRecoverMission(mission.mission_id)}
                     disabled={isRecovering || isCurrent}
                   >
                     {actionLabel}
-                  </button>
+                  </ActionButton>
                 </div>
 
                 <div className="qs-mission-meta">

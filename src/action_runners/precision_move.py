@@ -449,7 +449,11 @@ async def precision_move(context: ActionExecutionContext, invocation: ActionInvo
             )
             yaw_error_deg = abs(_signed_heading_error_deg(target.yaw_deg, snapshot.yaw_deg))
 
-            velocity_vector = _build_velocity_vector(
+            managed = step and step["guard"].get("formation_phase") == "leader_home"
+            inside_pad = managed and math.hypot(north_error_m, east_error_m) <= position_tolerance_m
+            # Brake on pad entry with the same acceleration and jerk limits.
+            # Resume the approach if momentum carries us outside the pad.
+            velocity_vector = (0.0, 0.0, 0.0) if inside_pad else _build_velocity_vector(
                 north_error_m,
                 east_error_m,
                 down_error_m,
@@ -467,6 +471,13 @@ async def precision_move(context: ActionExecutionContext, invocation: ActionInvo
             measured_speed = math.sqrt(snapshot.north_velocity_m_s ** 2 +
                                        snapshot.east_velocity_m_s ** 2 + snapshot.down_velocity_m_s ** 2)
             command_speed = math.sqrt(sum(float(v) ** 2 for v in command))
+            # Formation Return holds altitude and yaw throughout travel. The GCS
+            # owns its single dwell, including when already inside the launch pad.
+            if managed:
+                if inside_pad and command_speed <= Params.PRECISION_MOVE_SETTLE_SPEED_MPS:
+                    break
+                await asyncio.sleep(control_period_sec)
+                continue
             if (position_error_m <= position_tolerance_m and yaw_error_deg <= yaw_tolerance_deg
                     and measured_speed <= Params.PRECISION_MOVE_SETTLE_SPEED_MPS
                     and command_speed <= Params.PRECISION_MOVE_SETTLE_SPEED_MPS):

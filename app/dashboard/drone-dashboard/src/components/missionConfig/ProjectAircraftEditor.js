@@ -7,6 +7,8 @@ import {
   saveProjectConfiguration,
 } from '../../services/gcsApiService';
 import { catalogRehearsalEnabled } from '../../features/fleet-ops/ReconnectRehearsalContext';
+import { AircraftMenuProvider } from '../AircraftMenu';
+import { ActionButton } from '../ui/ActionButton';
 import ProjectImport from './ProjectImport';
 import ProjectFleetTransfer from './ProjectFleetTransfer';
 import ProjectMembership from './ProjectMembership';
@@ -84,6 +86,7 @@ export default function ProjectAircraftEditor({ workspace, mode, aircraftId, onS
   useEffect(() => {
     if (!expanded || busy) return undefined;
     const dismiss = event => {
+      if (event.target.closest('.aircraft-menu, .aircraft-actions')) return;
       if (!openRow.current?.contains(event.target) && !saveButton.current?.contains(event.target)) setExpanded(null);
     };
     document.addEventListener('pointerdown', dismiss);
@@ -225,18 +228,19 @@ export default function ProjectAircraftEditor({ workspace, mode, aircraftId, onS
       );
     if (needsReview)
       return (
-        <button
-          type="button"
+        <ActionButton
+          phase={busy === 'review' ? 'checking' : 'idle'}
           className="operator-button operator-button--primary"
           disabled={!!busy}
           onClick={() => perform('review')}
         >
           Review changes
-        </button>
+        </ActionButton>
       );
     if (dirty)
       return (
-        <button
+        <ActionButton
+          phase={busy === 'save' ? 'pending' : 'idle'} pendingLabel="Saving…"
           ref={saveButton}
           type="button"
           className="operator-button operator-button--primary"
@@ -244,18 +248,17 @@ export default function ProjectAircraftEditor({ workspace, mode, aircraftId, onS
           onClick={() => perform('save')}
         >
           <FaSave aria-hidden="true" />
-          {busy === 'save' ? 'Saving…' : 'Save'}
-        </button>
+          Save
+        </ActionButton>
       );
     return (
-      <button
-        type="button"
+      <ActionButton
         className="operator-button operator-button--primary"
         disabled={!!busy || !snapshot.editable}
         onClick={() => openMembership({})}
       >
         <FaPlus aria-hidden="true" /> Add aircraft
-      </button>
+      </ActionButton>
     );
   }
   return (
@@ -335,35 +338,40 @@ export default function ProjectAircraftEditor({ workspace, mode, aircraftId, onS
               </label>
               <div className="project-fleet__head" aria-hidden="true">
                 <span>Aircraft</span>
-                <span>Callsign</span>
+                <span>Hardware</span>
                 <span>Slot</span>
               </div>
             </>
           )}
-          {visible.map(row => (
-            <ProjectAircraftRow
-              key={row.hw_id}
-              row={row}
-              fields={edits.get(String(row.hw_id))}
-              errors={validation.errors.get(String(row.hw_id))}
-              disabled={!!busy}
-              reviewed={reviewed}
-              open={expanded === String(row.hw_id)}
-              rowRef={expanded === String(row.hw_id) ? openRow : undefined}
-              onToggle={() => setExpanded(expanded === String(row.hw_id) ? null : String(row.hw_id))}
-              disableMembership={dirty || needsReview}
-              onRemove={() => openMembership({ removing: row })}
-              onChangeIdentity={() => openMembership({ renaming: row })}
-              summaryRef={focusAfterRename.current === String(row.hw_id) ? button => {
-                if (button) {
-                  button.focus();
-                  focusAfterRename.current = null;
-                }
-              } : undefined}
-              onEdit={(field, value) => edit(row, field, value)}
-              onReset={field => edit(row, field, undefined)}
-            />
-          ))}
+          <AircraftMenuProvider rowMenus scope={id} members={visible.map(row => ({
+            ...row, callsign: edits.get(String(row.hw_id))?.get('callsign') ?? row.callsign,
+          }))}>
+            {visible.map(row => (
+              <ProjectAircraftRow
+                key={row.hw_id}
+                row={row}
+                fields={edits.get(String(row.hw_id))}
+                errors={validation.errors.get(String(row.hw_id))}
+                disabled={!!busy}
+                reviewed={reviewed}
+                open={expanded === String(row.hw_id)}
+                rowRef={expanded === String(row.hw_id) ? openRow : undefined}
+                onOpen={() => setExpanded(String(row.hw_id))}
+                onToggle={() => setExpanded(expanded === String(row.hw_id) ? null : String(row.hw_id))}
+                disableMembership={dirty || needsReview}
+                onRemove={() => openMembership({ removing: row })}
+                onChangeIdentity={() => openMembership({ renaming: row })}
+                summaryRef={focusAfterRename.current === String(row.hw_id) ? button => {
+                  if (button) {
+                    button.focus();
+                    focusAfterRename.current = null;
+                  }
+                } : undefined}
+                onEdit={(field, value) => edit(row, field, value)}
+                onReset={field => edit(row, field, undefined)}
+              />
+            ))}
+          </AircraftMenuProvider>
           {!visible.length && (
             <p className="project-empty-message">
               {rows.length ? 'No matching aircraft.' : 'No aircraft defined.'}

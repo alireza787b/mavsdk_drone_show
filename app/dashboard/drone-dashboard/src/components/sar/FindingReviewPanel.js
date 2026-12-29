@@ -1,3 +1,4 @@
+import { ActionButton } from '../ui/ActionButton';
 import React, { useEffect, useState } from 'react';
 
 const FINDING_TYPE_OPTIONS = [
@@ -242,22 +243,22 @@ const FindingReviewPanel = ({
         >
           Follow-up Search
         </button>
-        <button
+        <ActionButton phase={saving ? 'pending' : 'idle'} pendingLabel="Saving…"
           type="button"
           className="qs-btn qs-btn-primary"
           onClick={handleSave}
           disabled={saving || deleting}
         >
-          {saving ? 'Saving…' : 'Save Finding'}
-        </button>
-        <button
+          Save Finding
+        </ActionButton>
+        <ActionButton phase={deleting ? 'pending' : 'idle'} pendingLabel="Removing…"
           type="button"
           className="qs-btn qs-btn-danger"
           onClick={handleDelete}
           disabled={saving || deleting}
         >
-          {deleting ? 'Removing…' : 'Remove'}
-        </button>
+          Remove
+        </ActionButton>
       </div>
     </div>
   );

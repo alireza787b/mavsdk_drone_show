@@ -25,7 +25,7 @@ export default function useBriefLossGrace(value, missing, scope) {
 export function useBriefLossGraceByKey(entries, scope) {
   const now = useObservationClock();
   const previous = useRef(null);
-  const prior = previous.current?.scope === scope ? previous.current.rows : null;
+  const prior = previous.current?.scope === scope ? previous.current?.rows : null;
   const rows = new Map(entries.map(({ key, value, missing }) => [
     key, observation(prior?.get(key), value, missing, now),
   ]));

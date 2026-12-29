@@ -162,7 +162,7 @@ def create_project_router(deps) -> APIRouter:
         paths=lambda: deps._project_service_provider.paths,
         defaults=lambda: (StationSoftwareUpdates(deps.Params.GCS_COMMAND_STATE_DIR, deps.BASE_DIR).defaults_references()
                           if getattr(getattr(deps, "Params", None), "GCS_COMMAND_STATE_DIR", None) else (None, None)),
-        mode=deps.project_mode,
+        mode=deps.project_mode, on_saved=lambda: notify_configuration_saved(deps),
         gcs_inherited=lambda: getattr(getattr(deps, "background_services", None), "gcs_inherited_settings", {}),
     )
     add_bundle_transfer_routes(router, actor=_actor, service=lambda **kwargs: _service(deps, **kwargs))

@@ -159,3 +159,42 @@ async def test_completed_background_processing_wakes_offline_publication(api, mo
         assert api.service.catalog._db.execute('SELECT COUNT(*) FROM configuration_delivery_intents').fetchone()[0] == 2
     finally:
         await worker.close()
+
+
+async def test_station_edit_invalidates_snapshot_synchronously_and_stale_copy_cannot_restore_it(api, monkeypatch):
+    import receiver_publication_worker as owner
+    worker = owner.ReceiverPublicationWorker(api.deps, authenticated=True)
+    await worker.start()
+    started, release = threading.Event(), threading.Event()
+    original = owner.reconcile_receivers
+    calls = 0
+
+    def blocked(*args, **kwargs):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            result = original(*args, **kwargs)
+            started.set()
+            assert release.wait(3)
+            return result
+        assert release.wait(3)
+        return original(*args, **kwargs)
+
+    try:
+        await wait_for(lambda: worker.status()['completed'] == 1)
+        assert worker.snapshot()['current'] is True
+        assert worker.snapshot()['assignments']['1']['projection']['digest']
+        monkeypatch.setattr(owner, 'reconcile_receivers', blocked)
+        worker.notify()
+        assert worker.snapshot()['current'] is False
+        await wait_for(started.is_set)
+        api.station.write_origin({'lat': 0.0, 'lon': 0.0, 'alt': 30.0, 'version': 2})
+        worker.notify()
+        assert worker.snapshot()['assignments'] == {}
+        release.set()
+        await wait_for(lambda: worker.status()['completed'] >= 3)
+        assert worker.snapshot()['current'] is True
+        assert worker.snapshot()['assignments']['1']['projection']['payload']['origin']['alt'] == 30
+    finally:
+        release.set()
+        await worker.close()

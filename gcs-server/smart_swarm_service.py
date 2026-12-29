@@ -12,6 +12,7 @@ from src.smart_swarm_contract import (
     resolve_clusters, topology_revision, required_reference_ids,
 )
 from swarm_height_advisory import build_height_advisory
+from telemetry_observation_order import observation_age_ms
 
 
 def resolve_start_scope(cluster, request):
@@ -43,6 +44,7 @@ def build_preview(deps):
         unavailable = []
         for member in cluster["members"]:
             state = telemetry.get(member["hw_id"], {})
+            member['pos_id'] = fleet.get(member['hw_id'], {}).get('pos_id')
             member['callsign'] = fleet.get(member['hw_id'], {}).get('callsign')
             timestamp = state.get("telemetry_timestamp_ms") or state.get("update_time") or 0
             try:
@@ -67,11 +69,21 @@ def build_preview(deps):
             member['landed_state_age_ms'] = state.get('landed_state_age_ms')
             member['readiness_summary'] = state.get('readiness_summary')
             member['readiness_status'] = state.get('readiness_status')
-            member['battery_remaining'] = state.get('battery_remaining')
+            member['battery_remaining'] = state.get('battery_remaining_percent', state.get('battery_remaining'))
+            member['smart_swarm_active'] = state.get('smart_swarm_active')
+            member['last_control_command_id'] = state.get('last_control_command_id')
+            member['yaw'] = state.get('yaw')
+            member['attitude_timestamp_ms'] = state.get('attitude_timestamp_ms')
+            age = observation_age_ms(state, 'global_position_timestamp_ms')
+            member['global_position_age_ms'] = age if 0 <= age < 5000 else None
             member['position_lat'] = state.get('position_lat')
             member['position_long'] = state.get('position_long')
             member['position_alt'] = state.get('position_alt')
             member['global_position_valid'] = state.get('global_position_valid')
+            launch = state.get('launch_reference') or {}
+            if (isinstance(launch, dict) and launch.get('source') == 'GLOBAL_POSITION_INT'
+                    and launch.get('flight_id') and launch.get('boot_epoch') and available and member['armed']):
+                member['launch_position'] = {key: launch.get(key) for key in ('latitude', 'longitude')}
             if not available:
                 unavailable.append(member["hw_id"])
         cluster["unavailable_hw_ids"] = unavailable

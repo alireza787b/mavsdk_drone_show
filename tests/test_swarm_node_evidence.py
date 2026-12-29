@@ -76,3 +76,45 @@ def test_runtime_evidence_matches_the_current_effective_formation(current, repor
     assert evidence["command_id"] == "session"
     assert evidence["report"] == report
     assert evidence["stale"] is stale
+
+
+def test_leader_jog_preserves_producer_but_cannot_resurrect_a_stopped_session():
+    leader = command('leader', 1, ['1'])
+    leader.params['_swarm_runtime']['1'].update(role='leader', follow='0')
+    jog = command('move', 3, ['1'], mission=112)
+    hold = command('hold', 2, ['1'], mission=102)
+    assert swarm_node_evidence([jog, leader], ['1'], 'same', 1001)['1']['command_id'] == 'leader'
+    assert swarm_node_evidence([jog, hold, leader], ['1'], 'same', 1001)['1']['stale']
+
+
+def test_return_grant_cannot_restart_and_revocation_preserves_passive_handoff():
+    from smart_swarm_src.session_runtime import SwarmSessionRuntime
+    runtime = SwarmSessionRuntime(None, None)
+    runtime.phase = "holding"
+    grant = dict(return_id="one", return_rejoin_ms=20000, engage=True)
+    runtime.observe_return(grant, 1)
+    runtime.observe_return(grant, 3)
+    assert runtime.return_rejoin_until == 21
+    runtime.observe_return(dict(engage=True), 4)
+    runtime.observe_return(grant, 3.5)
+    assert runtime.return_observed_until == 0
+    assert runtime.return_hold_until == 11
+    runtime.observe_return(grant, 6)
+    assert runtime.return_rejoin_until == 21
+    runtime.observe_return(dict(grant, abort=True), 7)
+    assert runtime.return_observed_until == 0
+
+
+def test_accepted_start_is_pending_until_report_or_deadline_and_never_owns_recovery():
+    start = command('launch', 100, ['1'])
+    start.params['_swarm_runtime'] = {}
+    start.acks = {'1': SimpleNamespace(category='accepted')}
+    start.phase = 'pending_execution'
+    def read(now=5000, revision='same', commands=None):
+        return swarm_node_evidence(commands or [start], ['1'], revision, now)['1']
+    assert read()['starting'] and read()['stale']
+    assert 'starting' not in read(now=15100)
+    assert 'starting' not in read(revision='changed')
+    assert 'starting' not in read(commands=[start, command('hold', 200, ['1'], mission=102)])
+    start.phase = 'terminal'
+    assert 'starting' not in read()

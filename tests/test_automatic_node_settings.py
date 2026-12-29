@@ -15,6 +15,19 @@ def profile(entries):
     return {'kind': 'mds-env-profile', 'version': 1, 'scope': 'node', 'entries': entries}
 
 
+def test_baseline_evidence_reports_only_override_names(monkeypatch):
+    from src.project_data import companion_settings as owner
+    entries = {KEY: '5'}
+    monkeypatch.setattr(owner, '_baseline', entries)
+    monkeypatch.setenv(KEY, '10')
+    evidence = owner.baseline_evidence(entries)
+    assert evidence == {'settings_verified': True, 'settings_override_keys': [KEY]}
+    assert '10' not in str(evidence)
+    monkeypatch.setenv(KEY, '5')
+    assert owner.baseline_evidence(entries) == {'settings_verified': True, 'settings_override_keys': []}
+    assert owner.baseline_evidence({KEY: '15'})['settings_verified'] is False
+
+
 def save(api, entries, revision=None):
     from src.project_data.workspace import selection
     generation, project = selection(api.service.catalog)

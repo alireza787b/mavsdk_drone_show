@@ -1,3 +1,4 @@
+import { aircraftLabels } from './aircraftName';
 import { normalizeComparableId } from './missionIdentityUtils';
 
 // Human labels are separate from the stable ned/body storage/API contract.
@@ -12,18 +13,11 @@ export function aircraftIdentity(aircraft) {
 }
 
 export function buildAircraftLabels(aircraft, showIds = false) {
-  const counts = new Map();
-  aircraft.forEach((entry) => {
-    const name = nameOf(entry).toLocaleLowerCase();
-    if (name) counts.set(name, (counts.get(name) || 0) + 1);
-  });
-  return Object.fromEntries(aircraft.map((entry) => {
-    const name = nameOf(entry);
-    const hardware = `H${normalizeComparableId(entry.hw_id)}`;
-    const label = showIds ? [name, aircraftIdentity(entry)].filter(Boolean).join(' · ')
-      : name ? `${name}${counts.get(name.toLocaleLowerCase()) > 1 ? ` · ${hardware}` : ''}` : hardware;
-    return [String(entry.hw_id), label];
-  }));
+  const labels = showIds ? [] : aircraftLabels(aircraft);
+  return Object.fromEntries(aircraft.map((entry, index) => [
+    String(entry.hw_id), showIds ? [nameOf(entry), aircraftIdentity(entry)].filter(Boolean).join(' · ')
+      : labels[index],
+  ]));
 }
 
 /** Presentation only: never quantize the underlying draft or API payload. */

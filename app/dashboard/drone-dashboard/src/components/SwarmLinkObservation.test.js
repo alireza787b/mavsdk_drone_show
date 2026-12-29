@@ -24,12 +24,12 @@ test('the existing aircraft inspector carries the link and accepts an explicit r
   const observation = readLeaderLink(follower, 'run', 10999);
   render(<><SwarmClusterDiagram members={[leader, follower]} links={{ '2': observation }} onSelect={select} />
     <LeaderLinkDetails observation={observation} follow="1" /></>);
-  const row = screen.getByRole('button', { name: /Drone 2/i });
+  const row = screen.getByRole('button', { name: 'H2' });
   expect(row).toHaveAccessibleDescription('Leader H1 · Updates delayed');
   fireEvent.click(row);
   expect(select).toHaveBeenCalledWith('2');
   expect(screen.getByText('912 ms')).toBeVisible();
-  expect(screen.getByText('Longest update gap').nextSibling).toHaveTextContent('Unknown');
+  expect(screen.getByRole('region', { name: 'Leader link' })).toHaveTextContent('Longest update gapUnknown');
   expect(screen.getByText('HTTP fallback')).toBeVisible();
   expect(readLeaderLink(leader, 'run', 1)).toBeNull();
 });

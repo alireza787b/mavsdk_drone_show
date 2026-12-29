@@ -630,3 +630,21 @@ async def test_selected_three_of_four_do_not_wait_for_cached_presence_or_unselec
             assert [row["hw_id"] for row in rpc.preparation_calls[0]["drones"]] == ["1", "2", "3"]
     finally:
         await coordinator.stop()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("owner", ["", "leader-session"])
+async def test_manual_move_preserves_observed_control_owner_at_dispatch(owner):
+    deps, tracker, coordinator = _submission_deps()
+    await coordinator.start()
+    try:
+        receipt = await submit_tracked_command(deps, SubmitCommandRequest(
+            mission_type=Mission.PRECISION_MOVE.value, target_drone_ids=["1"],
+            expected_move_owner=owner, precision_move={"frame": "body", "translation_m": {"up": 5}},
+        ))
+        await _wait_for_phase(tracker, receipt.command_id, CommandPhase.PENDING_EXECUTION.value)
+        dispatch = deps.get_fleet_rpc_service().dispatch_calls
+        assert len(dispatch) == 1
+        assert dispatch[0]["command_data"]["expected_move_owner"] == owner
+    finally:
+        await coordinator.stop()

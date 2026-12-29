@@ -1,4 +1,4 @@
-import { createDraftHistory, draftHistoryReducer, moveAssignmentInPlane, offsetForWorldPosition, preservePositionPatch, relativeToWorld, resolveFormationPositions, worldToRelative, worldToView, viewToWorld, formationToScene, sceneToFormation, projectFormationPoint } from './swarmFormationGeometry';
+import { makeFormationLeader, createDraftHistory, draftHistoryReducer, moveAssignmentInPlane, offsetForWorldPosition, preservePositionPatch, relativeToWorld, resolveFormationPositions, worldToRelative, worldToView, viewToWorld, formationToScene, sceneToFormation, projectFormationPoint } from './swarmFormationGeometry';
 
 const fleet = [
   { hw_id: '1', follow: '0', frame: 'ned', offset_x: 0, offset_y: 0, offset_z: 0 },
@@ -69,6 +69,32 @@ describe('formation design geometry', () => {
   test('rejects cycles and cross-cluster preserve-position fiction', () => {
     expect(() => preservePositionPatch(fleet, '1', { follow: '3' })).toThrow('Invalid follow chain');
     expect(() => preservePositionPatch([...fleet, { ...fleet[0], hw_id: '4' }], '2', { follow: '4' })).toThrow('Independent clusters');
+  });
+  test('making a relay leader preserves branched mixed-frame geometry and extension fields', () => {
+    const headings = { 1: 90, 2: 180, 3: 270 };
+    const branched = [...fleet.map(row => ({ ...row, extensions: { custom: false, zero: 0 } })),
+      { hw_id: '4', follow: '1', frame: 'ned', offset_x: -4, offset_y: 5, offset_z: -1 },
+      { hw_id: '5', follow: '3', frame: 'body', offset_x: 2, offset_y: -3, offset_z: 1 },
+      { hw_id: '6', follow: '0', frame: 'body', offset_x: 0, offset_y: 0, offset_z: 0 }];
+    const original = JSON.parse(JSON.stringify(branched));
+    const before = resolveFormationPositions(branched, headings);
+    const updated = makeFormationLeader(branched, '3', headings);
+    expect(updated.map(row => row.follow)).toEqual(['2', '3', '0', '1', '3', '0']);
+    const after = resolveFormationPositions(updated, headings);
+    for (const id of ['1', '2', '3', '4', '5']) {
+      for (const axis of ['north', 'east', 'up']) expect(after[id][axis]).toBeCloseTo(before[id][axis] - before['3'][axis]);
+    }
+    expect(updated[1].extensions).toEqual({ custom: false, zero: 0 });
+    expect(updated[5]).toEqual(branched[5]);
+    expect(branched).toEqual(original);
+    const history = draftHistoryReducer(createDraftHistory(branched), { type: 'edit', assignments: updated });
+    expect(history.past).toHaveLength(1);
+    expect(draftHistoryReducer(history, { type: 'undo' }).present).toEqual(branched);
+    expect(makeFormationLeader(updated, '3', headings)).toEqual(updated);
+  });
+  test('leader changes reject missing aircraft and cyclic source data', () => {
+    expect(() => makeFormationLeader(fleet, '99')).toThrow('Aircraft not found');
+    expect(() => makeFormationLeader([{ ...fleet[0], follow: '3' }, ...fleet.slice(1)], '3')).toThrow('Invalid follow chain');
   });
   test('absolute world move uses parent position and heading', () => {
     const result = offsetForWorldPosition(fleet[1], { north: 4, east: 9, up: 3 }, { north: 1, east: 2, up: 1 }, { 1: 90 });

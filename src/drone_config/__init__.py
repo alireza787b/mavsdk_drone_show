@@ -21,7 +21,10 @@ Usage (new modular approach):
     state = DroneState(drones)
 """
 
+from contextlib import contextmanager
 from copy import deepcopy
+from dataclasses import replace
+from threading import RLock
 from typing import Dict, Any, Optional, List
 
 from src.params import Params
@@ -31,6 +34,13 @@ from src.drone_config.drone_state import DroneState
 
 # Export components for modular usage
 __all__ = ['DroneConfig', 'ConfigLoader', 'DroneConfigData', 'DroneState']
+
+
+class _NativeBinding:
+    """One immutable snapshot shared by the receiver and its peer observations."""
+    def __init__(self, context):
+        self.lock = RLock()
+        self.current = context
 
 
 class DroneConfig:
@@ -59,7 +69,6 @@ class DroneConfig:
 
         # Load configuration using static loader
         self._hw_id = ConfigLoader.get_hw_id(hw_id)
-        self._native_context = native_context
         if native_context is not None and (native_context.hw_id, native_context.mode) != (self._hw_id, Params.runtime_mode):
             raise ValueError("Selected configuration does not match the running companion identity/mode")
         inputs = {"native_context": native_context} if native_context is not None else {}
@@ -67,11 +76,12 @@ class DroneConfig:
         swarm = ConfigLoader.read_swarm(self._hw_id, **inputs) if self._hw_id else None
         all_configs = ConfigLoader.load_all_configs(**inputs)
 
-        self._initialize_data(drones, self._hw_id, native_context, config, swarm, all_configs)
+        binding = _NativeBinding(native_context) if native_context is not None else None
+        self._initialize_data(drones, self._hw_id, binding, config, swarm, all_configs)
 
-    def _initialize_data(self, drones, hw_id, native_context, config, swarm, all_configs):
+    def _initialize_data(self, drones, hw_id, binding, config, swarm, all_configs):
         self._hw_id = hw_id
-        self._native_context = native_context
+        self._native_binding = binding
 
         # Determine pos_id from config or hw_id
         pos_id = int(config.get('pos_id', self._hw_id)) if config else (int(self._hw_id) if self._hw_id else 0)
@@ -92,21 +102,44 @@ class DroneConfig:
     @property
     def native_context(self):
         """The receiver's pinned inputs, shared by its local peer observations."""
-        return self._native_context
+        if self._native_binding is None:
+            return None
+        with self._native_binding.lock:
+            return self._native_binding.current
+
+    @contextmanager
+    def install_formation(self, candidate):
+        """Keep provisional inputs private through native readback and durable commit."""
+        binding = self._native_binding
+        with binding.lock:
+            previous = binding.current
+            if previous.hw_id != self.hw_id or not candidate.formation_change_from(previous):
+                raise ValueError("Expected a formation-only update for this receiver")
+            previous_data = self._config_data
+            swarm = ConfigLoader.read_swarm(self._hw_id, native_context=candidate)
+            self._config_data = replace(previous_data, swarm=swarm)
+            binding.current = candidate
+            try:
+                yield previous
+            except BaseException:
+                binding.current = previous
+                self._config_data = previous_data
+                raise
 
     def create_peer(self, drones, hw_id):
         """Create independent telemetry state from this receiver's fleet snapshot.
 
         A peer observation is not another enrolled receiver or command owner.
         """
-        if self._native_context is None:
+        context = self.native_context
+        if context is None:
             return DroneConfig(drones, hw_id)
-        if hw_id == self._native_context.hw_id:
+        if hw_id == context.hw_id:
             raise ValueError("The local receiver is not a peer observation")
-        row = self._native_context.fleet_entry(hw_id)
+        row = context.fleet_entry(hw_id)
         peer = object.__new__(DroneConfig)
-        peer._initialize_data(drones, hw_id, self._native_context, row,
-                              self._native_context.swarm_entry(hw_id), self.all_configs)
+        peer._initialize_data(drones, hw_id, self._native_binding, row,
+                              context.swarm_entry(hw_id), self.all_configs)
         return peer
 
     # =========================================================================
@@ -121,16 +154,20 @@ class DroneConfig:
     @property
     def config(self) -> Dict[str, Any]:
         """Configuration dictionary from config.json."""
-        if self._native_context is not None:
+        if self._native_binding is not None:
             return deepcopy(self._config_data.config)
         return self._config_data.config
 
     @property
     def swarm(self) -> Optional[Dict[str, Any]]:
         """Swarm configuration dictionary."""
-        if self._native_context is not None:
-            return deepcopy(self._config_data.swarm)
-        return self._config_data.swarm
+        binding = self._native_binding
+        if binding is None:
+            return self._config_data.swarm
+        with binding.lock:
+            if self._hw_id == binding.current.hw_id:
+                return deepcopy(self._config_data.swarm)
+            return binding.current.swarm_entry(self._hw_id)
 
     @property
     def pos_id(self) -> int:
@@ -170,7 +207,7 @@ class DroneConfig:
     @property
     def all_configs(self) -> Dict[int, Dict[str, float]]:
         """All drone position configurations."""
-        if self._native_context is not None:
+        if self._native_binding is not None:
             return deepcopy(self._config_data.all_configs)
         return self._config_data.all_configs
 
@@ -753,14 +790,14 @@ class DroneConfig:
 
     def read_config(self) -> Optional[Dict[str, Any]]:
         """Read configuration file."""
-        if self._native_context is not None:
-            return ConfigLoader.read_config(self._hw_id, native_context=self._native_context)
+        if self._native_binding is not None:
+            return ConfigLoader.read_config(self._hw_id, native_context=self.native_context)
         return ConfigLoader.read_config(self._hw_id)
 
     def read_swarm(self) -> Optional[Dict[str, Any]]:
         """Read swarm configuration file."""
-        if self._native_context is not None:
-            return ConfigLoader.read_swarm(self._hw_id, native_context=self._native_context)
+        if self._native_binding is not None:
+            return ConfigLoader.read_swarm(self._hw_id, native_context=self.native_context)
         return ConfigLoader.read_swarm(self._hw_id)
 
     def fetch_online_config(self, url: str, local_filename: str) -> Optional[Dict[str, Any]]:
@@ -769,13 +806,13 @@ class DroneConfig:
 
     def load_all_configs(self) -> Dict[int, Dict[str, float]]:
         """Load all drone configurations."""
-        if self._native_context is not None:
-            return ConfigLoader.load_all_configs(native_context=self._native_context)
+        if self._native_binding is not None:
+            return ConfigLoader.load_all_configs(native_context=self.native_context)
         return ConfigLoader.load_all_configs()
 
     def find_target_drone(self) -> None:
         """Find target drone for swarm following."""
-        self._state.find_target_drone(self._hw_id, self._config_data.swarm)
+        self._state.find_target_drone(self._hw_id, self.swarm)
 
     def radian_to_degrees_heading(self, yaw_radians: float) -> float:
         """Convert radians to degrees heading (0-360)."""

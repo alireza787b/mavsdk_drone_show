@@ -1,4 +1,5 @@
 // src/components/ControlButtons.js
+import { ActionButton } from './ui/ActionButton';
 import React, { useRef } from 'react';
 import PropTypes from 'prop-types';
 import '../styles/ControlButtons.css';
@@ -13,7 +14,6 @@ import {
   FaUndo,
   FaUpload,
 } from 'react-icons/fa';
-import { CircularProgress } from '@mui/material';
 
 /**
  * ControlButtons
@@ -49,24 +49,10 @@ const ControlButtons = ({
     <div className={`control-buttons ${showPrimaryActions ? '' : 'control-buttons--secondary'}`.trim()}>
       {showPrimaryActions && (
         <div className="primary-actions">
-          <button
-            className="save"
-            onClick={handleSaveChangesToServer}
-            data-help="Save station configuration"
-            disabled={loading}
-          >
-            {loading ? (
-              <>
-                <CircularProgress size={20} color="inherit" />
-                &nbsp;Saving…
-              </>
-            ) : (
-              <>
-                <FaSave aria-hidden="true" />
-                Save station changes
-              </>
-            )}
-          </button>
+          <ActionButton className="save" onClick={handleSaveChangesToServer}
+            phase={loading ? 'pending' : 'idle'} pendingLabel="Saving…" data-help="Save station configuration">
+            <FaSave aria-hidden="true" /> Save station changes
+          </ActionButton>
 
           <a
             className="sync-drones"
@@ -131,10 +117,10 @@ const ControlButtons = ({
         )}
 
         {/* Revert */}
-        <button className="revert" onClick={handleRevertChanges} data-help="Revert all unsaved changes">
+        <ActionButton pendingLabel="Reloading…" className="revert" onClick={handleRevertChanges} data-help="Revert all unsaved changes">
           <FaUndo aria-hidden="true" />
           Revert
-        </button>
+        </ActionButton>
 
         {/* Reset to Default */}
         <button

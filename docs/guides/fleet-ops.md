@@ -1,6 +1,14 @@
 # Fleet Ops
 
-Open **Fleet Ops** to see which aircraft are connected and which report the same software as the ground station. Select an aircraft row to inspect its hardware ID, revision, update branch and last check. An offline row shows its last observed software state when available, or **Unknown**. Hover, focus or tap the information icon beside **Software sync** for help with eligibility and selection.
+Open **Fleet Ops** to see which aircraft are connected, which report the same software as the ground station, and whether their assigned data and settings are confirmed. Software uses **Up to date**, **Update available** and **Unknown**. Data & settings uses **Synced**, **Pending**, **Review**, **Last seen** and **Unknown**; an offline row is muted and never treated as current. Select an aircraft row to inspect its hardware ID, revision, assignment evidence and update branch.
+
+Find an aircraft by callsign, slot or hardware ID. On a narrow screen, tap the row to expand software and data details. Open **⋯**, right-click or press and hold an aircraft for its actions. On a keyboard use **Shift+F10**, or focus **⋯** and press **Enter**. Press **Escape** to close the menu.
+
+- **Review software sync** previews just that hardware ID. Check the recipient and destination before **Apply sync**. Cancelling leaves the batch checkboxes unchanged.
+- **Review data resync** opens the current assignment for inspection. **Manage addresses** opens the connection review. Both depend on station access and receiver support.
+- **Smart Swarm flight controls** opens that aircraft in Smart Swarm. Opening the link sends no command and leaves the saved recipient list unchanged.
+
+The compact Data & settings icon also appears on Overview aircraft cards and in aircraft details. Open it for the same evidence and choose **Resync data** when the receiver is enrolled. Resync rechecks the current station assignment and uses the existing authenticated receiver pull; it does not restart an aircraft, clear local overrides or submit a flight command. A changed project remains **Pending** until the receiver reports active readback.
 
 1. Choose **Sync online** to preview online aircraft with a known revision. To review a subset, choose **Select aircraft**, tick the intended aircraft and choose **Sync selected**. Searching or filtering the roster preserves your selection.
 2. Check the aircraft identities, eligibility and destination revision in **Review sync**. Use **SITL Control** to replace image-managed simulators. **Cancel** closes the preview. **Apply sync** starts the update for the reviewed recipients.
@@ -71,9 +79,23 @@ The thresholds are registry-backed GCS env keys:
 - `MDS_PRESENCE_STALE_SEC`
 - `MDS_PRESENCE_LONG_OFFLINE_SEC`
 
-### Synced
+### Software: Up to date
 
 The node reports the same revision as the GCS, a clean worktree and zero commits ahead or behind. Aircraft presence and flight readiness have their own indicators.
+
+### Data & settings: Synced
+
+The current station-owned receiver assignment matches the aircraft's selected
+and running content, enrollment identity, process boot and verified consumers.
+An active Smart Swarm controller must also report the applied formation. A
+saved-only project draft does not replace the active station formation. Local
+settings exceptions appear as **Review** with key names only. Wi-Fi profiles,
+PX4 parameters and station sign-in have separate owners, linked from details.
+
+**Pending** distinguishes checking, receiving and activation using available
+readback. No percentage is estimated. **Resync data** rechecks the exact enrolled
+receiver; an offline aircraft waits for its ordinary next authenticated pull.
+Older software without the required readback cannot produce a green result.
 
 After a confirmed apply, Fleet Ops waits for the exact target branch and
 commit, a clean worktree, and zero ahead/behind drift. The bounded verification

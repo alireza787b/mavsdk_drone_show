@@ -1,3 +1,4 @@
+import { ActionButton } from './ui/ActionButton';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { FaCheck, FaCloudUploadAlt, FaDatabase, FaDownload, FaKey, FaRedo, FaUndo } from 'react-icons/fa';
 import { ConfirmDialog, OperatorNotice } from './ui';
@@ -197,12 +198,14 @@ export default function StationRecovery() {
 
   return <section className="station-recovery operator-console" aria-label="Station backup and restore">
     <div className="station-recovery__actions">
-      <button type="button" className="operator-button operator-button--primary" disabled={!canStart} onClick={() => setConfirmation({ kind: 'create', id: current?.id || null })}>
+      <ActionButton className="operator-button operator-button--primary"
+        phase={busy === 'Creating backup' ? 'pending' : 'idle'} pendingLabel="Requesting backup…" disabled={!canStart} onClick={() => setConfirmation({ kind: 'create', id: current?.id || null })}>
         <FaDatabase aria-hidden="true" /> Back up station
-      </button>
-      <button type="button" className="operator-button" disabled={!canStart} onClick={() => backupInput.current?.click()}>
+      </ActionButton>
+      <ActionButton className="operator-button" phase={busy === 'Uploading backup' ? 'pending' : 'idle'}
+        pendingLabel="Uploading backup…" disabled={!canStart} onClick={() => backupInput.current?.click()}>
         <FaCloudUploadAlt aria-hidden="true" /> Restore backup
-      </button>
+      </ActionButton>
       <input ref={backupInput} type="file" accept=".age" hidden aria-label="Station backup file" onChange={upload} />
     </div>
     <div className="station-recovery__status" role="status" aria-live="polite">
@@ -227,9 +230,10 @@ export default function StationRecovery() {
       <OperatorNotice tone="info" title={snapshot.reason || 'Install the station recovery helper'} />}
     {current?.kind === 'backup' && current.phase === 'ready' && available && <div className="station-recovery__downloads">
       <a className="operator-button operator-button--primary" href={stationBackupUrl(current.id)} download><FaDownload aria-hidden="true" /> Save backup</a>
-      {current.key_available && <button type="button" className="operator-button" disabled={active} onClick={downloadKey}>
+      {current.key_available && <ActionButton className="operator-button" disabled={active} phase={busy === 'Preparing recovery key' ? 'checking' : 'idle'}
+        checkingLabel="Reading recovery key…" onClick={downloadKey}>
         <FaKey aria-hidden="true" /> Save recovery key
-      </button>}
+      </ActionButton>}
     </div>}
     {stagedRestore && (current.phase === 'uploaded' || retryVerify) && <>
       <button type="button" className="operator-button" disabled={blocked} onClick={() => {
@@ -242,18 +246,20 @@ export default function StationRecovery() {
             placeholder="Paste the checksum from the original backup"
             onChange={event => setChecksum({ id: current.id, value: event.target.value.trim().toLowerCase() })} />
         </label>
-        <button type="button" className="operator-button" disabled={blocked || !/^[a-f0-9]{64}$/.test(expectedDigest)}
-          onClick={() => verifyFile(legacyKey.file, legacyKey.operation, expectedDigest)}>Verify backup</button>
+        <ActionButton className="operator-button" disabled={blocked || !/^[a-f0-9]{64}$/.test(expectedDigest)}
+          phase={busy === 'Reading recovery key' || busy === 'Verifying backup' ? 'checking' : 'idle'} checkingLabel="Verifying backup…"
+          onClick={() => verifyFile(legacyKey.file, legacyKey.operation, expectedDigest)}>Verify backup</ActionButton>
       </>}
     </>}
     <input ref={keyInput} type="file" accept=".agekey,.txt" hidden aria-label="Recovery key file" onChange={verify} />
     {stagedRestore && current.phase === 'verified' && <button type="button" className="operator-button operator-button--primary" disabled={blocked} onClick={() => setConfirmation(current)}>
       <FaUndo aria-hidden="true" /> Restore station
     </button>}
-    {stagedRestore && <button type="button" className="operator-button" disabled={blocked} onClick={() => {
+    {stagedRestore && <ActionButton className="operator-button" phase={busy === 'Cancelling restore' ? 'pending' : 'idle'}
+      pendingLabel="Cancelling…" disabled={blocked} onClick={() => {
       retrySubmission.current = null;
       begin('Cancelling restore', () => discardStationRestore(current.id), { id: current.id, expectedPhases: ['discarded'] });
-    }}>Cancel restore</button>}
+    }}>Cancel restore</ActionButton>}
     {current?.phase === 'failed' && !stagedRestore && <button type="button" className="operator-button" onClick={() => { setNotice(null); setSubmitted(null); setRequestId(null); setEpoch(value => value + 1); }}>
       <FaRedo aria-hidden="true" /> Review station
     </button>}

@@ -47,20 +47,21 @@ before release. Review flags expire after at most five seconds without renewal.
    added to this review.
 2. Set **Takeoff height**. Check the names and live readiness rows. Aircraft
    checkboxes only control inclusion in this Takeoff.
-3. Check the aircraft count. **Select all** and **Clear** change the review roster. For **Independent** Takeoff, use **Continue with unverified MDS observations** to acknowledge missing ground observations. Current armed or airborne evidence is not overridden. For **All armed first**, resolve the aircraft-state findings before confirming.
+3. Check the selected aircraft. **Select all** and **Clear** change this review only.
+   Current armed or airborne evidence requires a new ground review.
 4. For a group, leave **Launch mode → All armed first** selected unless you
    intentionally want **Independent** execution. Clear the launch area, then
    choose **Arm & take off** once. Motors may start
    during arming. There is no second confirmation while aircraft are armed.
-5. Watch **Arming → Taking off → Airborne**. Before launch release,
-   **Cancel launch** cancels the operation; **Close** only closes the dialog.
+5. In Smart Swarm the review closes after confirmation. Track arming, climb and
+   individual aircraft in Operate. **Cancel launch** is available during
+   coordinated preparation before release. Check the reported result for each aircraft.
 6. Verify each aircraft's actual flight state before starting Smart Swarm.
 
-Selection locks on confirmation. Excluding an aircraft affects only this
-Takeoff, not the saved formation or the complete-cluster **Start Swarm** action.
-No aircraft is automatically excluded because it is blocked. An uncertain
-submission retains its exact selected subset for receipt recovery, including
-after closing and reopening the same review.
+Confirmation fixes this launch's recipients. Smart Swarm carries the accepted
+selection into **To** for Start. Cancelled edits leave **To** unchanged.
+Both choices preserve the saved formation. After a lost reply check the
+original receipt, including after reload. Avoid sending a replacement launch.
 
 The captures below use simulated browser responses, not real aircraft telemetry.
 

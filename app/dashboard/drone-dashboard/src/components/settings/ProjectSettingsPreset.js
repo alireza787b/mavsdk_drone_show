@@ -93,6 +93,7 @@ function ScopedProjectSettingsPreset({ scope, onScopeChange }) {
   const [draft, setDraft] = useState({});
   const [review, setReview] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [reading, setReading] = useState(false);
   const [notice, setNotice] = useState(null);
   const [query, setQuery] = useState('');
   const [domain, setDomain] = useState('all');
@@ -108,6 +109,7 @@ function ScopedProjectSettingsPreset({ scope, onScopeChange }) {
 
   const reload = useCallback(async (message = null, intent = null) => {
     const signal = begin();
+    setReading(true);
     setBusy(true);
     setSnapshot(null);
     setReview(null);
@@ -124,7 +126,7 @@ function ScopedProjectSettingsPreset({ scope, onScopeChange }) {
     } catch {
       if (!signal.aborted) setNotice({ tone: 'danger', title: 'Project preset unavailable', detail: 'Refresh to load the current project.' });
     } finally {
-      if (!signal.aborted) setBusy(false);
+      if (!signal.aborted) { setBusy(false); setReading(false); }
     }
   }, [scope]);
 
@@ -253,7 +255,8 @@ function ScopedProjectSettingsPreset({ scope, onScopeChange }) {
         <h2>Project preset</h2>
         {snapshot?.project_id && <span className="environments-page__preset-name" title={snapshot.project_id}>{snapshot.project_name || snapshot.project_id}</span>}
         <div className="environments-page__actions" role="group" aria-label="Project preset actions">
-          <ActionIconButton label="Refresh project preset" title="Refresh project preset" icon={<FaSyncAlt />} onClick={() => reload()} disabled={busy || dirty || !!review} />
+          <ActionIconButton label="Refresh project preset" title="Refresh project preset" icon={<FaSyncAlt />} phase={reading ? 'checking' : 'idle'}
+            checkingLabel="Reading preset…" onClick={() => reload()} disabled={busy || dirty || !!review} />
           <ActionIconButton label="Import project preset" icon={<FaUpload />} onClick={() => importInput.current?.click()} disabled={!snapshot?.project_id || busy || dirty || !!review || !!snapshot.unverified_keys?.length}>Import</ActionIconButton>
           <ActionIconButton label="Export saved project preset" icon={<FaDownload />} onClick={exportFile} disabled={!snapshot?.project_id || busy || dirty || !!review || !!snapshot.unverified_keys?.length}>Export</ActionIconButton>
         </div>

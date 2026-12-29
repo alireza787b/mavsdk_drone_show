@@ -294,6 +294,12 @@ def publish_runtime_assignment(entry=None, *, force_follow=None, active=True):
         payload.update(phase=RUNTIME_PHASE, detail=RUNTIME_DETAIL)
         payload.update(runtime_id=getattr(RUNTIME_SESSION, 'runtime_id', None),
                        configuration_revision=topology_revision(list(SWARM_CONFIG.values())))
+        payload['applied_revision'] = effective_revision(
+            list(SWARM_CONFIG.values()), HW_ID, is_leader=IS_LEADER,
+            follow=0 if IS_LEADER else LEADER_HW_ID, offsets=OFFSETS, frame=FRAME,
+            controller_running=not _follower_task_missing('control_task'),
+            takeover=bool(LEADER_FAILOVER_IN_PROGRESS or (CONTROL_AUTHORITY and CONTROL_AUTHORITY.takeover_reason)),
+        )
         if LINK_EVIDENCE is not None and active and LEADER_HW_ID and not IS_LEADER:
             payload["link_observation"] = LINK_EVIDENCE.summary(_link_fields)
         write_runtime_swarm_assignment(payload)
@@ -713,20 +719,34 @@ async def ensure_follower_runtime(drone: System, logger, reason: str) -> bool:
         FOLLOWER_TASKS['own_state_task'] = asyncio.create_task(update_own_state(drone))
     if _follower_task_missing('own_attitude_task'):
         FOLLOWER_TASKS['own_attitude_task'] = asyncio.create_task(update_own_attitude(drone))
-    deadline = time.monotonic() + float(Params.SMART_SWARM_LEADER_RECOVERY_WAIT_SEC)
+    session = RUNTIME_SESSION if reason == "startup" else None
+    deadline = time.monotonic() + (30.0 if session else float(Params.SMART_SWARM_LEADER_RECOVERY_WAIT_SEC))
+    next_report = 0.0
     while True:
         now = time.monotonic()
+        if now >= deadline or not _swarm_reentry_allowed() or CONTROL_AUTHORITY.takeover_reason:
+            logger.warning("Follower entry stopped while acquiring navigation data")
+            return False
+        activity = validate_recovery_source_activity(LEADER_STATE, now_monotonic=now,
+                                                     max_age_sec=MODE_OBSERVATION_TIMEOUT_SEC)
+        if activity.code == "source_inactive":
+            logger.warning("Leader is no longer airborne")
+            return False
         own = dict(OWN_STATE)
-        if (validate_own_motion_state(own, updated_monotonic=own.get('updated_monotonic'), now_monotonic=now,
+        if (activity.valid and validate_own_motion_state(own, updated_monotonic=own.get('updated_monotonic'), now_monotonic=now,
                 max_age_sec=float(Params.SMART_SWARM_OWN_STATE_MAX_AGE_SEC)).valid
                 and _fresh_own_yaw(own, now) is not None
                 and 0 <= now-min(LEADER_STATE.get('update_time', float('-inf')),
                                  LEADER_STATE.get('attitude_update_time', float('-inf')))
                         <= float(Params.SMART_SWARM_SOURCE_MAX_AGE_SEC)):
             break
-        if now >= deadline or not _swarm_reentry_allowed() or CONTROL_AUTHORITY.takeover_reason:
-            logger.warning('Follower entry did not acquire current navigation evidence')
-            return False
+        if session and now >= next_report:
+            session.phase = "acquiring"
+            session.detail = "Waiting for leader data" if not activity.valid else "Acquiring position"
+            result = await session.report(HW_ID, LEADER_HW_ID, topology_revision(list(SWARM_CONFIG.values())))
+            if result.get("abort"):
+                return False
+            next_report = now + 2.0
         await asyncio.sleep(.05)
     if not await ensure_offboard_active_for_follower(drone, logger, reason):
         return False
@@ -797,6 +817,23 @@ async def handle_leader_unavailability(drone: System, logger, reason: str):
             if RUNTIME_DETAIL != detail:
                 RUNTIME_DETAIL = detail
                 _record_link_event("recovery_state", reason=reason, detail=detail)
+            if Params.SMART_SWARM_LEADER_LOSS_STRATEGY == "hold_recover":
+                if (authority is None or authority.takeover_reason
+                        or FORMATION_CONFIG_VERSION != target_version):
+                    return False
+                # A revocation disables re-entry immediately. Keep publishing
+                # only genuine protective Hold while native Land takes custody.
+                observed = now < getattr(RUNTIME_SESSION, "return_observed_until", 0)
+                passive = now < getattr(RUNTIME_SESSION, "return_hold_until", 0)
+                if observed and RECOVERY_ENTRY_DEADLINE is None:
+                    granted = RUNTIME_SESSION.return_rejoin_until
+                    if granted:
+                        deadline = window.deadline = granted
+                if passive and (not observed or now >= deadline):
+                    await asyncio.sleep(0.1)
+                    continue
+                if not observed and now >= source_time + float(Params.SMART_SWARM_AUTO_REJOIN_MAX_AGE_SEC):
+                    break
             outcome = window.observe(
                 now=now,
                 ready=(hold_confirmed and own_valid
@@ -2445,7 +2482,7 @@ async def run_smart_swarm_process(logger) -> bool:
             raise
     finally:
         reason = signal_state.received_signal or "runtime exit"
-        # A supervised initial Return Hold requests cooperative release with
+        # A planned Return Hold or formation Land requests cooperative release with
         # SIGINT. Give the authority watcher time for a post-decision mode.
         # SIGTERM from direct recovery retains the short release deadline.
         if reason == "SIGINT" and CONTROL_RELEASE_FD_ENV in os.environ:
