@@ -284,9 +284,8 @@ async def test_follower_requires_fresh_eligible_px4_mode_before_seed_or_start(sw
 
 
 @pytest.mark.asyncio
-async def test_mode_that_expires_during_seed_fences_offboard_request(swarm_runtime, monkeypatch, tmp_path):
-    from src.mavsdk_server_ownership import MotionControlLease
-    monkeypatch.setattr("src.mavsdk_server_ownership.tempfile.gettempdir", lambda: str(tmp_path))
+async def test_mode_that_expires_during_seed_fences_offboard_request(swarm_runtime, monkeypatch, unused_tcp_port):
+    monkeypatch.setattr(swarm_runtime.Params, "DEFAULT_GRPC_PORT", unused_tcp_port)
     monkeypatch.setattr(swarm_runtime, "FOLLOWER_MOTION_LEASE", None)
     authority = ControlAuthority()
     authority.update_mode("HOLD", leader=False)
@@ -303,11 +302,12 @@ async def test_mode_that_expires_during_seed_fences_offboard_request(swarm_runti
 
 
 @pytest.mark.asyncio
-async def test_follower_handover_waits_for_action_motion_lease(swarm_runtime, monkeypatch, tmp_path, reporting_aircraft):
+async def test_follower_handover_waits_for_action_motion_lease(swarm_runtime, monkeypatch, unused_tcp_port, reporting_aircraft):
     from src.mavsdk_server_ownership import MotionControlLease
-    monkeypatch.setattr("src.mavsdk_server_ownership.tempfile.gettempdir", lambda: str(tmp_path))
+    monkeypatch.setattr(swarm_runtime.Params, "DEFAULT_GRPC_PORT", unused_tcp_port)
     monkeypatch.setattr(swarm_runtime, 'FOLLOWER_MOTION_LEASE', None)
     borrowed = MotionControlLease.acquire(swarm_runtime.Params.DEFAULT_GRPC_PORT)
+    assert borrowed is not None
     authority, mode = reporting_aircraft
     authority.follower_owned = False
     mode[0] = "HOLD"
@@ -379,7 +379,7 @@ async def test_follower_start_uses_local_origin_without_reading_leader_home(swar
     monkeypatch.setattr(runtime, "read_swarm", Mock())
     monkeypatch.setattr(runtime, "refresh_swarm_config_from_gcs", AsyncMock())
     monkeypatch.setattr(runtime, "publish_runtime_assignment", Mock())
-    monkeypatch.setattr(runtime, "start_mavsdk_server", Mock())
+    monkeypatch.setattr(runtime, "start_mavsdk_server", AsyncMock(return_value=Mock()))
     monkeypatch.setattr(runtime, "initialize_drone", AsyncMock(return_value=drone))
     monkeypatch.setattr(runtime, "watch_control_authority", AsyncMock())
     monkeypatch.setattr(runtime.asyncio, "sleep", AsyncMock())
@@ -874,7 +874,7 @@ async def test_connection_must_confirm_before_airborne_probe(swarm_runtime, monk
     monkeypatch.setattr(swarm_runtime, "require_authoritative_airborne_state", airborne)
     with pytest.raises(TimeoutError):
         async with asyncio.timeout(1):
-            await swarm_runtime.initialize_drone()
+            await swarm_runtime.initialize_drone(Mock())
     assert closed.is_set()
     airborne.assert_not_awaited()
 
@@ -893,7 +893,7 @@ async def test_swarm_initialization_uses_airborne_evidence_without_health_probe(
     airborne = AsyncMock()
     monkeypatch.setattr(swarm_runtime, "require_authoritative_airborne_state", airborne)
 
-    assert await swarm_runtime.initialize_drone(start_offboard=False) is drone
+    assert await swarm_runtime.initialize_drone(Mock(), start_offboard=False) is drone
     airborne.assert_awaited_once_with(drone)
     drone.telemetry.health.assert_not_called()
 
@@ -1612,7 +1612,9 @@ def test_real_sender_stop_failure_remains_unconfirmed_and_waits_are_bounded(swar
         server.terminate.side_effect = OSError("cannot terminate")
     else:
         server.wait.side_effect = subprocess.TimeoutExpired("mavsdk", .1)
-    authority = ControlAuthority(stop_setpoint_sender=lambda: swarm_runtime.stop_mavsdk_server(server, timeout_sec=.1))
+    from src.mavsdk_server_ownership import OwnedMavsdkServer
+    owned = OwnedMavsdkServer(server, (), [], ())
+    authority = ControlAuthority(stop_setpoint_sender=lambda: swarm_runtime.stop_mavsdk_server(owned, timeout_sec=.1))
     authority.prime_sender()
     authority.update_mode("LAND", leader=False)
     assert authority.takeover_reason and authority.handoff_unconfirmed

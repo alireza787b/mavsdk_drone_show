@@ -4100,7 +4100,7 @@
       "default": 5.0,
       "secret": false,
       "editable": true,
-      "ui_visibility": "advanced",
+      "ui_visibility": "hidden",
       "restart_required": "node_service",
       "apply_action": "restart_node_service",
       "allowed_values": [],
@@ -4108,13 +4108,10 @@
       "deprecated": false,
       "replacement": null,
       "docs": "docs/px4-parameters.md",
-      "consumers": [
-        "src/params.py",
-        "src/px4_params/service.py"
-      ],
-      "notes": "Native parameter-access preference. Saving takes effect after a companion service restart; it does not change flight-control policy.",
+      "consumers": [],
+      "notes": "Legacy fallback timing retained in project presets for older companions. Current companions use MAVSDK for snapshot reads.",
       "owner": "px4",
-      "params_attribute": "PX4_PARAMETER_MAVLINK_HEARTBEAT_TIMEOUT_SEC",
+      "params_attribute": null,
       "exclusive_minimum": 0,
       "project_portable": true
     },
@@ -4140,7 +4137,7 @@
         "src/params.py",
         "src/px4_params/service.py"
       ],
-      "notes": "Native parameter-access preference. Saving takes effect after a companion service restart; it does not change flight-control policy.",
+      "notes": "Maximum time for the SDK bulk read. The existing key also transfers to older companions that use the legacy snapshot fallback.",
       "owner": "px4",
       "params_attribute": "PX4_PARAMETER_MAVLINK_SNAPSHOT_TIMEOUT_SEC",
       "exclusive_minimum": 0,
@@ -4156,7 +4153,7 @@
       "default": 1.5,
       "secret": false,
       "editable": true,
-      "ui_visibility": "advanced",
+      "ui_visibility": "hidden",
       "restart_required": "node_service",
       "apply_action": "restart_node_service",
       "allowed_values": [],
@@ -4164,13 +4161,10 @@
       "deprecated": false,
       "replacement": null,
       "docs": "docs/px4-parameters.md",
-      "consumers": [
-        "src/params.py",
-        "src/px4_params/service.py"
-      ],
-      "notes": "Native parameter-access preference. Saving takes effect after a companion service restart; it does not change flight-control policy.",
+      "consumers": [],
+      "notes": "Legacy fallback timing retained in project presets for older companions. Current companions use MAVSDK for snapshot reads.",
       "owner": "px4",
-      "params_attribute": "PX4_PARAMETER_MAVLINK_IDLE_TIMEOUT_SEC",
+      "params_attribute": null,
       "exclusive_minimum": 0,
       "project_portable": true
     },

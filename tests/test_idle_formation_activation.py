@@ -252,29 +252,30 @@ DroneConfig.landed_state = property(lambda self: 1)
         assert receipts(paths) == [("running", 1, generation), ("running", 2, generation)]
 
 
-async def test_live_probe_blocks_formation_only_until_exact_child_is_reaped(running, monkeypatch, tmp_path):
+async def test_live_probe_blocks_formation_only_until_exact_child_is_reaped(
+    running, monkeypatch, tmp_path, unused_tcp_port_factory, unused_udp_port_factory,
+):
     runtime, scheduler, api, _ = running
     helper = tmp_path / "inert-probe"
     helper.write_text(f"#!{sys.executable}\nimport time\ntime.sleep(30)\n")
     helper.chmod(0o700)
     monkeypatch.setattr(api, "_find_mavsdk_server_binary", lambda: str(helper))
-    ports = iter([False, True, False, True])
-    monkeypatch.setattr(api, "_port_is_open", lambda _: next(ports))
+    monkeypatch.setattr("src.mavsdk_server_ownership.OwnedMavsdkServer.ready", lambda self: self.poll() is None)
     stop = threading.Event()
     candidate = runtime.pending_candidate()
-    child, _ = await api._ensure_live_probe_server(1, 1)
+    child, _ = await api._ensure_live_probe_server(unused_tcp_port_factory(), unused_udp_port_factory())
     try:
         assert not await scheduler.try_fence_idle_commands(stop, candidate=candidate, formation_only=True)
         with monkeypatch.context() as patch:
             patch.setattr(api, "_stop_live_probe_server", lambda process: None)
             await api._close_live_probe_server(child)
         assert child.poll() is None
-        other, _ = await api._ensure_live_probe_server(2, 2)
+        other, _ = await api._ensure_live_probe_server(unused_tcp_port_factory(), unused_udp_port_factory())
         await api._close_live_probe_server(other)
         assert not await scheduler.try_fence_idle_commands(stop, candidate=candidate, formation_only=True)
     finally:
         await api._close_live_probe_server(child)
-    assert child.returncode is not None
+    assert child.process.returncode is not None
     assert not await scheduler.try_fence_idle_commands(stop, candidate=candidate)
     scheduler.controller_spawn_attempted = True
     await IdleHandover().consider(runtime, scheduler, stop)
@@ -282,17 +283,16 @@ async def test_live_probe_blocks_formation_only_until_exact_child_is_reaped(runn
     assert api.native_helper_spawn_attempted and not stop.is_set() and not api.commands_fenced
 
 
-async def test_unknown_probe_spawn_outcome_keeps_formation_pending(running, monkeypatch):
+async def test_unknown_probe_spawn_outcome_keeps_formation_pending(running, monkeypatch, unused_tcp_port, unused_udp_port):
     runtime, scheduler, api, _ = running
-    monkeypatch.setattr(api, "_find_mavsdk_server_binary", lambda: "inert-probe")
-    monkeypatch.setattr(api, "_port_is_open", lambda _: False)
+    monkeypatch.setattr(api, "_find_mavsdk_server_binary", lambda: sys.executable)
 
     def unknown_spawn(*args, **kwargs):
         raise OSError("no process receipt")
 
-    monkeypatch.setattr("src.drone_api_server.subprocess.Popen", unknown_spawn)
+    monkeypatch.setattr("src.mavsdk_server_ownership.subprocess.Popen", unknown_spawn)
     with pytest.raises(OSError, match="no process receipt"):
-        await api._ensure_live_probe_server(1, 1)
+        await api._ensure_live_probe_server(unused_tcp_port, unused_udp_port)
     for formation in (True, False):
         assert not await scheduler.try_fence_idle_commands(
             threading.Event(), candidate=runtime.pending_candidate(), formation_only=formation)

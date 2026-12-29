@@ -9,11 +9,22 @@ and this project uses simple two-part versioning: `X.Y` (Major.Minor).
 
 ## [Unreleased]
 
+### Added
+
 - Keep enrollment available while companion activation waits for PixEagle
   camera-only setup. Show pending setup in Enrollment.
 - Pair PixEagle from Fleet Ops, watch an adaptive preview in Overview and
   open a read-only PixEagle tab with station sign-in. Overview shows setup,
   transport and recovery actions without changing command recipients.
+
+### Fixed
+
+- Verify local MAVSDK server ownership across mission launchers and node API
+  helpers. Leave unrelated listeners running and keep direct recovery able to
+  release API-owned connections.
+- Refresh PX4 parameter snapshots through the existing MAVSDK connection.
+  Failed bulk reads surface a refresh error and leave UDP 14569 available for
+  an optional local MAVLink service. Older project presets still import.
 
 ## [6.7] - 2026-12-28
 
