@@ -3130,7 +3130,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.fleet_ops/markdown",
-      "content_hash": "de5002cef20337eeae5992ad72c8e032c1e3df347c118f30e75fc0d45f771ce3",
+      "content_hash": "d17b96de2bab38e3246de419ebb409fe264c79d4ad01cbad6afae7eb7e14d397",
       "heading": "Connect a PixEagle camera",
       "id": "mds.fleet_ops:011-02-connect-a-pixeagle-camera",
       "links": [],
@@ -3143,7 +3143,7 @@
         "fleet",
         "operations"
       ],
-      "text": "1. Sign in as an MDS administrator. In **Overview**, select **Set up** on\n the aircraft. You can also open **Fleet Ops**, inspect the row marked\n **Camera** and choose **Camera** in the details or the **⋯** menu.\n2. Check the aircraft ID and mode. Leave **Advanced → Port** on **Auto**\n unless you configured a different PixEagle HTTPS port. Choose **Connect**.\n3. Choose **Open PixEagle**. Sign in as a PixEagle administrator if asked.\n Compare **MDS station** and **PixEagle camera** in both tabs, including\n the ports. The station should match the MDS tab’s address bar. Check the\n aircraft ID and six-character code. You do not need to enter the code.\n **Copy code** is optional.\n4. Choose **Allow camera** only when the details match. If station sign-in is\n offered, this also grants signed-in MDS users PixEagle Viewer access,\n including downloads of available recordings and model files.\n5. Return to MDS and wait for **Camera connected**. Follow **Overview** and\n select the camera icon to [watch](dashboard-operator.md#watch-a-camera).\n To test the Viewer link in the same browser, first sign out of the\n PixEagle administrator account.\n\n![MDS Fleet Ops shows the comparison code for simulated aircraft H1](../assets/fleet-ops/pixeagle-camera-approval.png)\n\n[Aircraft menu](../assets/fleet-ops/pixeagle-camera-menu.png) · [Phone layout](../assets/fleet-ops/pixeagle-camera-mobile.png) · [Connected and ready to watch](../assets/fleet-ops/pixeagle-camera-connected.png)\n\n![Silent PixEagle and MDS camera walkthrough](../assets/fleet-ops/pix-mds-camera-walkthrough.gif)\n\nThe walkthrough uses a looping MP4 source. It shows pairing, local PixEagle\ntracking, MDS WebRTC preview, the read-only MDS Viewer, JPEG fallback, reconnect\nand access removal.",
+      "text": "1. Sign in as an MDS administrator. In **Overview**, select **Set up** on\n the aircraft. You can also open **Fleet Ops**, inspect the row marked\n **Camera** and choose **Camera** in the details or the **⋯** menu.\n2. Check the aircraft ID and mode. Leave **Advanced → Port** on **Auto**\n unless you configured a different PixEagle HTTPS port. Choose **Connect**.\n3. Choose **Open PixEagle**. Sign in as a PixEagle administrator if asked.\n Compare **MDS station** and **PixEagle camera** in both tabs, including\n the ports. The station should match the MDS tab’s address bar. Check the\n aircraft ID and six-character code. You do not need to enter the code.\n **Copy code** is optional.\n4. Choose **Allow camera** only when the details match. If station sign-in is\n offered, this also grants signed-in MDS users PixEagle Viewer access,\n including downloads of available recordings and model files.\n5. Return to MDS and wait for **Camera connected**. Follow **Overview** and\n select the camera icon to [watch](dashboard-operator.md#watch-a-camera).\n To test the Viewer link in the same browser, first sign out of the\n PixEagle administrator account.\n\n![MDS Fleet Ops shows the comparison code for simulated aircraft H1](../assets/fleet-ops/pixeagle-camera-approval.png)\n\n[Aircraft menu](../assets/fleet-ops/pixeagle-camera-menu.png) · [Phone layout](../assets/fleet-ops/pixeagle-camera-mobile.png) · [Connected and ready to watch](../assets/fleet-ops/pixeagle-camera-connected.png)\n\n![Silent PixEagle and MDS camera walkthrough](../assets/fleet-ops/pix-mds-camera-walkthrough.gif)\n\nThe walkthrough uses a looping MP4 source. The current player labels this\n**Playback**. The earlier recording shows pairing, local PixEagle\ntracking, MDS WebRTC preview, the read-only MDS Viewer, JPEG fallback, reconnect\nand access removal.",
       "title": "Fleet Ops guide"
     },
     {
@@ -3170,7 +3170,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.fleet_ops/markdown",
-      "content_hash": "240c823dec975c3c44742a96b0b1a069aa3965bc414b66bca115f61c08fc5018",
+      "content_hash": "72f10d4d25c23c78fb9363bb3b9ad762c6575634e90981dbae69031fe943d430",
       "heading": "Connect a PixEagle camera",
       "id": "mds.fleet_ops:011-04-connect-a-pixeagle-camera",
       "links": [],
@@ -3183,7 +3183,7 @@
         "fleet",
         "operations"
       ],
-      "text": "| What you see | Next step |\n| --- | --- |\n| **Waiting for approval** | Follow **Open PixEagle** in the dialog. A closed tab can be reopened while the request is valid. |\n| **Request expired** or **declined** | Select **Connect** to request another code. |\n| **Port mismatch** | Clear the port to return to **Auto**, or enter the configured HTTPS port. |\n| **Checking camera status again** | MDS retries the status read. It never repeats your change. |\n| **Camera offline** or **Camera status unavailable** | Check the companion and station connection, then choose **Check again**. |\n| **Access expired** or a new approval is needed | Select **Reconnect**. If a code appears, compare and approve it again. |\n| **Waiting for PixEagle to confirm disconnection** | Bring the original companion online. Reopen **Camera** to check for confirmation. |\n\nTo renew working access, choose **Reconnect** once. Wait for\n[**Camera access renewed**](../assets/fleet-ops/pixeagle-camera-renewed.png)\nbefore returning to **Overview**. If PixEagle requests approval again,\ncompare the new details and wait for **Camera connected**.\n\nTo end sharing, open **Fleet Ops → ⋯ → Camera** and choose **Disconnect**.\n[Review the confirmation](../assets/fleet-ops/pixeagle-camera-disconnect.png).\n**Back** keeps the connection. Confirming removes station access and clears\nthe project’s camera setting for that aircraft, including any port override.\nLocal PixEagle video and tracking can keep running.\n\nMDS blocks access immediately and waits for acknowledgment if the companion\nis offline. Once the dialog says **Camera off**, an advertised camera can\nstill show **Set up**.\n\nBefore replacing a companion and reusing its hardware ID, disconnect its camera\nwhile the original device is reachable. Wait for the confirmation before\nenrolling the replacement. A pending removal stays linked to the original\ncompanion until that device acknowledges it.",
+      "text": "| What you see | Next step |\n| --- | --- |\n| **Waiting for approval** | Follow **Open PixEagle** in the dialog. A closed tab can be reopened while the request is valid. |\n| **Request expired** or **declined** | Select **Connect** to request another code. |\n| **Port mismatch** | Clear the port to return to **Auto**, or enter the configured HTTPS port. |\n| **Checking camera status again** | MDS retries the status read. It never repeats your change. |\n| **Camera offline** or **Camera status unavailable** | Check the companion and station connection, then choose **Check again**. |\n| **Access expired** or a new approval is needed | Select **Reconnect**. If a code appears, compare and approve it again. |\n| **Station access removed** | Bring the original companion online. Reopen **Camera** to check for confirmation. |\n\nTo renew working access, choose **Reconnect** once. Wait for\n[**Camera access renewed**](../assets/fleet-ops/pixeagle-camera-renewed.png)\nbefore returning to **Overview**. If PixEagle requests approval again,\ncompare the new details and wait for **Camera connected**.\n\nTo end sharing, open **Fleet Ops → ⋯ → Camera** and choose **Disconnect**.\n[Review the confirmation](../assets/fleet-ops/pixeagle-camera-disconnect.png).\n**Back** keeps the connection. Confirming removes station access and clears\nthe project’s camera setting for that aircraft, including any port override.\nLocal PixEagle video and tracking can keep running.\n\nMDS blocks access immediately and waits for acknowledgment if the companion\nis offline. Once the dialog says **Camera off**, an advertised camera can\nstill show **Set up**.\n\nBefore replacing a companion and reusing its hardware ID, disconnect its camera\nwhile the original device is reachable. Wait for the confirmation before\nenrolling the replacement. A pending removal stays linked to the original\ncompanion until that device acknowledges it.",
       "title": "Fleet Ops guide"
     },
     {
@@ -6068,7 +6068,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.dashboard_operator/markdown",
-      "content_hash": "22d5f46542bdd084cdbd1bb391370a098511ccd0abf80f72e4d89f6d437f7b29",
+      "content_hash": "2c1b51517a2b51ff1dbadf37bace0f158697b0900b27b7bdd4160bf3058e78a1",
       "heading": "Watch a camera",
       "id": "mds.dashboard_operator:006-01-watch-a-camera",
       "links": [],
@@ -6082,13 +6082,13 @@
         "operations",
         "selection"
       ],
-      "text": "## Watch a camera\n\nOn **Board**, **List** or in the aircraft inspector, find the camera beside\nthe aircraft name. **Set up** opens [camera pairing in Fleet Ops](fleet-ops.md#connect-a-pixeagle-camera).\n**Check** opens the same aircraft for review. An administrator manages\npairing. Aircraft without a camera report or saved pairing have no camera\ncontrol.\n\n![Set up beside the camera on H1 in Overview](../assets/operator-overview/pixeagle-camera-setup.png)\n\nSelect the video camera icon to watch. Check the aircraft ID and mode in\nthe header. Your current MDS sign-in opens one preview at a time and\n**To** stays unchanged. **Close camera** or **Escape** closes the preview.\nA camera picture says nothing about flight readiness.\n\nOn a desktop, drag the move handle or focus it and use the arrow keys.\nChoose **Dock camera preview** to put it back above the action rail. On\nsmaller screens, it opens docked. A video file shows **Playback** and the transport.\nA current camera feed shows **Live**.\n\n![Overview with a simulated H1 MP4 feed over WebRTC. The PixEagle link opens the paired dashboard.](../assets/operator-overview/pixeagle-camera-preview.png)\n\nThe preview uses direct adaptive WebRTC over UDP between the browser and\nPixEagle when the LAN or VPN allows it. HTTPS handles authentication and\nsignaling. The WebRTC sender can reduce bitrate, resolution and frame rate on\na constrained link. If direct video cannot start or stops, the player can\nswitch to adaptive JPEG over a secure WebSocket through the station after it\nverifies the same camera. Look for **Live · WebRTC** or **Live · Adaptive JPEG**.\n\n| What you see | Next step |\n| --- | --- |\n| **Stale frame** | The picture clears while the player waits for fresh video. |\n| **Preview paused while away** or **Ready to retry** | Return to the tab and select **Retry**. Playback waits for your click. |\n| **Camera offline** or **Camera status unavailable** | Wait for the companion heartbeat to return. Then select **Retry**. |\n| **Check camera access** or **Preview unavailable** | Open **Fleet Ops** in the player. Ask an administrator to check the camera and reconnect if needed. |",
+      "text": "## Watch a camera\n\nOn **Board**, **List** or in the aircraft inspector, find the camera beside\nthe aircraft name. **Set up** opens [camera pairing in Fleet Ops](fleet-ops.md#connect-a-pixeagle-camera).\n**Check** opens the same aircraft for review. An administrator manages\npairing. Aircraft without a camera report or saved pairing have no camera\ncontrol.\n\n![Set up beside the camera on H1 in Overview](../assets/operator-overview/pixeagle-camera-setup.png)\n\nSelect the video camera icon to watch. Check the aircraft ID and mode in\nthe header. Your current MDS sign-in opens one preview at a time and\n**To** stays unchanged. **Close camera** or **Escape** closes the preview.\nA camera picture says nothing about flight readiness.\n\nOn a desktop, drag the move handle or focus it and use the arrow keys.\nChoose **Dock camera preview** to put it back above the action rail. On\nsmaller screens, it opens docked. A video file shows **Playback** and the transport.\nA current camera feed shows **Live**.\n\n![Overview with a simulated H1 MP4 feed over WebRTC. The PixEagle link opens the paired dashboard.](../assets/operator-overview/pixeagle-camera-preview.png)\n\nThe preview uses direct adaptive WebRTC over UDP between the browser and\nPixEagle when the LAN or VPN allows it. HTTPS handles authentication and\nsignaling. The WebRTC sender can reduce bitrate, resolution and frame rate on\na constrained link. If direct video cannot start or stops, the player can\nswitch to adaptive JPEG over a secure WebSocket through the station after it\nverifies the same camera. Check the transport beside **Live** or **Playback**.",
       "title": "Overview operator guide"
     },
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.dashboard_operator/markdown",
-      "content_hash": "8eef1817d7fd5e114bf7162b23fb32b3daef9b0f2ba19007b500765636ca480d",
+      "content_hash": "5a48b4569b1aa7e4508224b84862a76b076f2b0ada6782fe73535636c1fe4b7c",
       "heading": "Watch a camera",
       "id": "mds.dashboard_operator:006-02-watch-a-camera",
       "links": [],
@@ -6102,7 +6102,7 @@
         "operations",
         "selection"
       ],
-      "text": "Select **PixEagle** beside the close button for the full dashboard in a new\ntab. With station sign-in approved, **MDS Viewer · Read-only** uses your MDS\naccount. Check the aircraft ID and mode in the PixEagle header. The Viewer\ncan download available recordings and model files. **Follower Usable**\ndescribes tracker output quality. Check **Following** separately.\nUse a PixEagle operator or administrator account for local target or model\nselection. An administrator manages the model catalog. If a PixEagle account\nis already signed in, keep that session or sign out of PixEagle before\nopening the Viewer link again.\n\n![PixEagle shows the moving simulated H1 feed and the MDS Viewer account indicator.](../assets/operator-overview/pixeagle-station-viewer.png)\n\nIf the station sign-in is unavailable, choose **Sign in to PixEagle** and use\nyour [existing PixEagle account](../assets/operator-overview/pixeagle-sign-in.png).\nSigning out of MDS closes its previews and ends the corresponding PixEagle\nviewer session. Use PixEagle’s own sign-out to close an independent PixEagle\nlogin.",
+      "text": "| What you see | Next step |\n| --- | --- |\n| **Stale frame** | The picture clears while the player waits for fresh video. |\n| **Preview paused while away** or **Ready to retry** | Return to the tab and select **Retry**. Playback waits for your click. |\n| **Camera offline** or **Camera status unavailable** | Wait for the companion heartbeat to return. Then select **Retry**. |\n| **Preview unavailable** | Select **Retry** when the link returns. If the preview stays unavailable, open **Fleet Ops**. |\n| **Check camera access** | Open **Fleet Ops** in the player. Ask an administrator to check the camera and reconnect if needed. |\n\nSelect **PixEagle** beside the close button for the full dashboard in a new\ntab. With station sign-in approved, **MDS Viewer · Read-only** uses your MDS\naccount. Check the aircraft ID and mode in the PixEagle header. The Viewer\ncan download available recordings and model files. **Follower Usable**\ndescribes tracker output quality. Check **Following** separately.\nUse a PixEagle operator or administrator account for local target or model\nselection. An administrator manages the model catalog. If a PixEagle account\nis already signed in, keep that session or sign out of PixEagle before\nopening the Viewer link again.\n\n![PixEagle shows the moving simulated H1 feed and the MDS Viewer account indicator.](../assets/operator-overview/pixeagle-station-viewer.png)\n\nIf the station sign-in is unavailable, choose **Sign in to PixEagle** and use\nyour [existing PixEagle account](../assets/operator-overview/pixeagle-sign-in.png).\nSigning out of MDS closes its previews and ends the corresponding PixEagle\nviewer session. Use PixEagle’s own sign-out to close an independent PixEagle\nlogin.",
       "title": "Overview operator guide"
     },
     {
@@ -20484,7 +20484,7 @@
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.fleet_ops/markdown",
       "chunk_count": 24,
-      "content_hash": "a4dac78c227c3b71cc5f425ab7124400f9c902f2c7c37f4889242d8b167a0639",
+      "content_hash": "cea9092352f0ca07e99a9cc37b8bad874a8be1047d4398dc647134a003facfe5",
       "id": "mds.fleet_ops",
       "mime_type": "text/markdown",
       "path": "docs/guides/fleet-ops.md",
@@ -20581,7 +20581,7 @@
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.dashboard_operator/markdown",
       "chunk_count": 22,
-      "content_hash": "1079afdbdcc4b76a09a33066b0e8054cafd4df5a6289b142109456ff325f6f28",
+      "content_hash": "a427475e44792e165f02a44e69ff6655eab6c797b4986f250c528c7f38f00926",
       "id": "mds.dashboard_operator",
       "mime_type": "text/markdown",
       "path": "docs/guides/dashboard-operator.md",

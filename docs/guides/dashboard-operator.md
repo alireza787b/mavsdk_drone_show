@@ -213,14 +213,15 @@ PixEagle when the LAN or VPN allows it. HTTPS handles authentication and
 signaling. The WebRTC sender can reduce bitrate, resolution and frame rate on
 a constrained link. If direct video cannot start or stops, the player can
 switch to adaptive JPEG over a secure WebSocket through the station after it
-verifies the same camera. Look for **Live · WebRTC** or **Live · Adaptive JPEG**.
+verifies the same camera. Check the transport beside **Live** or **Playback**.
 
 | What you see | Next step |
 | --- | --- |
 | **Stale frame** | The picture clears while the player waits for fresh video. |
 | **Preview paused while away** or **Ready to retry** | Return to the tab and select **Retry**. Playback waits for your click. |
 | **Camera offline** or **Camera status unavailable** | Wait for the companion heartbeat to return. Then select **Retry**. |
-| **Check camera access** or **Preview unavailable** | Open **Fleet Ops** in the player. Ask an administrator to check the camera and reconnect if needed. |
+| **Preview unavailable** | Select **Retry** when the link returns. If the preview stays unavailable, open **Fleet Ops**. |
+| **Check camera access** | Open **Fleet Ops** in the player. Ask an administrator to check the camera and reconnect if needed. |
 
 Select **PixEagle** beside the close button for the full dashboard in a new
 tab. With station sign-in approved, **MDS Viewer · Read-only** uses your MDS

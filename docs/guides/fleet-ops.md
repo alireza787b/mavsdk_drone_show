@@ -296,7 +296,8 @@ confirm removal before pairing again to grant Viewer access.
 
 ![Silent PixEagle and MDS camera walkthrough](../assets/fleet-ops/pix-mds-camera-walkthrough.gif)
 
-The walkthrough uses a looping MP4 source. It shows pairing, local PixEagle
+The walkthrough uses a looping MP4 source. The current player labels this
+**Playback**. The earlier recording shows pairing, local PixEagle
 tracking, MDS WebRTC preview, the read-only MDS Viewer, JPEG fallback, reconnect
 and access removal.
 
@@ -331,7 +332,7 @@ For a dry run, configure PixEagle’s `VIDEO_FILE` source with a local MP4 and t
 | **Checking camera status again** | MDS retries the status read. It never repeats your change. |
 | **Camera offline** or **Camera status unavailable** | Check the companion and station connection, then choose **Check again**. |
 | **Access expired** or a new approval is needed | Select **Reconnect**. If a code appears, compare and approve it again. |
-| **Waiting for PixEagle to confirm disconnection** | Bring the original companion online. Reopen **Camera** to check for confirmation. |
+| **Station access removed** | Bring the original companion online. Reopen **Camera** to check for confirmation. |
 
 To renew working access, choose **Reconnect** once. Wait for
 [**Camera access renewed**](../assets/fleet-ops/pixeagle-camera-renewed.png)
