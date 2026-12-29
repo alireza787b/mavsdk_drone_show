@@ -54,7 +54,7 @@ from src.action_safety import (
 )
 from src.swarm_runtime_state import build_runtime_swarm_assignment, write_runtime_swarm_assignment, clear_runtime_swarm_assignment
 from src.smart_swarm_contract import normalize_topology, topology_revision, required_reference_ids
-from smart_swarm_src.control_authority import MODE_OBSERVATION_TIMEOUT_SEC, ControlAuthority
+from smart_swarm_src.control_authority import ENTRY_TIMEOUT_SEC, MODE_OBSERVATION_TIMEOUT_SEC, ControlAuthority
 from smart_swarm_src.link_evidence import LinkEvidence
 from smart_swarm_src.session_runtime import SwarmSessionRuntime
 from smart_swarm_src.formation_acknowledgement import effective_revision
@@ -582,12 +582,12 @@ def _swarm_reentry_allowed():
             and (RUNTIME_SESSION is None or RUNTIME_SESSION.allows_reentry()))
 
 
-def _recovery_entry_current(now=None):
+def _recovery_entry_current(now=None, *, reserve_sec=0.0):
     if RECOVERY_ENTRY_DEADLINE is None:
         return True
     now = time.monotonic() if now is None else now
     return (FORMATION_CONFIG_VERSION == RECOVERY_ENTRY_VERSION
-            and now < RECOVERY_ENTRY_DEADLINE
+            and now + reserve_sec < RECOVERY_ENTRY_DEADLINE
             and 0 <= now - min(LEADER_STATE.get('update_time', float('-inf')),
                               LEADER_STATE.get('attitude_update_time', float('-inf')))
                 <= float(Params.SMART_SWARM_SOURCE_MAX_AGE_SEC)
@@ -609,7 +609,10 @@ async def ensure_offboard_active_for_follower(drone: System, logger, reason: str
     authority = CONTROL_AUTHORITY
     if authority is None or authority.releasing or authority.takeover_reason:
         return False
-    if not _swarm_reentry_allowed() or not _recovery_entry_current():
+    # An accepted start can precede the native Offboard observation by a
+    # heartbeat. Keep confirmed Hold if entry cannot finish in this window.
+    reserve = 0.0 if authority.owns_fresh_offboard() else ENTRY_TIMEOUT_SEC
+    if not _swarm_reentry_allowed() or not _recovery_entry_current(reserve_sec=reserve):
         return False
     if FOLLOWER_MOTION_LEASE is None:
         FOLLOWER_MOTION_LEASE = MotionControlLease.acquire(Params.DEFAULT_GRPC_PORT)
@@ -632,9 +635,12 @@ async def ensure_offboard_active_for_follower(drone: System, logger, reason: str
         if authority.mode_changes != origin:
             authority.preserve_external("PX4 mode changed while preparing follower entry")
             return False
-        if not _swarm_reentry_allowed() or not _recovery_entry_current():
+        # Priming itself awaits a new heartbeat. Use the same timestamp for
+        # the remaining-window check and the native entry deadline.
+        now = time.monotonic()
+        if not _swarm_reentry_allowed() or not _recovery_entry_current(now, reserve_sec=ENTRY_TIMEOUT_SEC):
             return False
-        if not authority.can_request_offboard() or not authority.expect("OFFBOARD"):
+        if not authority.can_request_offboard() or not authority.expect("OFFBOARD", now=now):
             return False
         deadline = authority.pending_until
         superseded = "Newer local flight command superseded follower entry"

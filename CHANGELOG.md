@@ -9,6 +9,15 @@ and this project uses simple two-part versioning: `X.Y` (Major.Minor).
 
 ## [Unreleased]
 
+### Fixed
+
+- Keep Return visible when a follower is recovering. Rejoin shows status or
+  reviews the affected followers, including a stopped session with fresh
+  airborne Hold and a running leader. Recheck the selection before sending.
+- Distinguish missing controller readback from a settings transfer. Keep the
+  follower in Hold when native Offboard confirmation cannot fit before the
+  automatic rejoin deadline.
+
 ## [6.8] - 2026-12-29
 
 ### Added

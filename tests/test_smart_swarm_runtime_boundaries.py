@@ -1532,8 +1532,8 @@ async def test_committed_local_supersession_at_offboard_reentry_boundaries(
 
         expect_mode = authority.expect
 
-        def expect(mode_name):
-            accepted = expect_mode(mode_name)
+        def expect(mode_name, **kwargs):
+            accepted = expect_mode(mode_name, **kwargs)
             if accepted and mode_name == "OFFBOARD":
                 asyncio.get_running_loop().call_soon(supersede_at, "before_rpc")
             return accepted
@@ -1639,6 +1639,48 @@ def test_heading_only_progress_keeps_original_position_age(swarm_runtime, monkey
     assert runtime.LEADER_STATE['update_time'] == position_clock
     assert runtime.LEADER_STATE['attitude_update_time'] == 100.2
     assert runtime.LEADER_STATE['yaw'] == 20
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("remaining", [0.027, 0.699, 5.0])
+async def test_auto_rejoin_must_fit_native_confirmation_before_deadline(
+    swarm_runtime, monkeypatch, reporting_aircraft, remaining,
+):
+    runtime = swarm_runtime
+    authority, mode = reporting_aircraft
+    authority.expect("HOLD")
+    mode[0] = "HOLD"
+    authority.update_mode(mode[0], leader=False)
+    authority.update_landed("IN_AIR")
+    now = time.monotonic()
+    monkeypatch.setattr(runtime, "FOLLOWER_MOTION_LEASE", object())
+    monkeypatch.setattr(runtime, "RECOVERY_ENTRY_DEADLINE", now + remaining)
+    monkeypatch.setattr(runtime, "RECOVERY_ENTRY_VERSION", runtime.FORMATION_CONFIG_VERSION)
+    runtime.LEADER_STATE.update(
+        update_time=now, attitude_update_time=now, activity_received_monotonic=now,
+        activity_received_epoch_ms=114900,
+        capture_activity=dict(heartbeat_timestamp_ms=114900, landed_state_timestamp_ms=114900,
+                              is_armed=True, landed_state=2, flight_mode=3 << 16),
+    )
+
+    async def start():
+        mode[0] = "OFFBOARD"
+
+    drone = types.SimpleNamespace(offboard=types.SimpleNamespace(
+        set_velocity_body=AsyncMock(), start=AsyncMock(side_effect=start), stop=AsyncMock()))
+    entered = await runtime.ensure_offboard_active_for_follower(drone, logging.getLogger(), "recovered")
+    assert authority.pending_mode is None
+    if remaining == 5.0:
+        assert entered and authority.owns_fresh_offboard()
+        drone.offboard.start.assert_awaited_once()
+    else:
+        assert not entered
+        drone.offboard.start.assert_not_awaited()
+        drone.offboard.set_velocity_body.assert_not_awaited()
+        receipt = await runtime.execute_failsafe(drone, reason="automatic rejoin deadline expired")
+        assert receipt.completed and receipt.observed_mode == "HOLD"
+        assert not authority.takeover_reason
+    drone.offboard.stop.assert_not_awaited()
 
 
 def test_freshness_after_offboard_wait_does_not_extend_rejoin_deadline(swarm_runtime, monkeypatch):

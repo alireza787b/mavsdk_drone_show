@@ -74,7 +74,10 @@ automatic verified delivery/idle activation path. Their release defaults are unc
 The prediction horizon and freshness threshold do not extend the hard-stale
 age. With `hold_recover`, automatic rejoin expires at
 `MDS_SMART_SWARM_AUTO_REJOIN_MAX_AGE_SEC` (15 s from the last usable leader
-source sample). The separate election wait does not extend that permission.
+source sample). Before requesting Offboard, the follower reserves the existing
+three-second native entry timeout within that deadline. If the remaining
+time is too short, it stays in Hold and waits for reviewed Rejoin at expiry.
+The separate election wait does not extend that permission.
 Existing session and pilot-override rules still govern rejoin. This settings
 migration does not change the controller, estimator or those authority rules.
 

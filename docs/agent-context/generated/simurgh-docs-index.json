@@ -1,5 +1,5 @@
 {
-  "chunk_count": 1042,
+  "chunk_count": 1043,
   "chunks": [
     {
       "audience": "developer",
@@ -2321,7 +2321,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.smart_swarm_operator_workflow/markdown",
-      "content_hash": "76ce1a5196b24badf2035ac67fef0f3a7f851923d4e34035034ee6e39221483c",
+      "content_hash": "94c5986f84fea64b48146c7488517b306fe13b1e12311bbf16e371833805a8e9",
       "heading": "Fly two aircraft while a third is offline",
       "id": "mds.smart_swarm_operator_workflow:009-01-fly-two-aircraft-while-a-third-is-offline",
       "links": [],
@@ -2336,7 +2336,7 @@
         "formation",
         "capture"
       ],
-      "text": "### Fly two aircraft while a third is offline\n\nCheck **To** in Smart Swarm even if you already selected a pair on Overview.\nSelect the leader and the intended follower. Choose **Use 2 aircraft**.\nCheck the two names in the review. The third row may still say **Telemetry\ndelayed**. Leave it visible. No reconnection is needed for this pair.\n\n| Intent | Control | Who receives it |\n| --- | --- | --- |\n| Launch or start | **Takeoff** or **Start Swarm** | The reviewed pair |\n| Pause the pair | **⋯ → Stop following** or **Hold selection** | The pair in **To** |\n| Recover a failed join | **Retry followers** or **Rejoin** | Only the eligible followers named in the review |\n| Return together | **Return** | The selected leader and follower |\n| Land or return independently | **Land here** or **RTL** | The reviewed selection |\n| Stop the entire cluster | **Hold all** | Everyone in that cluster, including the third aircraft |\n\nIf someone is already following, removing them from **To** does not stop\ntheir controller. Check their status separately. An omitted follower can\nremain in motion and will not receive the pair’s Land. Only a selected\nfollower can trigger the Return wait for a missing follower.\n\nA warning does not add a recipient. For a delayed preview, **Use last preview**\nis available on Takeoff and Start. If an outcome is unknown, check the\noriginal request in Activity. Review a new selection before retrying only\nthe affected aircraft. An unavailable leader needed by a selected follower\nis a dependency. If a formation cannot be verified, the operator can still\nreview a direct **Land here** or **RTL** for the intended aircraft.",
+      "text": "### Fly two aircraft while a third is offline\n\nCheck **To** in Smart Swarm even if you already selected a pair on Overview.\nSelect the leader and the intended follower. Choose **Use 2 aircraft**.\nCheck the two names in the review. The third row may still say **Telemetry\ndelayed**. Leave it visible. No reconnection is needed for this pair.\n\n| Intent | Control | Who receives it |\n| --- | --- | --- |\n| Launch or start | **Takeoff** or **Start Swarm** | The reviewed pair |\n| Pause the pair | **⋯ → Stop following** or **Hold selection** | The pair in **To** |\n| Recover a failed join | **Rejoin** | Only the eligible followers named in the review |\n| Return together | **Return** | The selected leader and follower |\n| Land or return independently | **Land here** or **RTL** | The reviewed selection |\n| Stop the entire cluster | **Hold all** | Everyone in that cluster, including the third aircraft |\n\nIf someone is already following, removing them from **To** does not stop\ntheir controller. Check their status separately. An omitted follower can\nremain in motion and will not receive the pair’s Land. Only a selected\nfollower can trigger the Return wait for a missing follower.\n\nA warning does not add a recipient. For a delayed preview, **Use last preview**\nis available on Takeoff and Start. If an outcome is unknown, check the\noriginal request in Activity. Review a new selection before retrying only\nthe affected aircraft. An unavailable leader needed by a selected follower\nis a dependency. If a formation cannot be verified, the operator can still\nreview a direct **Land here** or **RTL** for the intended aircraft.",
       "title": "Smart Swarm operator workflow"
     },
     {
@@ -2473,7 +2473,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.smart_swarm_operator_workflow/markdown",
-      "content_hash": "35f93d0630e510d8018d87b2cf74c62ea026664765ac97a0c7c5ebfafb401217",
+      "content_hash": "2bfd50aefbbfae05116403bf2c14cda1c8e5e1ce92b1d63048d0faee624ef2ce",
       "heading": "Automatic rejoin after leader-data loss",
       "id": "mds.smart_swarm_operator_workflow:015-01-automatic-rejoin-after-leader-data-loss",
       "links": [],
@@ -2488,7 +2488,28 @@
         "formation",
         "capture"
       ],
-      "text": "## Automatic rejoin after leader-data loss\n\nBy default, the follower requests protective Hold after 5 seconds without usable\nleader data. Automatic rejoin has a 15-second deadline measured from the last\nusable leader sample. Within that window, the follower needs fresh own\nnavigation, confirmed armed and airborne native Hold, and a continuous second\nof fresh, advancing leader position and heading before it can rejoin. A data\ngap resets the stability check. **Data restored · Holding** means data is back\nwhile the follower is still holding. Changes to the node timing settings take\neffect after a grounded companion restart. Verify the running values on the node.\n\nAt the deadline, automatic recovery ends and the follower releases Smart Swarm\ncontrol. Later leader updates alone cannot restart following. If an aircraft\nshows **Rejoin required**, include it in **To** and select **Rejoin**. The review\nnames the selected aircraft that will rejoin, the already-following selections\nthat stay in place, and the read-only leader references. Confirm after the\nnative checks pass to start a new operation for only the named Rejoin targets.\nYour **To** selection carries forward. If receipt is unconfirmed, check the\noriginal Rejoin command.\n\nThe main action changes from **Takeoff** to **Start Swarm** once the chosen\naircraft are airborne. **Return** appears when the formation is active.\nRejoin is offered for interrupted followers while their leader remains in an\nongoing flight context. Confirmed landing restores Takeoff.\nMissing observations alone do not turn an ongoing flight into a ground setup.\nThe inspector still shows current observation availability. Pending command and\nReturn receipts stay accessible for checking, even if the current job is missing.\n\n**Hold all**, a newer local Hold/Land/Return, pilot takeover, disarm, landing or\na changed formation cancels automatic recovery. Open the follower details to\ncompare **Receiving updates** with **PX4 mode** and verify **Following** after\nrejoin.",
+      "text": "## Automatic rejoin after leader-data loss\n\nBy default, the follower requests protective Hold after 5 seconds without usable\nleader data. Automatic rejoin has a 15-second deadline measured from the last\nusable leader sample. Within that window, the follower needs fresh own\nnavigation, confirmed armed and airborne native Hold, and a continuous second\nof fresh, advancing leader position and heading before it can rejoin. A data\ngap resets the stability check. **Data restored · Holding** means data is back\nwhile the follower is still holding. Changes to the node timing settings take\neffect after a grounded companion restart. Verify the running values on the node.\n\nAt the deadline, automatic recovery ends and the follower releases Smart Swarm\ncontrol. Later leader updates alone cannot restart following. If an aircraft\nshows **Rejoin required**, include it in **To** and select **Rejoin**. The review\nnames the selected aircraft that will rejoin, the already-following selections\nthat stay in place, and the read-only leader references. Confirm after the\nnative checks pass to start a new operation for only the named Rejoin targets.\nYour **To** selection carries forward. If receipt is unconfirmed, check the\noriginal Rejoin command.\n\nThe main action changes from **Takeoff** to **Start Swarm** once the chosen\naircraft are airborne. **Return** appears when the formation is active.\n**Rejoin** stays beside **Return** during formation flight. Select it to\nsee follower status or review an eligible retry. After a failed handoff,\nthe aircraft must report an inactive session and airborne PX4 Hold with\nthe same assignment and an active leader. Confirm the named followers.\nA link returning by itself never sends a new Start. Confirmed landing restores Takeoff.\nMissing observations alone do not turn an ongoing flight into a ground setup.\nThe inspector still shows current observation availability. Pending command and\nReturn receipts stay accessible for checking, even if the current job is missing.",
+      "title": "Smart Swarm operator workflow"
+    },
+    {
+      "audience": "operator",
+      "canonical_url": "/api/v1/simurgh/context/mds.smart_swarm_operator_workflow/markdown",
+      "content_hash": "7584a58daad401075f44590823be0f4132f831606e7d9c31ebd313b03706896f",
+      "heading": "Automatic rejoin after leader-data loss",
+      "id": "mds.smart_swarm_operator_workflow:015-02-automatic-rejoin-after-leader-data-loss",
+      "links": [],
+      "mime_type": "text/markdown",
+      "path": "docs/guides/smart-swarm-field-workflow.md",
+      "resource_id": "mds.smart_swarm_operator_workflow",
+      "route_hint": null,
+      "summary": "Planned or visually captured formation, Geographic (NED) and Leader-relative (Body), following, Hold, explicit role changes and independent-aircraft return.",
+      "tags": [
+        "swarm",
+        "operator",
+        "formation",
+        "capture"
+      ],
+      "text": "**Hold all**, a newer local Hold/Land/Return, pilot takeover, disarm, landing or\na changed formation cancels automatic recovery. Open the follower details to\ncompare **Receiving updates** with **PX4 mode** and verify **Following** after\nrejoin.",
       "title": "Smart Swarm operator workflow"
     },
     {
@@ -20487,8 +20508,8 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.smart_swarm_operator_workflow/markdown",
-      "chunk_count": 22,
-      "content_hash": "c268b1940ef64a14ab750fe81db726fe85a2485fd7614fac6fd074c74dd366e2",
+      "chunk_count": 23,
+      "content_hash": "98ca143e5f680e2ad809c060ca1f3bed881f83bc69241846b067b5545ce3e174",
       "id": "mds.smart_swarm_operator_workflow",
       "mime_type": "text/markdown",
       "path": "docs/guides/smart-swarm-field-workflow.md",

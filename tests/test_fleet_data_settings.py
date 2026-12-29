@@ -101,3 +101,11 @@ def test_local_override_keys_only_and_no_arbitrary_reason_or_values(evidence):
 def test_invalidated_publication_cannot_remain_current(evidence):
     evidence[2]["current"] = False
     assert resolve(evidence).state == "pending"
+
+
+def test_missing_live_controller_receipt_does_not_imply_a_settings_transfer(evidence):
+    native = evidence[0]["network_info"]["native_lifecycle"]
+    native["active_formation"] = {"follow": "0", "applied_revision": None}
+    status = resolve(evidence)
+    assert status.received and status.running
+    assert (status.state, status.reason) == ("unknown", "controller_readback")
