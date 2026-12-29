@@ -248,6 +248,117 @@ readback. An interrupted ULog transfer keeps its existing transfer recovery and
 integrity checks. MAVLink to PX4 or QGC is configured separately. [MAVLink
 routing setup](mavlink-routing-setup.md)
 
+### Connect a PixEagle camera
+
+You can install MDS or PixEagle first. On the shared Linux companion, use
+PixEagle’s **camera-only** role and finish MDS enrollment. MDS keeps the
+aircraft connection. Local tracking and compatible AI models remain available
+to PixEagle operators. If PixEagle was already running, restart it after
+enrollment. See [setup in either order and standalone restore](https://github.com/alireza787b/PixEagle/blob/main/docs/setup/setup-profiles.md#use-pixeagle-as-a-camera-on-an-mds-companion).
+
+Use a trusted HTTPS hostname for each dashboard. Both must be reachable
+from the browser over the LAN or VPN. Serve the station dashboard and API
+from the same origin. On PixEagle, use the production remote browser-session
+profile. The companion needs its own enrolled MDS machine credential.
+Use dashboard sign-in with secure cookies and CSRF protection. Sign in again
+if you upgraded with an older browser session. See the [station authentication
+settings](gcs-auth-reference.md).
+
+For **MDS Viewer** sign-in, install the optional packages in the station's
+existing Python environment during maintenance, before pairing. From the MDS
+checkout, run `python -m pip install -r requirements-pixeagle.txt` and restart
+the station service. No companion installation is needed for these packages.
+Without them, preview still uses your MDS session and the full dashboard
+uses PixEagle's own login. If already paired without Viewer, disconnect and
+confirm removal before pairing again to grant Viewer access.
+
+1. Sign in as an MDS administrator. In **Overview**, select **Set up** on
+   the aircraft. You can also open **Fleet Ops**, inspect the row marked
+   **Camera** and choose **Camera** in the details or the **⋯** menu.
+2. Check the aircraft ID and mode. Leave **Advanced → Port** on **Auto**
+   unless you configured a different PixEagle HTTPS port. Choose **Connect**.
+3. Choose **Open PixEagle**. Sign in as a PixEagle administrator if asked.
+   Compare **MDS station** and **PixEagle camera** in both tabs, including
+   the ports. The station should match the MDS tab’s address bar. Check the
+   aircraft ID and six-character code. You do not need to enter the code.
+   **Copy code** is optional.
+4. Choose **Allow camera** only when the details match. If station sign-in is
+   offered, this also grants signed-in MDS users PixEagle Viewer access,
+   including downloads of available recordings and model files.
+5. Return to MDS and wait for **Camera connected**. Follow **Overview** and
+   select the camera icon to [watch](dashboard-operator.md#watch-a-camera).
+   To test the Viewer link in the same browser, first sign out of the
+   PixEagle administrator account.
+
+![MDS Fleet Ops shows the comparison code for simulated aircraft H1](../assets/fleet-ops/pixeagle-camera-approval.png)
+
+[Aircraft menu](../assets/fleet-ops/pixeagle-camera-menu.png) · [Phone layout](../assets/fleet-ops/pixeagle-camera-mobile.png) · [Connected and ready to watch](../assets/fleet-ops/pixeagle-camera-connected.png)
+
+![Silent PixEagle and MDS camera walkthrough](../assets/fleet-ops/pix-mds-camera-walkthrough.gif)
+
+The walkthrough uses a looping MP4 source. The current player labels this
+**Playback**. The earlier recording shows pairing, local PixEagle
+tracking, MDS WebRTC preview, the read-only MDS Viewer, JPEG fallback, reconnect
+and access removal.
+
+The project ZIP carries the camera request and any HTTPS port override.
+The station creates and renews its read-only preview credential after approval.
+Passwords, credentials and browser sessions stay out of the export.
+Before moving a project, export the project, then **Disconnect** on the
+original station while the original companion is available. Wait for
+**Camera off**. PixEagle accepts one active station approval at a time.
+Import the project and approve the new station. Restoring project data
+does not restore the camera grant.
+
+Keep a project ZIP from **before** the upgrade. MDS 6.7 cannot import
+the new camera resource, even after disconnection. For rollback, use the
+pre-upgrade ZIP and protected station backup.
+
+Follow the same disconnection procedure before replacing a board, reinstalling
+PixEagle or rolling back MDS. If the original installation has already gone,
+station access can be removed locally but remote removal may remain unconfirmed.
+If the original camera is permanently gone, select **Original camera
+replaced?** and review **Retire pairing**. This archives the unresolved
+removal locally and frees the aircraft for a fresh approval. It cannot
+remove access on the old installation. If that device returns, remove
+the old station in PixEagle before putting it back into service.
+
+For a dry run, configure PixEagle’s `VIDEO_FILE` source with a local MP4 and the
+`LOOP` policy. Follow the same pairing steps and check for moving video in
+[Overview](dashboard-operator.md#watch-a-camera). [PixEagle video-file setup](https://github.com/alireza787b/PixEagle/blob/main/docs/video/02-input-sources/video-file.md)
+
+| What you see | Next step |
+| --- | --- |
+| **Waiting for approval** | Follow **Open PixEagle** in the dialog. A closed tab can be reopened while the request is valid. |
+| **Request expired** or **declined** | Select **Connect** to request another code. |
+| **Port mismatch** | Clear the port to return to **Auto**, or enter the configured HTTPS port. |
+| **Checking camera status again** | MDS retries the status read. It never repeats your change. |
+| **Camera offline** or **Camera status unavailable** | Check the companion and station connection, then choose **Check again**. |
+| **Access expired** or a new approval is needed | Select **Reconnect**. If a code appears, compare and approve it again. |
+| **Pairing saved** | The station remembers this camera. Check the preview in **Overview**. If access changed on the camera, select **Reconnect**. |
+| **Another station is connected** | Disconnect on the previous station. If it is lost, select **Review access in PixEagle**. A PixEagle administrator can confirm **Remove station** on the original camera. Return to MDS and select **Connect** for a fresh approval. |
+| **Station access removed** | Bring the original companion online. Reopen **Camera** to check for confirmation. |
+
+To renew working access, choose **Reconnect** once. Wait for
+[**Camera access renewed**](../assets/fleet-ops/pixeagle-camera-renewed.png)
+before returning to **Overview**. If PixEagle requests approval again,
+compare the new details and wait for **Camera connected**.
+
+To end sharing, open **Fleet Ops → ⋯ → Camera** and choose **Disconnect**.
+[Review the confirmation](../assets/fleet-ops/pixeagle-camera-disconnect.png).
+**Back** keeps the connection. Confirming removes station access and clears
+the project’s camera setting for that aircraft, including any port override.
+Local PixEagle video and tracking can keep running.
+
+MDS blocks access immediately and waits for acknowledgment if the companion
+is offline. Once the dialog says **Camera off**, an advertised camera can
+still show **Set up**.
+
+Before replacing a companion and reusing its hardware ID, disconnect its camera
+while the original device is reachable. Wait for the confirmation before
+enrolling the replacement. A pending removal stays linked to the original
+companion until that device acknowledges it.
+
 ### Connectivity
 
 If the fleet policy sets connectivity backend to `none`, Smart Wi-Fi Manager is

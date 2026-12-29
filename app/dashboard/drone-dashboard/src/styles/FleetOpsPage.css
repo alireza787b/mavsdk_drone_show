@@ -229,6 +229,7 @@
 }
 .fleet-aircraft-detail dl > div { align-items: center; padding-block: var(--spacing-xs); min-height: 2rem; }
 .fleet-aircraft-detail dd { margin: 0; text-align: end; overflow-wrap: anywhere; }
+.fleet-aircraft-detail dd > .operator-button { overflow-wrap: normal; }
 .fleet-tool-icon {
   flex: 0 0 38px;
   width: 38px;
@@ -326,3 +327,20 @@
   .fleet-roster-columns, .fleet-aircraft-software, .fleet-aircraft-data { display: none; }
   .fleet-aircraft-open { grid-template-columns: minmax(0, 1fr) auto .75rem; }
 }
+
+.fleet-camera-approval {
+  display: grid;
+  justify-items: center;
+  gap: var(--spacing-sm);
+  margin-block: var(--spacing-base);
+}
+.fleet-camera-approval strong {
+  color: var(--color-text-primary);
+  font: bold var(--font-size-xl) var(--font-family-mono);
+  letter-spacing: .12em;
+}
+.fleet-camera-approval a { text-decoration: none; }
+.fleet-camera-approval > div { display: flex; align-items: center; flex-wrap: wrap; gap: var(--spacing-sm); }
+.fleet-camera-approval ol { margin: 0; padding-inline-start: var(--spacing-lg); }
+.fleet-camera-approval li + li { margin-top: var(--spacing-xs); }
+.fleet-camera-approval small { overflow-wrap: anywhere; max-width: 100%; }

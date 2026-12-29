@@ -293,6 +293,8 @@ def test_generated_candidate_artifact_is_review_only_and_current():
         path = candidate["source"]["path"]
         if path.startswith("/api/v1/system/projects/") or path in {
             "/api/v1/fleet/configuration",
+            "/api/v1/fleet/camera/receiver",
+            "/api/v1/fleet/camera/{hw_id}",
             "/api/v1/fleet/candidates/{candidate_id}/configuration-recovery",
             "/api/v1/fleet/candidates/{candidate_id}/project-definition",
             "/api/v1/fleet/candidates/{candidate_id}/connections",

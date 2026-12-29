@@ -9,6 +9,19 @@ and this project uses simple two-part versioning: `X.Y` (Major.Minor).
 
 ## [Unreleased]
 
+## [6.8] - 2026-12-29
+
+### Added
+
+- Keep enrollment available while companion activation waits for PixEagle
+  camera-only setup. Show pending setup in Enrollment.
+- Pair PixEagle from Fleet Ops, watch an adaptive preview in Overview and
+  open a read-only PixEagle tab with station sign-in. Overview shows setup,
+  transport and recovery actions without changing command recipients.
+- If the previous station is unavailable, an administrator can review access
+  on the original camera. Retiring a lost pairing in MDS keeps a record
+  that removal on the old camera remains unconfirmed.
+
 ### Fixed
 
 - Verify local MAVSDK server ownership across mission launchers and node API

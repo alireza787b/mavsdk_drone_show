@@ -3,7 +3,7 @@ import asyncio
 import httpx
 import pytest
 
-from fleet_telemetry import FleetTelemetryPoller
+from fleet_telemetry import FleetTelemetryPoller, _PeerState
 from src.enrollment_endpoints import ControlPolicy
 from tests.test_fleet_telemetry import StateSocket, no_stream, params, stop, until
 
@@ -56,6 +56,24 @@ async def test_approved_http_fallback_keeps_configured_address_and_only_publishe
     # A rejected backup sample may check the other path immediately. The next
     # poll from a useful backup must start at that backup, before any recheck.
     assert calls[:4] == [PREFERRED, BACKUP, BACKUP, BACKUP]
+
+
+async def test_retiring_stream_during_handshake_closes_the_socket():
+    socket = StateSocket()
+
+    async def connect(*_args, **_kwargs):
+        worker.cancel()
+        return socket
+
+    owner = FleetTelemetryPoller(params(), lambda: [TARGET], lambda *_: None, ws_connect=connect)
+    key = next(iter(owner.current()))
+    worker = asyncio.create_task(owner._stream_worker(key, TARGET, _PeerState()))
+    try:
+        done, _ = await asyncio.wait({worker}, timeout=1)
+        assert worker in done and worker.cancelled()
+        assert socket.closed
+    finally:
+        await stop(worker)
 
 
 async def test_approval_change_cancels_and_fences_old_reply():

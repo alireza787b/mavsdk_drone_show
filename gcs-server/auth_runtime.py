@@ -9,10 +9,11 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from fastapi import HTTPException, WebSocket
-from fastapi.responses import JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 
+from pixeagle_pairing import SIGN_IN_CLIENT_ENDPOINTS, STATION_SIGN_IN
 from src.security.auth import AUTH_DOCS_URL, SESSION_COOKIE_NAME, build_auth_service
 from src.gcs_api_routes import GCS_SOFTWARE_APPROVAL_ROUTE
 
@@ -35,6 +36,8 @@ MACHINE_ENDPOINTS = {
     ("GET", GCS_SOFTWARE_APPROVAL_ROUTE),
     ("GET", "/api/v1/fleet/configuration"),
     ("GET", "/api/v1/fleet/configuration/object"),
+    ("GET", "/api/v1/fleet/camera/receiver"),
+    ("POST", "/api/v1/fleet/camera/receiver"),
     ("GET", "/api/v1/config/swarm"),
     ("POST", "/api/v1/command-reports/swarm-runtime"),
     ("POST", "/api/v1/command-reports/swarm-recovery"),
@@ -186,10 +189,40 @@ def require_admin_request(
     return dict(context)
 
 
+def _camera_navigation_error(hw_id: str, status: int) -> HTMLResponse:
+    # A new browser tab cannot use the original player's inline error handling.
+    if status in {401, 403}:
+        message = 'Sign in to the secure station, then open PixEagle again.'
+        link, label = '/', 'Sign in to MDS'
+    elif status == 409:
+        message = 'Check camera access in Fleet Ops. An administrator can reconnect PixEagle.'
+        link, label = f'/fleet-ops?camera={hw_id}', 'Open Fleet Ops'
+    else:
+        message = 'Check that PixEagle is running and reachable from the station.'
+        link, label = f'/api/v1/fleet/camera/{hw_id}/open', 'Try again'
+    return HTMLResponse(
+        '<!doctype html><html lang="en"><meta name="viewport" content="width=device-width, initial-scale=1">'
+        '<title>Open PixEagle</title><main>'
+        f'<h1>Cannot open PixEagle for H{hw_id}</h1><p>{message}</p><p><a href="{link}">{label}</a></p>'
+        '<p>You can close this tab to return to MDS.</p></main></html>',
+        status_code=status, headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer",
+                                     "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'"},
+    )
+
+
 class MDSAuthMiddleware(BaseHTTPMiddleware):
     """Protect dashboard/API routes when optional auth is enabled."""
 
     async def dispatch(self, request: Request, call_next):  # type: ignore[override]
+        response = await self._authorize(request, call_next)
+        if (response.status_code in {401, 403, 409, 503} and request.method == "GET"
+                and "text/html" in request.headers.get("accept", "")):
+            camera = re.fullmatch(r"/api/v1/fleet/camera/([1-9][0-9]*)/open", request.url.path)
+            if camera:
+                return _camera_navigation_error(camera[1], response.status_code)
+        return response
+
+    async def _authorize(self, request: Request, call_next):
         service = build_auth_service()
         settings = service.settings
         path = request.url.path
@@ -197,6 +230,9 @@ class MDSAuthMiddleware(BaseHTTPMiddleware):
 
         request.state.mds_auth_context = {"kind": "disabled", "role": "admin", "username": "auth-disabled"}
         request.state.mds_auth_settings = settings
+
+        if method == "POST" and path in SIGN_IN_CLIENT_ENDPOINTS:
+            return await call_next(request)
 
         if _is_internal_tool_call(request):
             request.state.mds_auth_context = {
@@ -221,7 +257,7 @@ class MDSAuthMiddleware(BaseHTTPMiddleware):
         if auth_context is not None:
             request.state.mds_auth_context = auth_context
 
-        if _is_public_path(path):
+        if _is_public_path(path) or (method == "GET" and path == STATION_SIGN_IN + "/authorize"):
             return await call_next(request)
 
         if _is_machine_endpoint(method, path) and not settings.api_auth_enabled:
@@ -271,14 +307,14 @@ _WEBSOCKET_READ_ROUTES = {
 }
 
 
-def _websocket_origin_allowed(websocket: WebSocket) -> bool:
-    """Cookie sockets trust the target host, not the permissive demo CORS default.
+def browser_auth_origin_allowed(connection: Request | WebSocket) -> bool:
+    """Validate browser origins against the target host and explicit CORS policy.
 
     Native clients omit Origin. Browser origins must be the same host (including
     the documented dashboard/API ports), or explicitly allowed by the existing
     deployment CORS override. No additional security-mode switch is introduced.
     """
-    origin = websocket.headers.get("origin")
+    origin = connection.headers.get("origin")
     if origin is None:
         return True
     try:
@@ -287,8 +323,8 @@ def _websocket_origin_allowed(websocket: WebSocket) -> bool:
             return False
         if parsed.path not in {"", "/"} or parsed.query or parsed.fragment:
             return False
-        target = websocket.url
-        expected_scheme = "https" if target.scheme == "wss" else "http"
+        target = connection.url
+        expected_scheme = "https" if target.scheme in {"wss", "https"} else "http"
         loopbacks = {"localhost", "127.0.0.1", "::1"}
         same_host = parsed.hostname == target.hostname or (
             parsed.hostname in loopbacks and target.hostname in loopbacks
@@ -324,7 +360,7 @@ async def authorize_websocket(
         # API auth still requires a valid bearer/session below.
         return {"kind": "machine", "role": "viewer", "username": "node-config-watch"}
 
-    if not _websocket_origin_allowed(websocket):
+    if not browser_auth_origin_allowed(websocket):
         await _deny_websocket(websocket, "origin_not_allowed")
         return None
 

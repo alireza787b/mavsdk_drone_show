@@ -33,6 +33,11 @@ project ZIP. The active GCS store is selected per installation. Fresh stations u
 Older installations can still have file-backed fleet and swarm state. The station’s installed connectivity baselines have
 their own writers and readback. [Mission Config](project-setup.md)
 
+When present, the optional PixEagle project resource carries the camera request
+and HTTPS port override for each equipped hardware ID. It travels in the project
+ZIP with the saved design. The receiving station must approve its own connection.
+Flight configuration delivery uses the saved fleet plan.
+
 ### B. Applied host runtime state
 
 This is the configuration that a specific host actually runs with.

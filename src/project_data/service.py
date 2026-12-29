@@ -17,7 +17,7 @@ from .catalog import ProjectCatalog
 from .contracts import RevisionConflict, canonical_bytes, content_digest, resource_identifier
 from .custom_show_csv import CustomShowError
 from .custom_show_schema import CUSTOM_SHOW_DOMAIN, custom_show_asset_sizes, verify_custom_show_artifacts
-from .resources import (RESOURCE_DOMAINS, configuration_envelope, validate_configuration,
+from .resources import (PIXEAGLE_PREFERENCES_DOMAIN, RESOURCE_DOMAINS, configuration_envelope, validate_configuration,
                         validate_resource)
 from .show_artifacts import open_verified_asset, verify_show_artifacts
 from .show_package_schema import SHOW_DOMAIN, ShowPackageError, show_asset_sizes
@@ -35,6 +35,9 @@ _RESOURCE_ARTIFACTS = {
     CUSTOM_SHOW_DOMAIN: (custom_show_asset_sizes, verify_custom_show_artifacts, CustomShowError),
     SWARM_TRAJECTORY_DOMAIN: (trajectory_asset_sizes, verify_swarm_trajectory_artifacts, SwarmTrajectoryError),
 }
+_BUNDLE_CAPACITY_DOMAINS = {SETTINGS_PRESET_DOMAIN, PARAMETER_PROFILE_DOMAIN, PIXEAGLE_PREFERENCES_DOMAIN}
+_SAVE_CHECKS = dict.fromkeys(_BUNDLE_CAPACITY_DOMAINS, check_bundle_capacity)
+_SAVE_CHECKS[SWARM_TRAJECTORY_DOMAIN] = check_trajectory_save
 
 
 class ProjectService:
@@ -63,6 +66,8 @@ class ProjectService:
             raise ValueError("A parameter profile requires its named identity and no assets")
         if domain == SETTINGS_PRESET_DOMAIN and (resource_id != preset_resource_id(data["scope"]) or assets):
             raise ValueError("The project settings preset requires its scoped identity and no assets")
+        if domain == PIXEAGLE_PREFERENCES_DOMAIN and (resource_id != "default" or assets):
+            raise ValueError("PixEagle preferences require the default identity and no assets")
         schema = _RESOURCE_ARTIFACTS.get(domain)
         if schema is None:
             return
@@ -95,12 +100,11 @@ class ProjectService:
         normalized = self.validate_resource_payload(domain, payload, schema_version)
         self.validate_resource_references(domain, references)
         self.validate_resource_assets(domain, normalized, asset_digests, resource_id=resource_id)
-        requires_selection = domain in _RESOURCE_ARTIFACTS or domain in {SETTINGS_PRESET_DOMAIN, PARAMETER_PROFILE_DOMAIN}
+        requires_selection = domain in _RESOURCE_ARTIFACTS or domain in _BUNDLE_CAPACITY_DOMAINS
         if requires_selection and (type(expected_workspace_generation) is not int or expected_workspace_generation <= 0):
             raise RevisionConflict("Review the current station project before saving")
         self._verify_resource_assets(domain, normalized, asset_digests)
-        check_saved = {SWARM_TRAJECTORY_DOMAIN: check_trajectory_save, SETTINGS_PRESET_DOMAIN: check_bundle_capacity,
-                       PARAMETER_PROFILE_DOMAIN: check_bundle_capacity}.get(domain)
+        check_saved = _SAVE_CHECKS.get(domain)
         return self.catalog.save_revision(
             project_id, domain, {"schema_version": schema_version, "data": normalized},
             expected_revision=expected_revision, actor=actor, asset_digests=asset_digests,

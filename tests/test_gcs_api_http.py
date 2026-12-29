@@ -761,6 +761,23 @@ class TestHeartbeatEndpoints:
         assert response.json()['message'] == 'Heartbeat ignored for runtime mode sitl'
         mock_observer.assert_not_called()
 
+    def test_camera_hints_survive_typed_fleet_responses(self, test_client):
+        heartbeats = {"1": {"network_info": {"camera_pairing_available": True}}, "2": {}}
+        with patch("app_fastapi.get_all_heartbeats", return_value=heartbeats), \
+                patch("api_routes.core.known_camera_aircraft", return_value={"1"}):
+            result = test_client.get("/api/v1/fleet/heartbeats")
+        assert result.status_code == 200
+        rows = {row["hw_id"]: row for row in result.json()["heartbeats"]}
+        assert rows["1"]["camera_pairing_available"] is True
+        assert rows["1"]["camera_pairing_known"] is True
+        assert rows["1"]["data_settings"]["state"]
+        assert not any(key.startswith("camera_") for key in rows["2"])
+
+        with patch("api_routes.core.camera_preview_aircraft", return_value={"1"}):
+            telemetry = test_client.get("/api/v1/fleet/telemetry").json()["telemetry"]
+        assert telemetry["1"]["heartbeat_network_info"]["camera_preview_ready"] is True
+        assert "camera_preview_ready" not in (telemetry["2"].get("heartbeat_network_info") or {})
+
     @patch('app_fastapi.get_all_heartbeats')
     def test_get_heartbeats(self, mock_get_heartbeats, test_client):
         """Test GET /api/v1/fleet/heartbeats"""

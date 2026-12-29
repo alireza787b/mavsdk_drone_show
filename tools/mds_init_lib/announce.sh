@@ -32,6 +32,10 @@ reset_announce_result() {
 }
 
 determine_bootstrap_status_for_announce() {
+    if [[ "${COMPANION_ACTIVATION:-standalone}" == "pending_pixeagle" ]]; then
+        printf 'pending_pixeagle\n'
+        return 0
+    fi
     if [[ -f "${MDS_STATE_FILE:-}" ]] && command_exists jq; then
         if jq -e '.phases | to_entries | map(select(.key != "candidate_announce")) | any(.value.status == "failed")' "${MDS_STATE_FILE}" >/dev/null 2>&1; then
             printf 'completed_with_errors\n'

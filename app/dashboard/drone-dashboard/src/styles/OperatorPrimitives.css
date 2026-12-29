@@ -552,7 +552,7 @@
 .operator-button--danger {
   border-color: var(--color-danger-border);
   background: var(--color-danger);
-  color: var(--color-danger-text);
+  color: var(--color-danger-contrast);
 }
 
 @media (max-width: 760px) {

@@ -124,6 +124,7 @@ def prepare_init_script(tmp_path, lib_overrides=None):
     init_script.write_text((TOOLS / init_script.name).read_text())
     libs = tmp_path / "mds_init_lib"
     libs.mkdir()
+    (libs / "companion_install_guard.py").symlink_to(IDENTITY_LIB.parent / "companion_install_guard.py")
     for lib in IDENTITY_LIB.parent.glob("*.sh"):
         if lib.name in lib_overrides:
             (libs / lib.name).write_text(f"source {shlex.quote(str(lib))}\n{lib_overrides[lib.name]}")

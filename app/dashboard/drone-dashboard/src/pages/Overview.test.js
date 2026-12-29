@@ -1,9 +1,10 @@
 import React from 'react';
-import { fireEvent, render, screen, within } from '@testing-library/react';
-import { MemoryRouter, useLocation } from 'react-router-dom';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { Link, MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import Overview from './Overview';
 import TakeoffDialog from '../components/TakeoffDialog';
 import useFleetResources from '../features/fleet-overview/useFleetResources';
+import { startCameraPreview } from '../features/fleet-overview/cameraPreview';
 import { getTargetSelectionStorageScope } from '../features/fleet-overview/targetSelection';
 import { getBackendURL } from '../config/apiConfig';
 import { DRONE_ACTION_TYPES } from '../constants/droneConstants';
@@ -13,6 +14,7 @@ import FleetObservationMonitor from '../features/fleet-overview/FleetObservation
 import { buildActionStorageKey } from '../features/fleet-overview/ActionReview';
 
 jest.mock('../features/fleet-overview/useFleetResources', () => ({ __esModule: true, default: jest.fn() }));
+jest.mock('../features/fleet-overview/cameraPreview', () => ({ startCameraPreview: jest.fn() }));
 jest.mock('../features/fleet-overview/FleetMap', () => ({ __esModule: true,
   default: () => <section aria-label="Aircraft map" /> }));
 jest.mock('../config/apiConfig', () => ({ ...jest.requireActual('../config/apiConfig'), getBackendURL: () => 'https://gcs.example.test' }));
@@ -34,8 +36,8 @@ const resources = (drones = [live('1'), live('2'), { hw_id: '3', pos_id: '3' }],
   config: { response: { data: configuredIds.map((hw_id) => ({ hw_id })) }, error: null, loading: false },
   telemetry: { response: { data: {} }, error: null, loading: false }, boot: { response: null, error: null },
 });
-const tree = (runtimeMode = 'sitl', operatorId = '') => <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
-  <FleetAlertsProvider key={`${runtimeMode}:${operatorId}`}><Overview runtimeMode={runtimeMode} operatorId={operatorId} /></FleetAlertsProvider>
+const tree = (runtimeMode = 'sitl', operatorId = '', cameraAccount) => <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+  <FleetAlertsProvider key={`${runtimeMode}:${operatorId}`}><Overview runtimeMode={runtimeMode} operatorId={operatorId} cameraAccount={cameraAccount} /></FleetAlertsProvider>
 </MemoryRouter>;
 const recipient = id => screen.queryByLabelText(`Command recipient: P${id} · H${id}`);
 const inspect = (id) => screen.getByRole('button', { name: `Inspect P${id} · H${id}` });
@@ -376,5 +378,167 @@ describe('Overview explicit aircraft workflow', () => {
     expect(screen.getByRole('heading', { name: 'No configured aircraft' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /Set up aircraft/ })).toHaveAttribute('href', '/fleet-enrollment');
     expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+  });
+});
+
+describe('optional aircraft camera', () => {
+  const heartbeat = { presence: { heartbeat_recent: true }, camera_pairing_available: true };
+  const detected = { data_settings_feed_current: true, data_settings_heartbeat: heartbeat };
+  const hint = { ...detected, heartbeat_network_info: { camera_preview_ready: true } };
+  const button = id => screen.getByRole('button', { name: 'View camera on H' + id });
+  const workspace = () => tree('sitl', 'pilot', 'account-id');
+  beforeEach(() => {
+    jest.spyOn(window, 'location', 'get').mockReturnValue(new URL(getBackendURL()));
+    useFleetResources.mockReturnValue(resources([live('1', hint), live('2', hint), live('3')]));
+    startCameraPreview.mockImplementation(() => jest.fn());
+  });
+  afterEach(() => jest.restoreAllMocks());
+
+  test('requires a current account, exact station HTTPS and the ready hint', () => {
+    const view = render(tree());
+    expect(screen.queryByRole('button', { name: /view camera/i })).not.toBeInTheDocument();
+    jest.spyOn(window, 'location', 'get').mockReturnValue(new URL('https://different.example'));
+    view.rerender(workspace());
+    expect(screen.queryByRole('button', { name: /view camera/i })).not.toBeInTheDocument();
+    expect(startCameraPreview).not.toHaveBeenCalled();
+  });
+
+  test('only an explicit camera click starts playback, switching and logout retire the previous socket', () => {
+    save(['3'], 'sitl', 'pilot');
+    const view = render(workspace());
+    expect(screen.queryByRole('button', { name: 'View camera on H3' })).not.toBeInTheDocument();
+    expect(startCameraPreview).not.toHaveBeenCalled();
+    expect(inspect('1')).not.toContainElement(button('1'));
+    fireEvent.click(button('1'));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Close camera' })).toHaveFocus();
+    expect(startCameraPreview.mock.calls[0][0]).toBe('1');
+    fireEvent.click(screen.getByRole('button', { name: 'List' }));
+    expect(startCameraPreview).toHaveBeenCalledTimes(1);
+    fireEvent.click(button('2'));
+    expect(startCameraPreview.mock.results[0].value).toHaveBeenCalledTimes(1);
+    expect(startCameraPreview.mock.calls[1][0]).toBe('2');
+    selected(1);
+    expect(recipient('3')).toBeInTheDocument();
+    view.rerender(tree('sitl', 'pilot'));
+    expect(startCameraPreview.mock.results[1].value).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('img', { name: /Camera image/ })).not.toBeInTheDocument();
+    selected(1);
+  });
+
+  test('the camera link opens only the inspected aircraft through the same station', () => {
+    render(workspace());
+    expect(screen.queryByRole('link', { name: /Open PixEagle/ })).not.toBeInTheDocument();
+    fireEvent.click(button('1'));
+    const link = screen.getByRole('link', { name: 'Open PixEagle for H1 in new tab' });
+    expect(link).toHaveAttribute('href', '/api/v1/fleet/camera/1/open');
+    expect(link).toHaveAttribute('target', '_blank');
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+    fireEvent.click(button('2'));
+    expect(screen.queryByRole('link', { name: /Open PixEagle for H1/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Open PixEagle for H2/ })).toHaveAttribute('href', '/api/v1/fleet/camera/2/open');
+  });
+
+  test('inspector hands focus to a single nonmodal player with an explicit retry and Escape', () => {
+    startCameraPreview.mockImplementationOnce((id, canvas, report) => { report('unavailable'); return jest.fn(); });
+    render(workspace());
+    inspect('1').focus();
+    fireEvent.click(inspect('1'));
+    expect(startCameraPreview).not.toHaveBeenCalled();
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'View camera on H1' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(startCameraPreview).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(startCameraPreview).toHaveBeenCalledTimes(2);
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Close camera' }), { key: 'Escape' });
+    expect(startCameraPreview.mock.results[1].value).toHaveBeenCalledTimes(1);
+    expect(inspect('1')).toHaveFocus();
+    selected(3);
+  });
+
+  test('an unpaired camera points to setup without starting playback or changing To', () => {
+    useFleetResources.mockReturnValue(resources([live('1', detected), live('2')]));
+    render(workspace());
+    const setup = screen.getByRole('link', { name: /Set up camera on H1/ });
+    expect(setup).toHaveAttribute('href', '/fleet-ops?camera=1');
+    fireEvent.contextMenu(setup);
+    fireEvent.keyDown(setup, { key: 'F10', shiftKey: true });
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    expect(startCameraPreview).not.toHaveBeenCalled();
+    selected(2);
+  });
+
+  test('a setup trip to Fleet Ops and back preserves a smaller To selection', () => {
+    save(['2'], 'sitl', 'pilot');
+    useFleetResources.mockReturnValue(resources([live('1', detected), live('2')]));
+    render(<MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+      <FleetAlertsProvider><Routes>
+        <Route path="/" element={<Overview runtimeMode="sitl" operatorId="pilot" cameraAccount="account-id" />} />
+        <Route path="/fleet-ops" element={<Link to="/">Overview</Link>} />
+      </Routes></FleetAlertsProvider>
+    </MemoryRouter>);
+    selected(1);
+    fireEvent.click(screen.getByRole('link', { name: /Set up camera on H1/ }));
+    fireEvent.click(screen.getByRole('link', { name: 'Overview' }));
+    selected(1);
+    expect(recipient('2')).toBeInTheDocument();
+    expect(startCameraPreview).not.toHaveBeenCalled();
+  });
+
+  test.each([['WebRTC', 'WebRTC'], ['JPEG', 'Adaptive JPEG']])('identifies recorded %s video as playback', (transport, label) => {
+    render(workspace());
+    fireEvent.click(button('1'));
+    const [, , report, source] = startCameraPreview.mock.calls[0];
+    act(() => { source('recording'); report('drawn', transport); });
+    expect(screen.getByText('Playback · ' + label)).toBeVisible();
+    expect(screen.queryByText(/Live ·/)).toBeNull();
+  });
+
+  test('shows verified transport, expired frames, a hidden tab and review without automatic retries', () => {
+    render(workspace());
+    button('1').focus();
+    fireEvent.click(button('1'));
+    expect(screen.getByText('Connecting…')).toBeVisible();
+    const report = startCameraPreview.mock.calls[0][2];
+    act(() => report('drawn', 'WebRTC'));
+    expect(screen.getByText('Live · WebRTC')).toBeVisible();
+    act(() => report('waiting'));
+    expect(screen.getByText(/Stale frame/)).toBeVisible();
+    act(() => report('drawn', 'JPEG'));
+    expect(screen.getByText(/Live · Adaptive JPEG/)).toBeVisible();
+    act(() => report('paused'));
+    expect(screen.getByText(/Preview paused/)).toBeVisible();
+    button('1').focus();
+    fireEvent.click(button('1'));
+    expect(screen.getByRole('button', { name: 'Retry' })).toHaveFocus();
+    expect(startCameraPreview).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    act(() => startCameraPreview.mock.calls[1][2]('access'));
+    expect(screen.getByRole('link', { name: 'Fleet Ops' })).toHaveAttribute('href', '/fleet-ops?camera=1');
+    expect(startCameraPreview).toHaveBeenCalledTimes(2);
+    fireEvent.click(screen.getByRole('button', { name: 'Close camera' }));
+    expect(button('1')).toHaveFocus();
+  });
+
+  test.each([
+    [{}, /Camera status unavailable/],
+    [{ ...hint, data_settings_heartbeat: null }, /Camera status unavailable/],
+    [{ ...hint, data_settings_feed_current: false }, /Camera status unavailable/],
+    [{ ...hint, data_settings_heartbeat: { ...heartbeat, presence: { heartbeat_recent: false } } }, /Camera offline/],
+    [{ ...hint, data_settings_heartbeat: { ...heartbeat, camera_pairing_available: false } }, /Camera status unavailable/],
+    [{ ...hint, data_settings_heartbeat: { ...heartbeat, camera_pairing_available: false, camera_pairing_known: true } }, /Check camera access/],
+  ])('a lost or stale camera source retires playback until a fresh click (%#)', (change, message) => {
+    const view = render(workspace());
+    fireEvent.click(button('1'));
+    useFleetResources.mockReturnValue(resources([live('1', change)]));
+    view.rerender(workspace());
+    expect(startCameraPreview.mock.results[0].value).toHaveBeenCalledTimes(1);
+    expect(screen.getByText(message)).toBeVisible();
+    expect(screen.queryByRole('img', { name: /Camera image/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'View camera on H1' })).not.toBeInTheDocument();
+    useFleetResources.mockReturnValue(resources([live('1', hint)]));
+    view.rerender(workspace());
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeVisible();
+    expect(startCameraPreview).toHaveBeenCalledTimes(1);
   });
 });

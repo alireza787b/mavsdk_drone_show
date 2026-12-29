@@ -386,6 +386,87 @@ def test_logout_remains_available_to_clear_stale_sessions(monkeypatch, tmp_path)
     assert response.json()["authenticated"] is False
 
 
+def test_logout_revokes_only_the_browser_session_and_survives_restart(monkeypatch, tmp_path):
+    _set_auth_env(monkeypatch, tmp_path)
+    monkeypatch.setenv("MDS_AUTH_CSRF_ENABLED", "false")
+    service = AuthService()
+    user = service.store.upsert_user("admin", password="test-password", role="admin")
+    peer_session, _ = service.create_session(user)
+    with TestClient(_make_app()) as client:
+        login = client.post("/api/v1/auth/login", json={"username": "admin", "password": "test-password"})
+        csrf = login.json()["csrf_token"]
+        session = client.cookies["mds_session"]
+        assert client.post("/api/v1/auth/logout").status_code == 403
+        assert client.post("/api/v1/auth/logout", headers={
+            "X-MDS-CSRF-Token": csrf, "Origin": "http://untrusted.example",
+        }).status_code == 403
+        assert client.get("/api/protected").status_code == 200
+        assert client.post("/api/v1/auth/logout", headers={"X-MDS-CSRF-Token": csrf}).status_code == 200
+
+    restarted = AuthService()
+    assert restarted.verify_session(session) is None
+    assert restarted.verify_session(peer_session)["account_id"] == user["account_id"]
+
+
+def test_legacy_account_gets_stable_identity_and_state_changes_invalidate_old_sessions(monkeypatch, tmp_path):
+    _set_auth_env(monkeypatch, tmp_path)
+    service = AuthService()
+    service.settings.users_file.parent.mkdir(parents=True)
+    service.settings.users_file.write_text(json.dumps({"version": 1, "users": [{
+        "username": "operator", "role": "operator", "password_hash": hash_password("test-password"),
+    }]}))
+    legacy, _ = service.create_session({"username": "operator", "role": "operator"})
+    assert service.verify_session(legacy)["account_id"] is None
+
+    account = service.store.authenticate_user("operator", "test-password")
+    current, _ = service.create_session(account)
+    assert AuthService().verify_session(current)["account_id"] == account["account_id"]
+    assert service.verify_session(legacy)["account_id"] is None
+
+    service.store.set_user_state("operator", disabled=True)
+    restored = AuthService().store.set_user_state("operator", disabled=False)
+    assert restored["account_id"] == account["account_id"]
+    assert service.verify_session(legacy) is None
+    assert service.verify_session(current) is None
+    restarted_session, _ = service.create_session(restored)
+    assert service.verify_session(restarted_session)["account_id"] == account["account_id"]
+
+
+def test_invalid_stored_account_identity_fails_closed(monkeypatch, tmp_path):
+    _set_auth_env(monkeypatch, tmp_path)
+    service = AuthService()
+    user = service.store.upsert_user("admin", password="test-password", role="admin")
+    session, _ = service.create_session(user)
+    path = service.settings.users_file
+    data = json.loads(path.read_text())
+    del data["users"][0]["session_version"]
+    path.write_text(json.dumps(data))
+
+    assert service.verify_session(session) is None
+    assert service.store.authenticate_user("admin", "test-password") is None
+    with pytest.raises(ValueError):
+        service.store.upsert_user("admin", password="test-password", role="admin")
+    assert json.loads(path.read_text()) == data
+
+
+def test_logout_reports_unavailable_store_and_keeps_cookie_for_retry(monkeypatch, tmp_path):
+    _set_auth_env(monkeypatch, tmp_path)
+    service = AuthService()
+    service.store.upsert_user("admin", password="test-password", role="admin")
+    client = TestClient(_make_app())
+    login = client.post("/api/v1/auth/login", json={"username": "admin", "password": "test-password"})
+    headers = {"X-MDS-CSRF-Token": login.json()["csrf_token"]}
+    session = client.cookies["mds_session"]
+    path = service.settings.users_file
+    data = path.read_bytes()
+    path.unlink()
+    assert client.post("/api/v1/auth/logout", headers=headers).status_code == 503
+    assert client.cookies["mds_session"] == session
+    path.write_bytes(data)
+    assert client.post("/api/v1/auth/logout", headers=headers).status_code == 200
+    assert service.verify_session(session) is None
+
+
 def test_viewer_role_is_read_only(monkeypatch, tmp_path):
     _set_auth_env(monkeypatch, tmp_path, dashboard=True, api=False)
     service = AuthService(AuthSettings.from_env())
@@ -416,7 +497,7 @@ def test_runtime_env_mutation_requires_admin(monkeypatch, tmp_path):
     settings_url = "/api/v1/system/env/fleet/nodes/2"
     assert client.patch(settings_url, headers={"X-MDS-CSRF-Token": operator_csrf}).status_code == 403
 
-    client.post("/api/v1/auth/logout")
+    assert client.post("/api/v1/auth/logout", headers={"X-MDS-CSRF-Token": operator_csrf}).status_code == 200
     admin_login = client.post("/api/v1/auth/login", json={"username": "admin", "password": "test-password"})
     admin_csrf = admin_login.json()["csrf_token"]
 
@@ -441,7 +522,7 @@ def test_simurgh_runtime_and_provider_settings_require_admin(monkeypatch, tmp_pa
     assert client.get("/api/v1/simurgh/provider-credentials").status_code == 403
     assert client.put("/api/v1/simurgh/provider-credentials", headers={"X-MDS-CSRF-Token": operator_csrf}).status_code == 403
 
-    client.post("/api/v1/auth/logout")
+    assert client.post("/api/v1/auth/logout", headers={"X-MDS-CSRF-Token": operator_csrf}).status_code == 200
     admin_login = client.post("/api/v1/auth/login", json={"username": "admin", "password": "test-password"})
     admin_csrf = admin_login.json()["csrf_token"]
 
@@ -458,6 +539,7 @@ def test_signed_in_user_can_change_own_password(monkeypatch, tmp_path):
     client = TestClient(_make_app())
     login = client.post("/api/v1/auth/login", json={"username": "viewer", "password": "old-password"})
     csrf = login.json()["csrf_token"]
+    previous_session = client.cookies["mds_session"]
 
     response = client.patch(
         "/api/v1/auth/me/password",
@@ -466,6 +548,9 @@ def test_signed_in_user_can_change_own_password(monkeypatch, tmp_path):
     )
 
     assert response.status_code == 200
+    assert client.cookies["mds_session"] != previous_session
+    assert client.get("/api/protected").status_code == 200
+    assert service.verify_session(previous_session) is None
     assert service.store.authenticate_user("viewer", "old-password") is None
     assert service.store.authenticate_user("viewer", "new-password")["username"] == "viewer"
 

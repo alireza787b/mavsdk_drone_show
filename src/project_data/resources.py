@@ -13,7 +13,7 @@ from types import MappingProxyType
 import unicodedata
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, field_validator
 
 from src.smart_swarm_contract import SwarmMember, normalize_topology
 from src.network_address import host_address as _address
@@ -33,6 +33,7 @@ _ISO_DATETIME = re.compile(
     r"\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}"
     r"(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})?\Z"
 )
+PIXEAGLE_PREFERENCES_DOMAIN = "pixeagle"
 
 
 def _positive_id(value: object, *, allow_zero: bool = False) -> int:
@@ -54,6 +55,26 @@ def _text(value: str) -> str:
 
 class _ResourceModel(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
+
+
+class PixEaglePreference(_ResourceModel):
+    """Portable intent for one aircraft. It carries no endpoint or authority."""
+
+    hw_id: int = Field(gt=0)
+    enabled: bool
+    https_port: int | None = Field(default=None, ge=1, le=65535)
+
+
+_PIXEAGLE_PREFERENCES = TypeAdapter(list[PixEaglePreference])
+
+
+def _pixeagle_preferences(payload: dict | list) -> list[dict]:
+    if not isinstance(payload, list) or len(payload) > 1024:
+        raise ValueError("PixEagle preferences require an array of up to 1024 aircraft")
+    entries = _PIXEAGLE_PREFERENCES.validate_python(payload, strict=True)
+    if len({entry.hw_id for entry in entries}) != len(entries):
+        raise ValueError("PixEagle preferences require unique hardware IDs")
+    return [entry.model_dump(exclude_none=True) for entry in sorted(entries, key=lambda row: row.hw_id)]
 
 
 class FleetEntry(_ResourceModel):
@@ -281,6 +302,7 @@ _VALIDATORS = MappingProxyType({
     (CUSTOM_SHOW_DOMAIN, 1): validate_custom_show_payload,
     (SETTINGS_PRESET_DOMAIN, 1): validate_settings_preset,
     (PARAMETER_PROFILE_DOMAIN, 1): validate_parameter_profile,
+    (PIXEAGLE_PREFERENCES_DOMAIN, 1): _pixeagle_preferences,
     (SWARM_TRAJECTORY_DOMAIN, 1): validate_swarm_trajectory_payload,
 })
 RESOURCE_DOMAINS = frozenset(domain for domain, _version in _VALIDATORS)

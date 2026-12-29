@@ -12,6 +12,8 @@ import { AircraftMenuProvider } from '../components/AircraftMenu';
 import MoreActionsPanel from '../features/fleet-overview/MoreActionsPanel';
 import FleetMoveControl from '../features/fleet-overview/FleetMoveControl';
 import { AircraftInspector, AircraftTile } from '../features/fleet-overview/FleetAircraft';
+import { cameraState } from '../features/cameraStatus';
+import CameraPlayer from '../features/fleet-overview/CameraPlayer';
 import ActionReview, { buildActionStorageKey, readPendingAction, readPendingActions } from '../features/fleet-overview/ActionReview';
 import useFleetResources from '../features/fleet-overview/useFleetResources';
 import useFleetAttention from '../features/fleet-overview/useFleetAttention';
@@ -31,12 +33,12 @@ function readPreference(key, fallback) {
   catch (_) { return fallback; }
 }
 
-export default function Overview({ runtimeMode = 'unknown', operatorId = '' }) {
+export default function Overview({ runtimeMode = 'unknown', operatorId = '', cameraAccount }) {
   const mode = String(runtimeMode || 'unknown').toLowerCase();
-  return <FleetOverview key={`${mode}:${operatorId}`} runtimeMode={mode} operatorId={operatorId} />;
+  return <FleetOverview key={`${mode}:${operatorId}`} runtimeMode={mode} operatorId={operatorId} cameraAccount={cameraAccount} />;
 }
 
-function FleetOverview({ runtimeMode, operatorId }) {
+function FleetOverview({ runtimeMode, operatorId, cameraAccount }) {
   const resources = useFleetResources(runtimeMode);
   const orderRef = useRef([]);
   const rawModel = useMemo(() => buildFleetViewModel(resources.drones, { nowMs: resources.nowMs, previousOrder: orderRef.current,
@@ -111,6 +113,13 @@ function FleetOverview({ runtimeMode, operatorId }) {
   const rendered = renderedFleetAircraft(visible, view);
   const review = getTargetSelectionReview(selection, resources.configuredIds, rendered.map(item => item.id));
   const runtimeKnown = ['real', 'sitl'].includes(runtimeMode);
+  const [camera, setCamera] = useState(null);
+  const cameraEnabled = cameraAccount && runtimeKnown && window.location.protocol === 'https:'
+    && getBackendURL() === window.location.origin;
+  const watching = camera && cameraEnabled && camera.account === cameraAccount;
+  const watched = watching ? model.byId.get(camera.id) : null;
+  useEffect(() => { if (camera && !watching) setCamera(null); }, [camera, watching]);
+  const openCamera = id => setCamera({ id, account: cameraAccount });
   const canAct = runtimeKnown && selection.initialized && review.count > 0 && !review.unresolvedIds.length;
   const clock = getFleetReferenceClock(resources.drones, resources.nowMs);
   const chooseView = (next) => { setView(next); try { localStorage.setItem('mds:fleet-view:v1', next); } catch (_) {} };
@@ -157,6 +166,7 @@ function FleetOverview({ runtimeMode, operatorId }) {
     request(unsent, remainingIds);
   };
   const renderTile = (item) => <AircraftTile key={item.id} item={item} list={view === 'list'} selected={selectedIds.has(item.id)} inspected={inspected?.id === item.id}
+    onCamera={cameraEnabled ? openCamera : undefined}
     onInspect={inspect} onToggle={id => dispatch({ type: 'toggle', id })}
     parentName={model.byId.get(formationById.get(item.id)?.follow)?.label} follow={formationById.get(item.id)?.follow} clusterFocused={highlightedIds.has(item.id)}
     selectionDisabled={!selection.initialized || Boolean(intent || takeoff || more || moveTargets || choosingRecipients)} />;
@@ -208,16 +218,21 @@ function FleetOverview({ runtimeMode, operatorId }) {
     {more && <MoreActionsPanel targetCount={more.ids.length} targetLabel={more.label} runtimeMode={runtimeMode} referenceNowMs={clock.referenceNowMs}
       onClose={() => setMore(null)} onSendCommand={(body) => request(body, more.ids)} canPrecisionMove={canPrecisionMove}
       onRequestPrecisionMove={() => { if (canPrecisionMove) openMove(moveItem); }} />}
-    <footer className="fleet-action-rail" aria-label="Selected aircraft actions">
-      <CommandAircraftControl ids={selection.ids} aircraft={model.aircraft} review={review} map={view === 'map'}
-        disabled={!selection.initialized || Boolean(intent || takeoff || more || moveTargets)} onOpen={() => { inspect(null); setChoosingRecipients(true); }} onShowRecipients={showRecipients} />
-      <div className="fleet-action-rail__buttons">{PRIMARY.map(([key, label, Icon]) => <button key={key} type="button" disabled={!canAct} onClick={() => action(key)}
-        title={key === 'RETURN_RTL' ? 'Immediate PX4 RTL · no sequencing' : undefined}><Icon aria-hidden="true" /><span>{label}</span></button>)}
-        <button type="button" aria-label="More" title="More aircraft actions" aria-expanded={Boolean(more)} disabled={!canAct} onClick={() => openMore()}><FaEllipsisH aria-hidden="true" /></button></div>
-    </footer>
+    <div className="fleet-overview__dock">
+      {watching && <CameraPlayer key={camera.id} request={camera} name={watched?.label} mode={runtimeMode}
+        availability={cameraState(watched)} onClose={() => setCamera(null)} />}
+      <footer className="fleet-action-rail" aria-label="Selected aircraft actions">
+        <CommandAircraftControl ids={selection.ids} aircraft={model.aircraft} review={review} map={view === 'map'}
+          disabled={!selection.initialized || Boolean(intent || takeoff || more || moveTargets)} onOpen={() => { inspect(null); setChoosingRecipients(true); }} onShowRecipients={showRecipients} />
+        <div className="fleet-action-rail__buttons">{PRIMARY.map(([key, label, Icon]) => <button key={key} type="button" disabled={!canAct} onClick={() => action(key)}
+          title={key === 'RETURN_RTL' ? 'Immediate PX4 RTL · no sequencing' : undefined}><Icon aria-hidden="true" /><span>{label}</span></button>)}
+          <button type="button" aria-label="More" title="More aircraft actions" aria-expanded={Boolean(more)} disabled={!canAct} onClick={() => openMore()}><FaEllipsisH aria-hidden="true" /></button></div>
+      </footer>
+    </div>
     {choosingRecipients && <CommandAircraftPicker selectedIds={selection.ids} configuredIds={resources.configuredIds} aircraft={model.aircraft} groups={groups}
       onClose={() => setChoosingRecipients(false)} onApply={ids => { dispatch({ type: 'group', ids }); setChoosingRecipients(false); }} />}
-    {inspected && !more && !intent && !takeoff && !moveTargets && <AircraftInspector item={inspected} onClose={() => inspect(null)} onAction={action} onMove={openMove} onMore={openMore}
+    {inspected && !more && !intent && !takeoff && !moveTargets && <AircraftInspector item={inspected}
+      onCamera={cameraEnabled ? openCamera : undefined} onClose={() => inspect(null)} onAction={action} onMove={openMove} onMore={openMore}
       parentName={model.byId.get(formationById.get(inspected.id)?.follow)?.label} follow={formationById.get(inspected.id)?.follow} spacing={spacing?.get(inspected.id)} />}
     {intent && <ActionReview key={`${intent.storageKey}:${intent.command.idempotency_key || 'review'}`} intent={intent.command} storageKey={intent.storageKey} runtimeMode={runtimeMode} aircraft={model.aircraft}
       onClose={closeReview} onResolved={() => setPending(readPendingActions(pendingKey))} onRemoveUnavailable={removeUnavailable} />}

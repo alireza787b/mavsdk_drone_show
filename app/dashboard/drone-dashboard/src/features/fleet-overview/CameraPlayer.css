@@ -1,0 +1,59 @@
+.fleet-overview .fleet-camera-open {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  min-height: 44px;
+  align-content: center;
+  text-decoration: none;
+  padding: 0;
+  flex: none;
+  color: var(--color-primary);
+  background: transparent;
+  border: 0;
+}
+.fleet-aircraft > .fleet-camera-open { position: absolute; right: calc(88px + .15rem); z-index: var(--z-local-base); top: .1rem; }
+.fleet-inspector .fleet-camera-open { margin-inline-start: auto; }
+.fleet-camera-open small { font-size: var(--font-size-xs); }
+.fleet-overview .fleet-aircraft:has(> .fleet-camera-open) .fleet-aircraft__identity { padding-right: 8rem; }
+@media (min-width: 621px) {
+  .fleet-overview .fleet-board--list .fleet-aircraft:has(> .fleet-camera-open) .fleet-aircraft__identity { padding-right: 0; }
+  .fleet-overview .fleet-board--list .fleet-aircraft:has(> .fleet-camera-open) .fleet-aircraft__inspect { padding-right: 9rem; }
+}
+.fleet-camera-player {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + var(--spacing-sm));
+  width: min(100%, 25rem);
+  border: 1px solid var(--color-border-secondary);
+  background: var(--color-bg-primary);
+  box-shadow: var(--shadow-lg);
+}
+.fleet-camera-player header, .fleet-camera-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacing-xs);
+  padding-inline-start: var(--spacing-sm);
+  font-size: var(--font-size-sm);
+}
+.fleet-camera-player header strong { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; min-width: 3ch; flex: 1; }
+.fleet-camera-status { min-height: 44px; padding-inline: var(--spacing-sm); border-top: 1px solid var(--color-border-secondary); }
+.fleet-camera-player small { color: var(--color-text-secondary); }
+.fleet-camera-player [role="status"] { margin-right: auto; color: var(--color-text-secondary); }
+.fleet-camera-player a { display: inline-flex; gap: var(--spacing-xs); align-items: center; min-width: 44px; min-height: 44px; color: var(--color-primary); }
+.fleet-overview .fleet-camera-player button { min-width: 44px; padding: var(--spacing-xs); border: 0; }
+.fleet-camera-player .fleet-camera-position { display: none; }
+@media (min-width: 1024px) and (hover: hover) and (pointer: fine) {
+  .fleet-camera-player { transform: translate(var(--camera-offset-x), var(--camera-offset-y)); }
+  .fleet-camera-player .fleet-camera-position { display: grid; place-items: center; }
+  .fleet-camera-player .fleet-camera-grip { cursor: grab; touch-action: none; }
+  .fleet-camera-player .fleet-camera-grip:active { cursor: grabbing; }
+}
+.fleet-camera-player canvas {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  max-height: 34dvh;
+  object-fit: contain;
+  background: var(--color-bg-secondary);
+}

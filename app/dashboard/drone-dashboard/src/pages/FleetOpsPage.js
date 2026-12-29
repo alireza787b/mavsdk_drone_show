@@ -1,6 +1,6 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Link, Navigate, useLocation } from 'react-router-dom';
-import { FaChevronRight, FaExclamationTriangle, FaInfoCircle, FaNetworkWired, FaSyncAlt, FaSearch, FaTools } from 'react-icons/fa';
+import { FaVideo, FaChevronRight, FaExclamationTriangle, FaInfoCircle, FaNetworkWired, FaSyncAlt, FaSearch, FaTools } from 'react-icons/fa';
 import { AircraftActions, AircraftMenuProvider, flightControls, useAircraftMenu } from '../components/AircraftMenu';
 import { ActionButton } from '../components/ui/ActionButton';
 import { getDroneOperatorAlias } from '../utilities/dronePresentation';
@@ -10,6 +10,7 @@ import { AircraftSilhouette } from '../components/SwarmAircraftSymbol';
 import { EmptyState, PageShell } from '../components/ui';
 import ReconnectRehearsal from '../features/fleet-ops/ReconnectRehearsal';
 import { rehearsalEnabled } from '../features/fleet-ops/ReconnectRehearsalContext';
+import { hasCamera } from '../features/cameraStatus';
 import AircraftDetail, { managesAircraft } from '../features/fleet-ops/AircraftDetail';
 import FleetSyncProgress from '../features/fleet-ops/FleetSyncProgress';
 import useFleetSync, { activeOperation } from '../features/fleet-ops/useFleetSync';
@@ -27,6 +28,7 @@ function AircraftRow({ row, selecting, selected, eligible, locked, inspect, togg
   const menu = useAircraftMenu();
   const items = [
     { label: 'Aircraft details', icon: FaInfoCircle, onSelect: () => inspect('details') },
+    hasCamera(row.heartbeat) && { label: 'Camera', icon: FaVideo, onSelect: () => inspect('camera') },
     { label: 'Review software sync', icon: FaTools, disabled: locked || !eligible, onSelect: prepare },
     manage && row.dataSettings.can_resync !== false && {
       label: 'Review data resync', icon: FaSyncAlt, onSelect: () => inspect('data'),
@@ -52,7 +54,8 @@ function AircraftRow({ row, selecting, selected, eligible, locked, inspect, togg
       <span className="fleet-aircraft-name">
         <svg className="fleet-aircraft-mark" viewBox="-22 -22 44 44" aria-hidden="true" focusable="false"><AircraftSilhouette /></svg>
         <span className="fleet-aircraft-identity"><strong title={row.callsign}>{row.callsign || 'Aircraft ' + row.posId}</strong>
-          <small>{row.callsign && 'P' + row.posId + ' · '}H{row.hwId}</small></span>
+          <small>{row.callsign && 'P' + row.posId + ' · '}H{row.hwId}
+            {hasCamera(row.heartbeat) && <> · <FaVideo aria-hidden="true" /> Camera</>}</small></span>
       </span>
       <span className={`fleet-aircraft-connection fleet-tone--${row.presence.tone}`}>
         <span className="fleet-connection-dot" aria-hidden="true" />{row.presence.label}
@@ -128,11 +131,13 @@ function FleetConsole({ search, operatorId = '', runtimeMode = '', canManageConn
     if (hwId !== null) {
       setSelected(hwId ? [hwId] : []);
       setInspection({ id: hwId });
+    } else if (/^[1-9]\d*$/.test(params.get('camera'))) {
+      setInspection({ id: params.get('camera'), action: 'camera' });
     }
   }, [params]);
   // Older bookmarks can request one read-only preview of the explicitly named scope.
   useEffect(() => {
-    if (params.has('hw_id') || params.get('scope') !== 'needs-sync' || autoRoute.current === search || waiting || hasFeedError) return;
+    if (params.has('hw_id') || params.has('camera') || params.get('scope') !== 'needs-sync' || autoRoute.current === search || waiting || hasFeedError) return;
     const driftIds = rows.filter(row => eligibleSet.has(row.hwId) && row.sync.state === 'drifted').map(row => row.hwId);
     setSelected(driftIds);
     autoRoute.current = search;

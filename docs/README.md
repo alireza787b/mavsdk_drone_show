@@ -37,6 +37,7 @@ workspaces you use in MDS.
 Use these when maintaining an existing installation or changing the ordinary
 public-software setup. They are separate from the first-run tutorials.
 
+- **Optional camera integration** with [PixEagle setup, pairing and MP4 walkthrough](guides/fleet-ops.md#connect-a-pixeagle-camera).
 - **Station:** [Deployment and updates](guides/gcs-deployment-reference.md),
   [authentication, roles and machine tokens](guides/gcs-auth-reference.md),
   [offline recovery and asset migration](guides/station-recovery-reference.md).

@@ -186,6 +186,61 @@ the last orbit. Drag or use the arrow keys to orbit and tilt in 3D. Hold
 Shift to pan. A single drag pans in flat views. Two fingers pan and pinch.
 The wheel and **+** / **−** change scale. **F** fits the displayed positions.
 
+## Watch a camera
+
+On **Board**, **List** or in the aircraft inspector, find the camera beside
+the aircraft name. **Set up** opens [camera pairing in Fleet Ops](fleet-ops.md#connect-a-pixeagle-camera).
+**Check** opens the same aircraft for review. An administrator manages
+pairing. Aircraft without a camera report or saved pairing have no camera
+control.
+
+![Set up beside the camera on H1 in Overview](../assets/operator-overview/pixeagle-camera-setup.png)
+
+Select the video camera icon to watch. Check the aircraft ID and mode in
+the header. Your current MDS sign-in opens one preview at a time and
+**To** stays unchanged. **Close camera** or **Escape** closes the preview.
+A camera picture says nothing about flight readiness.
+
+On a desktop, drag the move handle or focus it and use the arrow keys.
+Choose **Dock camera preview** to put it back above the action rail. On
+smaller screens, it opens docked. A video file shows **Playback** and the transport.
+A current camera feed shows **Live**.
+
+![Overview with a simulated H1 MP4 feed over WebRTC. The PixEagle link opens the paired dashboard.](../assets/operator-overview/pixeagle-camera-preview.png)
+
+The preview uses direct adaptive WebRTC over UDP between the browser and
+PixEagle when the LAN or VPN allows it. HTTPS handles authentication and
+signaling. The WebRTC sender can reduce bitrate, resolution and frame rate on
+a constrained link. If direct video cannot start or stops, the player can
+switch to adaptive JPEG over a secure WebSocket through the station after it
+verifies the same camera. Check the transport beside **Live** or **Playback**.
+
+| What you see | Next step |
+| --- | --- |
+| **Stale frame** | The picture clears while the player waits for fresh video. |
+| **Preview paused while away** or **Ready to retry** | Return to the tab and select **Retry**. Playback waits for your click. |
+| **Camera offline** or **Camera status unavailable** | Wait for the companion heartbeat to return. Then select **Retry**. |
+| **Preview unavailable** | Select **Retry** when the link returns. If the preview stays unavailable, open **Fleet Ops**. |
+| **Check camera access** | Open **Fleet Ops** in the player. Ask an administrator to check the camera and reconnect if needed. |
+
+Select **PixEagle** beside the close button for the full dashboard in a new
+tab. With station sign-in approved, **MDS Viewer · Read-only** uses your MDS
+account. Check the aircraft ID and mode in the PixEagle header. The Viewer
+can download available recordings and model files. **Follower Usable**
+describes tracker output quality. Check **Following** separately.
+Use a PixEagle operator or administrator account for local target or model
+selection. An administrator manages the model catalog. If a PixEagle account
+is already signed in, keep that session or sign out of PixEagle before
+opening the Viewer link again.
+
+![PixEagle shows the moving simulated H1 feed and the MDS Viewer account indicator.](../assets/operator-overview/pixeagle-station-viewer.png)
+
+If the station sign-in is unavailable, choose **Sign in to PixEagle** and use
+your [existing PixEagle account](../assets/operator-overview/pixeagle-sign-in.png).
+Signing out of MDS closes its previews and ends the corresponding PixEagle
+viewer session. Use PixEagle’s own sign-out to close an independent PixEagle
+login.
+
 ## Select command targets
 
 A fresh browser session starts with the **available configured aircraft** selected

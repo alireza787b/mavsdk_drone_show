@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { FaNetworkWired, FaTimes, FaTools } from 'react-icons/fa';
 import DataSettingsPanel from '../../components/DataSettingsStatus';
@@ -7,6 +7,8 @@ import useFetch from '../../hooks/useFetch';
 import useObservationClock from '../../hooks/useObservationClock';
 import { GCS_ROUTE_KEYS, unwrapFleetTelemetryPayload } from '../../services/gcsApiService';
 import AircraftConnectionsDialog from './AircraftConnectionsDialog';
+import { hasCamera } from '../cameraStatus';
+import AircraftCameraSetup from './AircraftCameraSetup';
 import AircraftRecoveryDialog from './AircraftRecoveryDialog';
 import AircraftConfigurationStatus, { configurationEvidenceFromHeartbeat } from './AircraftConfigurationStatus';
 import { telemetryPathLabel } from './telemetryConnection';
@@ -31,7 +33,7 @@ export default function AircraftDetail({ row, inspection, heartbeat, heartbeatEr
     if (canManage && inspection?.action === 'connections') setDialog('connections');
   }, [canManage, inspection]);
   const closeButton = useRef(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const previous = document.activeElement;
     closeButton.current?.focus();
     return () => { if (previous?.isConnected) previous.focus(); };
@@ -54,10 +56,13 @@ export default function AircraftDetail({ row, inspection, heartbeat, heartbeatEr
   ];
   return <aside className="fleet-aircraft-detail" aria-label={`Details for aircraft ${row.posId}`}
     onKeyDown={event => {
-      if (event.key === 'Escape' && !dialog && !event.currentTarget.querySelector('[role="tooltip"]')) onClose();
+      if (event.key === 'Escape' && !dialog && !event.target.closest('[role="dialog"]')
+        && !event.currentTarget.querySelector('[role="tooltip"]')) onClose();
     }}>
     <header><h2>{row.callsign || 'Aircraft ' + row.posId}</h2><button className="fleet-tool-icon" type="button" ref={closeButton} aria-label="Close aircraft details" title="Close details" onClick={onClose}><FaTimes /></button></header>
     <dl>
+      {hasCamera(heartbeat) && <AircraftCameraSetup hwId={row.hwId} name={row.callsign || 'Aircraft ' + row.posId}
+        runtimeMode={canManage ? connectionMode : null} requested={inspection?.action === 'camera' ? inspection : null} />}
       {facts.map(([name, value, detail, tone = '']) => <div key={name}>
         <dt>{name}{detail && <InfoHint hoverable placement="bottom" label={`About ${name.toLowerCase()}`} content={detail} />}</dt>
         <dd data-tone={tone}>{value}

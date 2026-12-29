@@ -7,6 +7,9 @@ import { findCurrentEnrolledCandidate, readAircraftConnections } from '../servic
 import { applyFleetGitSyncResponse, dryRunFleetGitSyncResponse, getFleetGitOperationResponse, GCS_ROUTE_KEYS } from '../services/gcsApiService';
 
 jest.mock('../hooks/useFetch');
+jest.mock('../contexts/AuthContext', () => ({ useAuth: () => ({
+  dashboardAuthEnabled: true, authenticated: true, user: { account_id: 'pilot' }, role: 'operator',
+}) }));
 jest.mock('../services/fleetEnrollmentApiService');
 jest.mock('../services/gcsApiService', () => ({
   ...jest.requireActual('../services/gcsApiService'),
@@ -230,6 +233,35 @@ test('explicit empty selection cannot broaden, and offline or unknown aircraft c
   click('Sync selected');
   await screen.findByText('Review sync');
   expect(dryRunFleetGitSyncResponse).toHaveBeenCalledWith({hw_ids:['22']});
+});
+
+test('the aircraft menu offers Camera only on a reporting aircraft and preserves selection', () => {
+  const values = props();
+  values.heartbeatOverride.heartbeats[1].camera_pairing_available = true;
+  view('/fleet-ops', values);
+  click('Select aircraft');
+  const first = screen.getByRole('checkbox', { name: 'Select aircraft 1' });
+  fireEvent.click(first);
+  fireEvent.contextMenu(btn('Inspect aircraft 1'));
+  expect(screen.queryByRole('menuitem', { name: 'Camera' })).toBeNull();
+  fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
+  fireEvent.contextMenu(btn('Inspect aircraft 2'));
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Camera' }));
+  expect(screen.getByRole('complementary', { name: 'Details for aircraft 2' })).toBeVisible();
+  expect(screen.getByText('An administrator manages camera access.')).toBeVisible();
+  expect(first).toBeChecked();
+  expect(screen.getByRole('checkbox', { name: 'Select aircraft 2' })).not.toBeChecked();
+  expect(dryRunFleetGitSyncResponse).not.toHaveBeenCalled();
+});
+
+test('camera inspection neither selects software targets nor starts a bookmarked sync review', () => {
+  view('/fleet-ops?camera=22&scope=needs-sync&autoplan=1');
+  expect(screen.getByRole('complementary', { name: 'Details for aircraft 2' })).toBeVisible();
+  expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+  click('Select aircraft');
+  expect(btn('Sync selected')).toBeDisabled();
+  expect(dryRunFleetGitSyncResponse).not.toHaveBeenCalled();
+  expect(applyFleetGitSyncResponse).not.toHaveBeenCalled();
 });
 
 test('a missing explicitly named maintenance target stays scoped', () => {

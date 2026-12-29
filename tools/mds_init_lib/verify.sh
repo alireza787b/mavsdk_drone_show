@@ -239,6 +239,10 @@ verify_firewall() {
 
 # Verify services
 verify_service_status() {
+    if [[ "${COMPANION_ACTIVATION:-standalone}" == "pending_pixeagle" ]]; then
+        verify_set_result services "SKIP:Awaiting PixEagle camera-only setup"
+        return 0
+    fi
     if [[ "${SKIP_SERVICES:-false}" == true ]]; then
         verify_set_result services "SKIP:Service installation not requested"
         return 0
