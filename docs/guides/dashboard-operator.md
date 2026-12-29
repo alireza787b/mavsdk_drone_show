@@ -203,8 +203,8 @@ A camera picture says nothing about flight readiness.
 
 On a desktop, drag the move handle or focus it and use the arrow keys.
 Choose **Dock camera preview** to put it back above the action rail. On
-smaller screens, it opens docked. A video file can show a **Recording** badge
-when the camera host sends its source type.
+smaller screens, it opens docked. A **Recording** badge identifies playback
+from a video file. It does not mean MDS started recording.
 
 ![Overview with a simulated H1 MP4 feed over WebRTC. The PixEagle link opens the paired dashboard.](../assets/operator-overview/pixeagle-camera-preview.png)
 
@@ -224,7 +224,9 @@ verifies the same camera. Look for **Live · WebRTC** or **Live · Adaptive JPEG
 
 Select **PixEagle** beside the close button for the full dashboard in a new
 tab. With station sign-in approved, **MDS Viewer · Read-only** uses your MDS
-account. Check the aircraft ID and mode in the PixEagle header. The Viewer can download available recordings and model files.
+account. Check the aircraft ID and mode in the PixEagle header. The Viewer
+can download available recordings and model files. **Follower Usable**
+describes tracker output quality. Check **Following** separately.
 Use a PixEagle operator or administrator account for local target or model
 selection. An administrator manages the model catalog. If a PixEagle account
 is already signed in, keep that session or sign out of PixEagle before

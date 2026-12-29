@@ -229,6 +229,7 @@
 }
 .fleet-aircraft-detail dl > div { align-items: center; padding-block: var(--spacing-xs); min-height: 2rem; }
 .fleet-aircraft-detail dd { margin: 0; text-align: end; overflow-wrap: anywhere; }
+.fleet-aircraft-detail dd > .operator-button { overflow-wrap: normal; }
 .fleet-tool-icon {
   flex: 0 0 38px;
   width: 38px;

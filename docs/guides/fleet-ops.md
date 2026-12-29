@@ -267,8 +267,10 @@ profile. The companion needs its own enrolled MDS machine credential.
 2. Check the aircraft ID and mode. Leave **Advanced → Port** on **Auto**
    unless you configured a different PixEagle HTTPS port. Choose **Connect**.
 3. Choose **Open PixEagle**. Sign in as a PixEagle administrator if asked.
-   Check the station, aircraft and code in both tabs. **Copy code** is optional.
-   If your browser blocks clipboard access, select the code manually.
+   Compare **MDS station** and **PixEagle camera** in both tabs, including
+   the ports. The station should match the MDS tab’s address bar. Check the
+   aircraft ID and six-character code. You do not need to enter the code.
+   **Copy code** is optional.
 4. Choose **Allow camera** only when the details match. If station sign-in is
    offered, this also grants signed-in MDS users PixEagle Viewer access,
    including downloads of available recordings and model files.
@@ -304,6 +306,11 @@ For a dry run, configure PixEagle’s `VIDEO_FILE` source with a local MP4 and t
 | **Camera offline** or **Camera status unavailable** | Check the companion and station connection, then choose **Check again**. |
 | **Access expired** or a new approval is needed | Select **Reconnect**. If a code appears, compare and approve it again. |
 | **Waiting for PixEagle to confirm disconnection** | Bring the original companion online. Reopen **Camera** to check for confirmation. |
+
+To renew working access, choose **Reconnect** once. Wait for
+[**Camera access renewed**](../assets/fleet-ops/pixeagle-camera-renewed.png)
+before returning to **Overview**. If PixEagle requests approval again,
+compare the new details and wait for **Camera connected**.
 
 To end sharing, open **Fleet Ops → ⋯ → Camera**, choose **Disconnect** and
 confirm. **Back** cancels the request before it is sent.

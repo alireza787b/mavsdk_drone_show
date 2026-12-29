@@ -19,7 +19,7 @@ const row = { hwId: '21', posId: '1', auth: unknown, mavlink: unknown, connectiv
   presence: unknown, sync: unknown, boot: unknown, nodeSyncRuntime: unknown };
 const heartbeat = { presence: { heartbeat_recent: true }, camera_pairing_available: true };
 const off = { review: 'a'.repeat(64), state: 'off', preference_revision: null, preference: null, available: true };
-const connected = { review: 'b'.repeat(64), state: 'connected', preference_revision: 3, available: true,
+const connected = { review: 'b'.repeat(64), revision: 1, state: 'connected', preference_revision: 3, available: true,
   preference: { hw_id: 21, enabled: true, https_port: 8443 } };
 const approval = { ...connected, state: 'approve', camera_origin: 'https://camera.example:8443', comparison: 'A592B4' };
 
@@ -84,6 +84,8 @@ test('only watches an open, unfinished setup, then clears the approval link and 
     expect.objectContaining({ headers: { 'X-MDS-CSRF-Token': 'fixture' }, withCredentials: true }));
   expect(screen.getByText('Waiting for approval')).toBeVisible();
   expect(screen.getByText(/Allow camera/)).toBeVisible();
+  expect(screen.getByText('MDS station · ' + origin)).toBeVisible();
+  expect(screen.getByText('PixEagle camera · ' + approval.camera_origin)).toBeVisible();
   expect(button('Copy code')).toBeVisible();
   const link = screen.getByRole('link', { name: 'Open PixEagle' });
   expect(link).toHaveAttribute('href', approval.camera_origin + '/pixeagle/camera-pairing');
@@ -137,16 +139,34 @@ test('corrects the reviewed port and sends the current preference revision', asy
 });
 
 test('renewal preserves the port and review revision, then stops checking when connected', async () => {
-  axios.get.mockResolvedValueOnce({ data: { ...connected, state: 'renew' } }).mockResolvedValueOnce({ data: connected });
+  axios.get.mockResolvedValueOnce({ data: { ...connected, state: 'renew' } })
+    .mockResolvedValueOnce({ data: { ...connected, revision: 2 } });
   axios.post.mockResolvedValueOnce({ data: { ...connected, state: 'verify' } });
   inspect();
   click('Camera');
   await screen.findByText(/renew camera access/);
   click('Reconnect');
-  await screen.findByText(/Camera connected/);
+  await screen.findByText(/Camera access renewed/);
   expect(axios.post).toHaveBeenCalledWith(route, { action: 'reconnect', review: connected.review, expected_revision: 3, https_port: 8443 }, expect.anything());
   await tick(6000);
   expect(axios.get).toHaveBeenCalledTimes(2);
+});
+
+test.each([
+  ['same access', { preference_revision: 4 }, false],
+  ['missing revision', { revision: undefined }, false],
+  ['different camera approval', { review: 'c'.repeat(64), revision: 2 }, false],
+  ['offline camera', { available: false, revision: 2 }, false],
+  ['verified renewal', { revision: 2 }, true],
+])('reconnecting a working camera reports the result for %s', async (_, result, renewed) => {
+  axios.get.mockResolvedValueOnce({ data: connected });
+  axios.post.mockResolvedValueOnce({ data: { ...connected, ...result } });
+  inspect();
+  click('Camera');
+  await screen.findByText(/Camera connected/);
+  await act(async () => click('Reconnect'));
+  expect(Boolean(screen.queryByText(/Camera access renewed/))).toBe(renewed);
+  expect(axios.post).toHaveBeenCalledTimes(1);
 });
 
 test('a lost approval gives Reconnect one action to request a fresh code', async () => {

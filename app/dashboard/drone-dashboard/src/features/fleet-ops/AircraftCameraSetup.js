@@ -62,18 +62,20 @@ function CameraApproval({ origin, code, hwId }) {
     {copy && <span role="status">{copy}</span>}
     <ol>
       <li>Open PixEagle in a new tab. Sign in as an administrator if asked.</li>
-      <li>Choose <b>Allow camera</b> only if H{hwId} and the code match.</li>
+      <li>Choose <b>Allow camera</b> only if both addresses, H{hwId} and the code match.</li>
       <li>Return here and wait for <b>Camera connected</b>.</li>
     </ol>
     <a className="operator-button operator-button--primary" target="_blank" rel="noopener noreferrer"
       href={origin + '/pixeagle/camera-pairing'}>Open PixEagle <FaExternalLinkAlt aria-hidden="true" /></a>
-    <small>{origin}</small>
+    <small>MDS station · {window.location.origin}</small>
+    <small>PixEagle camera · {origin}</small>
   </div>;
 }
 
 function CameraDialog({ hwId, name, runtimeMode, onClose }) {
   const route = '/api/v1/fleet/camera/' + encodeURIComponent(hwId);
   const [status, setStatus] = useState(null);
+  const [renewal, setRenewal] = useState(null);
   const [notice, setNotice] = useState('');
   const [port, setPort] = useState('');
   const [saving, setSaving] = useState(false);
@@ -103,9 +105,12 @@ function CameraDialog({ hwId, name, runtimeMode, onClose }) {
   const canRenew = !offline && ['renew', 'connected', 'reapprove'].includes(state);
   const canRemove = status && !['disconnect', 'unavailable'].includes(state)
     && (status.preference?.enabled || state !== 'off');
+  const renewed = !offline && state === 'connected' && renewal?.review === status.review
+    && Number.isSafeInteger(renewal.revision) && Number.isSafeInteger(status.revision)
+    && status.revision > renewal.revision;
   const message = offline && !['disconnect', 'review_device'].includes(state)
     ? (state === 'off' ? 'Camera off. Aircraft offline.' : 'Camera offline. Check again when the aircraft reconnects.')
-    : messages[state];
+    : renewed ? 'Camera access renewed · View only' : messages[state];
   const validPort = !port || (/^\d{1,5}$/.test(port) && Number(port) > 0 && Number(port) <= 65535);
 
   async function submit(action) {
@@ -114,6 +119,7 @@ function CameraDialog({ hwId, name, runtimeMode, onClose }) {
     const controller = new AbortController();
     request.current = controller;
     setSaving(true);
+    setRenewal(null);
     setNotice('');
     try {
       const { data } = await postGcsResource(route, {
@@ -121,6 +127,9 @@ function CameraDialog({ hwId, name, runtimeMode, onClose }) {
         https_port: action === 'disconnect' || !port ? null : Number(port),
       }, { timeout: 10000, signal: controller.signal });
       if (controller.signal.aborted) return;
+      if (action === 'reconnect' && reviewed.state !== 'reapprove') {
+        setRenewal({ review: reviewed.review, revision: reviewed.revision });
+      }
       setStatus(checkedStatus(data, hwId));
       setPort(String(data.preference?.https_port ?? ''));
     } catch {
@@ -159,7 +168,7 @@ function CameraDialog({ hwId, name, runtimeMode, onClose }) {
       <div ref={statusText} role="status" tabIndex={-1}>{message || 'Checking camera status…'}</div>
       {!offline && state === 'approve' && <CameraApproval key={status.comparison} code={status.comparison}
         hwId={hwId} origin={status.camera_origin} />}
-      {!offline && state === 'connected' && <p>Watch in <Link to="/">Overview</Link>. Reconnect renews access.</p>}
+      {!offline && state === 'connected' && <p>Watch in <Link to="/">Overview</Link>.{!renewed && ' Reconnect renews access.'}</p>}
       {canConnect && <details open={state === 'review_port' || undefined}>
         <summary>Advanced · Port {port || 'Auto'}</summary>
         <p>Leave blank for Auto unless PixEagle uses a custom port.</p>
