@@ -18,6 +18,7 @@ const messages = {
   readback: 'Checking whether PixEagle restored camera access…',
   connected: 'Camera connected · View only',
   disconnect: 'Station access removed. Waiting for the original PixEagle installation to confirm disconnection.',
+  station_in_use: 'Another station is connected. Disconnect there or remove its access in PixEagle, then try again.',
   retrying: 'Checking camera status again…',
   expired: 'Request expired. Connect again for a new code.',
   declined: 'PixEagle declined this request.',
@@ -108,7 +109,7 @@ function CameraDialog({ hwId, name, runtimeMode, onClose }) {
     }
   }, [state, saving, removing]);
 
-  const canConnect = !offline && ['off', 'expired', 'declined', 'review_port'].includes(state);
+  const canConnect = !offline && ['off', 'expired', 'declined', 'review_port', 'station_in_use'].includes(state);
   const canRenew = !offline && ['renew', 'connected', 'reapprove'].includes(state);
   const canRemove = status && !['disconnect', 'unavailable', 'retrying'].includes(state)
     && (status.preference?.enabled || state !== 'off');
@@ -131,7 +132,7 @@ function CameraDialog({ hwId, name, runtimeMode, onClose }) {
     try {
       const { data } = await postGcsResource(route, {
         action, review: reviewed.review, expected_revision: reviewed.preference_revision,
-        https_port: action === 'disconnect' || !port ? null : Number(port),
+        https_port: ['disconnect', 'retire'].includes(action) || !port ? null : Number(port),
       }, { timeout: 10000, signal: controller.signal });
       if (controller.signal.aborted) return;
       if (action === 'reconnect' && reviewed.state !== 'reapprove') {
@@ -151,10 +152,11 @@ function CameraDialog({ hwId, name, runtimeMode, onClose }) {
     }
   }
 
+  const retiring = removing?.state === 'disconnect';
   let label, confirm;
   if (removing) {
-    label = 'Disconnect';
-    confirm = () => submit('disconnect');
+    label = retiring ? 'Retire pairing' : 'Disconnect';
+    confirm = () => submit(retiring ? 'retire' : 'disconnect');
   } else if (canConnect || canRenew) {
     label = canConnect ? 'Connect' : 'Reconnect';
     confirm = () => submit(canConnect ? 'connect' : 'reconnect');
@@ -167,10 +169,12 @@ function CameraDialog({ hwId, name, runtimeMode, onClose }) {
   return <ConfirmDialog open title={'PixEagle · ' + aircraft + ' · ' + runtimeMode.toUpperCase()} appearance="console"
     onCancel={removing ? () => setRemoving(null) : onClose} cancelLabel={removing ? 'Back' : 'Close'}
     onConfirm={confirm} confirmLabel={label} confirmDisabled={!removing && canConnect && !validPort}
-    busy={saving} busyLabel={removing ? 'Disconnecting…' : 'Requesting access…'} tone={removing ? 'danger' : 'neutral'}
+    busy={saving} busyLabel={retiring ? 'Retiring…' : removing ? 'Disconnecting…' : 'Requesting access…'} tone={removing ? 'danger' : 'neutral'}
     message={removing ? <div ref={statusText} tabIndex={-1}>
-      Remove camera access for this station and disable the project preview?
-      This leaves PixEagle and the camera running.
+      {retiring ? <>Retire the old pairing for {aircraft}? Use this only if the original installation is gone.
+        Remote removal remains unconfirmed. A replacement needs new approval.</>
+        : <>Remove camera access for this station and disable the project preview?
+          This leaves PixEagle and the camera running.</>}
     </div> : <>
       {notice && <p role="alert">{notice}</p>}
       <div ref={statusText} role="status" tabIndex={-1}>{message || 'Checking camera status…'}</div>
@@ -188,6 +192,12 @@ function CameraDialog({ hwId, name, runtimeMode, onClose }) {
         </label>
         {!validPort && <div role="alert">Use 1 to 65535 or leave blank for Auto.</div>}
       </details>}
+      {state === 'disconnect' && <details>
+        <summary>Original camera replaced?</summary>
+        <button type="button" className="operator-button operator-button--ghost"
+          disabled={saving} onClick={() => setRemoving(status)}>Retire pairing</button>
+      </details>}
+      {state === 'off' && status.unconfirmed_removal && <p>Removal on a previous camera remains unconfirmed.</p>}
       {canRemove && <button type="button" className="operator-button operator-button--ghost" disabled={saving}
         onClick={() => setRemoving(status)}>Disconnect</button>}
     </>} />;

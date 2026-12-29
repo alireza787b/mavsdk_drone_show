@@ -353,3 +353,32 @@ test('disconnect is visible, requires confirmation, and Back keeps the connectio
   expect(button('Reconnect')).toBeVisible();
   expect(axios.post).not.toHaveBeenCalled();
 });
+
+test('a different station retains access and the receiving station can try a new Connect', async () => {
+  axios.get.mockResolvedValueOnce({ data: { ...connected, state: 'station_in_use' } });
+  axios.post.mockResolvedValueOnce({ data: approval });
+  inspect();
+  click('Camera');
+  await screen.findByText(/Another station is connected/);
+  expect(axios.post).not.toHaveBeenCalled();
+  click('Connect');
+  await screen.findByText('A592B4');
+  expect(axios.post).toHaveBeenCalledTimes(1);
+  expect(axios.post).toHaveBeenCalledWith(route, expect.objectContaining({ action: 'connect' }), expect.anything());
+});
+
+test('retiring a lost camera needs its own review and keeps the unconfirmed removal visible', async () => {
+  axios.get.mockResolvedValueOnce({ data: { ...off, state: 'disconnect' } });
+  axios.post.mockResolvedValueOnce({ data: { ...off, unconfirmed_removal: true } });
+  inspect();
+  click('Camera');
+  fireEvent.click(await screen.findByText('Original camera replaced?'));
+  click('Retire pairing');
+  expect(screen.getByText(/Remote removal remains unconfirmed/)).toBeVisible();
+  expect(axios.post).not.toHaveBeenCalled();
+  click('Retire pairing');
+  await screen.findByText(/Removal on a previous camera remains unconfirmed/);
+  expect(button('Connect')).toBeEnabled();
+  expect(axios.post).toHaveBeenCalledWith(route, { action: 'retire', review: off.review,
+    expected_revision: null, https_port: null }, expect.anything());
+});

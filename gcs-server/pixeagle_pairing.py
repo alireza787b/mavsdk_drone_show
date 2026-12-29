@@ -122,7 +122,10 @@ class CameraStationStore:
             original = json.dumps(records, sort_keys=True) if write else None
             yield records
             if write and json.dumps(records, sort_keys=True) != original:
-                _atomic_write_json(path, {"version": 1, "aircraft": records}, durable=True)
+                updated = {"version": 1, "aircraft": records}
+                if len(json.dumps(updated, indent=2, sort_keys=True).encode()) + 1 > _MAX_BYTES:
+                    raise ValueError("The camera pairing store exceeds its size limit")
+                _atomic_write_json(path, updated, durable=True)
 
     @staticmethod
     def _current(records, scope):
@@ -154,7 +157,13 @@ class CameraStationStore:
                 state = "review_device" if prior else "off"
                 if prior and prior["state"] == "disconnect":
                     state = "disconnect"
-                return {"state": state, "review": review}
+                public = {"state": state, "review": review}
+                if state == "off" and any(
+                    previous["state"] == "retired" and previous["scope"]["runtime_mode"] == scope.runtime_mode
+                    and previous["scope"]["hw_id"] == scope.hw_id for previous in records.values()
+                ):
+                    public["unconfirmed_removal"] = True
+                return public
             public = {"state": row["state"], "revision": row.get("revision"), "review": review}
             if row["state"] == "connected" and row["expires_at"] <= self.clock():
                 public["state"] = "renew"
@@ -170,6 +179,7 @@ class CameraStationStore:
         state = [] if row is None else [
             row["scope"], (row.get("binding") or {}).get("pairing_id"), row["state"] == "disconnect",
             row.get("deadline") if row["state"] == "describe" else None,
+            row.get("refusal_id"),
         ]
         data = json.dumps([scope.authority(), state], sort_keys=True).encode()
         return hashlib.sha256(data).hexdigest()
@@ -183,7 +193,7 @@ class CameraStationStore:
             return frozenset()
         with self._transaction() as records:
             return frozenset(str(row["scope"]["hw_id"]) for row in records.values()
-                             if row["scope"]["runtime_mode"] == runtime_mode)
+                             if row["state"] != "retired" and row["scope"]["runtime_mode"] == runtime_mode)
 
     def preview(self, scope, *, https_port):
         with self._transaction() as records:
@@ -315,6 +325,22 @@ class CameraStationStore:
                 return
             self._disconnect(records, scope, row)
 
+    def retire(self, scope, *, review, actor):
+        """Archive an unreachable binding without claiming its approval was removed."""
+        with self._transaction(write=True) as records:
+            self._require_review(records, scope, review)
+            row = records.get(scope.key)
+            if not row or row["state"] != "disconnect":
+                raise CameraReviewChanged("Review the pending camera disconnection first")
+            # Only the live slot can issue work or accept a receipt. Keep the
+            # original revocation for audit, never for a replacement receiver.
+            key = "retired:" + row["binding"]["pairing_id"]
+            records[key] = {
+                "state": "retired", "scope": row["scope"], "revocation": row["work"],
+                "retired_at": int(self.clock()), "retired_by": actor,
+            }
+            del records[scope.key]
+
     def _disconnect(self, records, scope, row):
         row.pop("secret", None)
         row.pop("sign_in", None)
@@ -377,6 +403,14 @@ class CameraStationStore:
             expected = proposal["expected_revision"]
             if result["operation_id"] != proposal["operation_id"]:
                 raise CameraReviewChanged("The camera operation receipt changed")
+            if result["state"] == "station_in_use":
+                if operation != "stage" or proposal["kind"] != "connect" or result["revision"] != expected:
+                    raise CameraReviewChanged("Unexpected camera station conflict")
+                # The exact proposal was refused before staging. There is no
+                # grant to revoke and the other station retains its approval.
+                records[scope.key] = {"scope": scope.authority(), "state": "station_in_use",
+                                      "refusal_id": proposal["operation_id"]}
+                return None
             if operation == "stage" and proposal["kind"] == "rotate" and result["state"] == "approval_required":
                 # The enrolled companion confirmed that the previous grant is gone.
                 records[scope.key] = {"scope": scope.authority(), "state": "reapprove"}

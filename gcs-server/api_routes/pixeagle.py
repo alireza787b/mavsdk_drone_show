@@ -39,7 +39,7 @@ _NO_STORE = {"Cache-Control": "no-store"}
 
 class CameraAction(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
-    action: Literal["connect", "reconnect", "disconnect"]
+    action: Literal["connect", "reconnect", "disconnect", "retire"]
     expected_revision: int | None = Field(default=None, ge=1)
     review: str = Field(pattern=r"^[a-f0-9]{64}$")
     https_port: int | None = Field(default=None, ge=1, le=65535)
@@ -155,7 +155,7 @@ def _preferences(service, scope):
 
 def _save_preference(service, scope, data, actor):
     revision, rows, current = _preferences(service, scope)
-    desired = {"hw_id": scope.hw_id, "enabled": True} if data.action != "disconnect" else None
+    desired = {"hw_id": scope.hw_id, "enabled": True} if data.action not in {"disconnect", "retire"} else None
     if desired and data.https_port is not None:
         desired["https_port"] = data.https_port
     if current == desired:
@@ -394,7 +394,10 @@ def create_pixeagle_router(deps):
             if status["review"] != data.review:
                 raise CameraReviewChanged("The camera approval changed")
             current_state = status["state"]
-            if data.action == "disconnect":
+            if data.action == "retire":
+                if current_state != "disconnect":
+                    raise CameraReviewChanged("Review the pending camera disconnection first")
+            elif data.action == "disconnect":
                 store.disconnect(scope, review=data.review)
             elif not _available(deps, hw_id):
                 raise HTTPException(409, "The camera companion is unavailable.", headers=_NO_STORE)
@@ -403,7 +406,9 @@ def create_pixeagle_router(deps):
                     and (current_preference or {}).get("https_port") != data.https_port):
                 raise HTTPException(409, "Disconnect the camera before changing its HTTPS port.", headers=_NO_STORE)
             _save_preference(service, scope, data, context["username"])
-            if data.action == "connect" or (data.action == "reconnect" and current_state == "reapprove"):
+            if data.action == "retire":
+                store.retire(scope, review=data.review, actor=context["username"])
+            elif data.action == "connect" or (data.action == "reconnect" and current_state == "reapprove"):
                 store.begin(scope, https_port=data.https_port, review=data.review)
             elif data.action == "reconnect":
                 store.rotate(scope, review=data.review)

@@ -74,7 +74,7 @@ def test_only_interactive_admin_can_connect_and_only_matching_receiver_gets_work
     assert work.json()["request"] == {"version": 1, "operation": "describe"}
 
 
-@pytest.mark.parametrize("recovery", ["ordinary", "reapprove", "disconnect_after_loss", "disconnect_after_rotation"])
+@pytest.mark.parametrize("recovery", ["ordinary", "reapprove", "disconnect_after_loss", "disconnect_after_rotation", "retire"])
 def test_camera_approval_reads_verified_context_and_revokes_locally_first(api, monkeypatch, tmp_path, recovery):
     client = _client(api, monkeypatch, tmp_path)
     browser = _login(client)
@@ -217,6 +217,19 @@ def test_camera_approval_reads_verified_context_and_revokes_locally_first(api, m
     assert "pixcam_" not in (tmp_path / "pixeagle-pairings.json").read_text()
     revoked = next_work()
     assert revoked["request"]["operation"] == "revoke"
+    if recovery == "retire":
+        retire = {"action": "retire", "review": disconnected.json()["review"],
+                  "expected_revision": disconnected.json()["preference_revision"]}
+        assert client.post(CAMERA, headers=machine, json=retire).status_code == 403
+        assert client.post(CAMERA, headers=browser, json={**retire, "review": removal_review}).status_code == 409
+        assert next_work() == revoked
+        retired = client.post(CAMERA, headers=browser, json=retire)
+        assert retired.status_code == 200 and retired.json()["unconfirmed_removal"]
+        assert retired.json()["state"] == "off" and retired.json()["preference"] is None
+        assert client.post(CAMERA, headers=browser, json=retire).status_code == 409
+        assert client.get(CAMERA_RECEIVER_ROUTE, params=api.query, headers=machine).status_code == 204
+        assert client.get(opening, follow_redirects=False).status_code == 409
+        return
     state, revision = ("approval_absent", 1) if recovery == "disconnect_after_loss" else ("revoked", 2)
     if recovery == "disconnect_after_rotation":
         assert revoked["request"]["expected_revision"] == 2
@@ -280,3 +293,81 @@ def test_dashboard_navigation_explains_failed_camera_access(api, monkeypatch, tm
         response = client.get(url)
         assert response.status_code == code
         assert response.json()["detail"] == "private details"
+
+
+def _request_camera(store, scope, instance):
+    store.begin(scope, review=store.inspect(scope)["review"], https_port=None)
+    describe = store.work(scope)
+    store.accept(scope, describe["work_id"], {
+        "instance_id": instance, "camera_origin": "https://camera.test", "revision": 4,
+    })
+    return store.work(scope)
+
+
+def test_refused_station_transfer_requires_exact_unstaged_connect(tmp_path):
+    store = CameraStationStore(tmp_path / "pairings.json")
+    scope = CameraScope(str(uuid4()), ORIGIN, "project", 1, str(uuid4()), "sitl", 1, "token")
+    instance = str(uuid4())
+    stage = _request_camera(store, scope, instance)
+    proposal = stage["request"]["proposal"]
+    receipt = {"operation_id": proposal["operation_id"], "state": "station_in_use", "revision": 4}
+    store.accept(scope, str(uuid4()), receipt)
+    for wrong in ({"operation_id": str(uuid4())}, {"revision": 5}):
+        with pytest.raises(CameraReviewChanged):
+            store.accept(scope, stage["work_id"], {**receipt, **wrong})
+    assert store.work(scope) == stage
+    store.accept(scope, stage["work_id"], receipt)
+    assert store.inspect(scope)["state"] == "station_in_use"
+    assert store.maintain(scope, enabled=True) is None
+    assert "pixcam_" not in store.path.read_text()
+    retry = _request_camera(store, scope, instance)
+    second = retry["request"]["proposal"]
+    assert second["binding"]["pairing_id"] != proposal["binding"]["pairing_id"]
+    assert second["operation_id"] != proposal["operation_id"]
+    store.accept(scope, retry["work_id"], {**receipt, "operation_id": second["operation_id"], "state": "pending"})
+    pending = store.work(scope)
+    with pytest.raises(CameraReviewChanged):
+        store.accept(scope, pending["work_id"], {**receipt, "operation_id": second["operation_id"]})
+    assert store.inspect(scope)["state"] == "approve"
+
+
+@pytest.mark.parametrize("replaced_node", [True, False])
+def test_reviewed_retirement_isolates_original_revocation_from_new_pairing(tmp_path, replaced_node):
+    import json
+
+    store = CameraStationStore(tmp_path / "pairings.json")
+    scope = CameraScope(str(uuid4()), ORIGIN, "project", 1, str(uuid4()), "sitl", 1, "token")
+    old_instance = str(uuid4())
+    stage = _request_camera(store, scope, old_instance)
+    proposal = stage["request"]["proposal"]
+    proof = store.accept(scope, stage["work_id"], {
+        "operation_id": proposal["operation_id"], "state": "approved", "revision": 5,
+    })
+    store.verified(scope, proof["work_id"])
+    assert store.preview(scope, https_port=None)
+    previous = store.inspect(scope)["review"]
+    with pytest.raises(CameraReviewChanged):
+        store.retire(scope, review=previous, actor="admin")
+    current = replace(scope, node_uuid=str(uuid4()), machine_token_id="new") if replaced_node else scope
+    store.disconnect(current, review=store.inspect(current)["review"])
+    revoke = store.work(scope)
+    review = store.inspect(current)["review"]
+    with pytest.raises(CameraReviewChanged):
+        store.retire(current, review=previous, actor="admin")
+    with pytest.raises(CameraReviewChanged):
+        store.retire(replace(current, node_uuid=str(uuid4())), review=review, actor="admin")
+    store.retire(current, review=review, actor="admin")
+    assert store.inspect(current)["unconfirmed_removal"]
+    assert store.work(scope) is None
+    assert store.preview(scope, https_port=None) is None
+    assert not store.known_aircraft("sitl")
+    assert "pixcam_" not in store.path.read_text()
+    archived, = json.loads(store.path.read_text())["aircraft"].values()
+    assert archived["revocation"] == revoke and archived["retired_by"] == "admin"
+    replacement = _request_camera(store, current, str(uuid4()))
+    store.accept(current, revoke["work_id"], {
+        "operation_id": revoke["request"]["operation_id"], "state": "revoked", "revision": 6,
+    })
+    assert store.work(current) == replacement
+    with pytest.raises(CameraReviewChanged):
+        store.retire(current, review=review, actor="admin")

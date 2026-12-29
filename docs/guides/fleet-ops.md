@@ -317,8 +317,11 @@ pre-upgrade ZIP and protected station backup.
 Follow the same disconnection procedure before replacing a board, reinstalling
 PixEagle or rolling back MDS. If the original installation has already gone,
 station access can be removed locally but remote removal may remain unconfirmed.
-A replacement cannot acknowledge the old installation's request. Keep the
-original pairing records for recovery.
+If the original camera is permanently gone, select **Original camera
+replaced?** and review **Retire pairing**. This archives the unresolved
+removal locally and frees the aircraft for a fresh approval. It cannot
+remove access on the old installation. If that device returns, remove
+the old station in PixEagle before putting it back into service.
 
 For a dry run, configure PixEagle’s `VIDEO_FILE` source with a local MP4 and the
 `LOOP` policy. Follow the same pairing steps and check for moving video in
@@ -332,6 +335,7 @@ For a dry run, configure PixEagle’s `VIDEO_FILE` source with a local MP4 and t
 | **Checking camera status again** | MDS retries the status read. It never repeats your change. |
 | **Camera offline** or **Camera status unavailable** | Check the companion and station connection, then choose **Check again**. |
 | **Access expired** or a new approval is needed | Select **Reconnect**. If a code appears, compare and approve it again. |
+| **Another station is connected** | Disconnect on the previous station, or have a PixEagle administrator remove its access on that camera. Select **Connect** for a fresh approval. |
 | **Station access removed** | Bring the original companion online. Reopen **Camera** to check for confirmation. |
 
 To renew working access, choose **Reconnect** once. Wait for
