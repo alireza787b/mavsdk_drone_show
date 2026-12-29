@@ -78,6 +78,7 @@ function CameraApproval({ origin, code, hwId }) {
 function CameraDialog({ hwId, name, runtimeMode, onClose }) {
   const route = '/api/v1/fleet/camera/' + encodeURIComponent(hwId);
   const [status, setStatus] = useState(null);
+  const [approvalReview, setApprovalReview] = useState(null);
   const [renewal, setRenewal] = useState(null);
   const [notice, setNotice] = useState('');
   const [port, setPort] = useState('');
@@ -87,6 +88,9 @@ function CameraDialog({ hwId, name, runtimeMode, onClose }) {
   const statusText = useRef(null);
   const state = status?.state;
   const offline = status?.available === false;
+  useEffect(() => {
+    if (state === 'approve' || state === 'verify') setApprovalReview(status.review);
+  }, [state, status?.review]);
   const load = useCallback(options => fetchGcsResource(route, options), [route]);
   const poll = usePollingResource(load, 2000, route, !saving && !removing && !offline && (!status || state === 'retrying' || unfinished.has(state)));
   useEffect(() => {
@@ -118,9 +122,11 @@ function CameraDialog({ hwId, name, runtimeMode, onClose }) {
   const renewed = !offline && state === 'connected' && renewal?.review === status.review
     && Number.isSafeInteger(renewal.revision) && Number.isSafeInteger(status.revision)
     && status.revision > renewal.revision;
+  const saved = state === 'connected' && !renewed && approvalReview !== status.review;
   const message = offline && !['disconnect', 'review_device'].includes(state)
     ? (state === 'off' ? 'Camera off. Aircraft offline.' : 'Camera offline. Check again when the aircraft reconnects.')
-    : renewed ? 'Camera access renewed · View only' : messages[state];
+    : renewed ? 'Camera access renewed · View only'
+      : saved ? 'Pairing saved · View only' : messages[state];
   const validPort = !port || (/^\d{1,5}$/.test(port) && Number(port) > 0 && Number(port) <= 65535);
 
   async function submit(action) {
@@ -186,7 +192,8 @@ function CameraDialog({ hwId, name, runtimeMode, onClose }) {
       {!offline && state === 'approve' && <CameraApproval key={status.comparison} code={status.comparison}
         hwId={hwId} origin={status.camera_origin} />}
       {!offline && state === 'connected' && <p>
-        In <Link to="/">Overview</Link>, select the camera icon to watch.{!renewed && ' Reconnect renews access.'}
+        In <Link to="/">Overview</Link>, select the camera icon to watch.
+        {saved && ' If access changed, select Reconnect.'}
       </p>}
       {canConnect && <details open={state === 'review_port' || undefined}>
         <summary>Advanced · Port {port || 'Auto'}</summary>

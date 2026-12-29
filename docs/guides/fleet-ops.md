@@ -335,7 +335,8 @@ For a dry run, configure PixEagle’s `VIDEO_FILE` source with a local MP4 and t
 | **Checking camera status again** | MDS retries the status read. It never repeats your change. |
 | **Camera offline** or **Camera status unavailable** | Check the companion and station connection, then choose **Check again**. |
 | **Access expired** or a new approval is needed | Select **Reconnect**. If a code appears, compare and approve it again. |
-| **Another station is connected** | Disconnect on the previous station, or have a PixEagle administrator remove its access on that camera. Select **Connect** for a fresh approval. |
+| **Pairing saved** | The station remembers this camera. Check the preview in **Overview**. If access changed on the camera, select **Reconnect**. |
+| **Another station is connected** | Disconnect on the previous station. If it is lost, select **Review access in PixEagle**. A PixEagle administrator can confirm **Remove station** on the original camera. Return to MDS and select **Connect** for a fresh approval. |
 | **Station access removed** | Bring the original companion online. Reopen **Camera** to check for confirmation. |
 
 To renew working access, choose **Reconnect** once. Wait for

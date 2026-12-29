@@ -196,7 +196,7 @@ test.each([
   axios.post.mockResolvedValueOnce({ data: { ...connected, ...result } });
   inspect();
   click('Camera');
-  await screen.findByText(/Camera connected/);
+  await screen.findByText(/Pairing saved/);
   await act(async () => click('Reconnect'));
   expect(Boolean(screen.queryByText(/Camera access renewed/))).toBe(renewed);
   expect(axios.post).toHaveBeenCalledTimes(1);
@@ -285,10 +285,10 @@ test('a replaced pairing requires another deliberate decision against the new re
   axios.post.mockRejectedValueOnce({ response: { status: 409 } }).mockResolvedValueOnce({ data: replacement });
   inspect();
   click('Camera');
-  await screen.findByText(/Camera connected/);
+  await screen.findByText(/Pairing saved/);
   click('Reconnect');
   await screen.findByText(/Change unconfirmed/);
-  await screen.findByText(/Camera connected/);
+  await screen.findByText(/Pairing saved/);
   expect(axios.post).toHaveBeenCalledTimes(1);
   await act(async () => click('Reconnect'));
   expect(button('Reconnect')).toBeEnabled();
@@ -341,7 +341,9 @@ test('disconnect is visible, requires confirmation, and Back keeps the connectio
   axios.get.mockResolvedValueOnce({ data: connected });
   inspect();
   click('Camera');
-  await screen.findByText(/Camera connected/);
+  await screen.findByText(/Pairing saved/);
+  expect(screen.queryByText(/Camera connected/)).toBeNull();
+  expect(screen.getByText(/If access changed, select Reconnect/)).toBeVisible();
   expect(button('Disconnect')).toBeVisible();
   expect(within(screen.getByRole('dialog')).queryByRole('group', { hidden: true })).not.toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'Overview' })).toHaveAttribute('href', '/');
