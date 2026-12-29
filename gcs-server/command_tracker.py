@@ -1597,7 +1597,9 @@ class CommandTracker(CoordinatedTakeoffTrackerMixin):
                 return {"engage": False, "abort": True,
                         "reason": "Required swarm role stopped or rejected startup: " + ", ".join(failed_targets)}
             if report.sequence <= previous.get("sequence", -1):
-                return {"engage": bool(command.params.get("_swarm_engaged")), "abort": False}
+                # Only an advancing report can receive a new Return target or
+                # extend an owned Hold window through the runtime endpoint.
+                return {"engage": False, "abort": False, "observation_only": True}
             if not previous:
                 member = next((m for m in snapshot["assignments"] if m["hw_id"] == report.hw_id), None)
                 expected_role = "leader" if member and member["follow"] == "0" else "follower"

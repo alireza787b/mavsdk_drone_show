@@ -39,6 +39,7 @@ MACHINE_ENDPOINTS = {
     ("GET", "/api/v1/fleet/camera/receiver"),
     ("POST", "/api/v1/fleet/camera/receiver"),
     ("GET", "/api/v1/config/swarm"),
+    ("GET", "/api/v1/swarm/observation"),
     ("POST", "/api/v1/command-reports/swarm-runtime"),
     ("POST", "/api/v1/command-reports/swarm-recovery"),
     ("GET", "/api/v1/origin/bootstrap"),

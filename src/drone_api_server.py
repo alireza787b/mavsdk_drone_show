@@ -114,6 +114,7 @@ SIDECAR_PROFILE_PROXY_DEFAULTS = {
 # Project imports
 from src.drone_config import DroneConfig
 from src.project_data.native_context import SelectedNativeContext
+from src.swarm_observation import install_observation_route
 from src.constants import NetworkDefaults
 from src.coordinate_utils import latlon_to_ne, get_expected_position_from_trajectory
 from src.command_contract import DroneCommandRequest
@@ -374,6 +375,9 @@ class SwarmCaptureActivity(BaseModel):
 
 
 class SwarmStateResponse(BaseModel):
+    session_id: Optional[str] = None
+    runtime_id: Optional[str] = None
+    applied_revision: Optional[str] = None
     hw_id: int
     node_uuid: Optional[str] = None
     runtime_mode: Optional[Literal['real', 'sitl']] = None
@@ -2500,6 +2504,13 @@ class DroneAPIServer:
                 raise
             except Exception as e:
                 raise HTTPException(status_code=500, detail=f"error_in_get_drone_state: {str(e)}")
+
+        install_observation_route(
+            self.app, str(self._native_context.hw_id) if self._native_context else None,
+            lambda hw: self._native_context.peer_endpoint_policy(int(hw)),
+            lambda: self.params.drone_api_port, sample=self._swarm_stream_sample,
+            serving_identity=self._verified_serving_identity,
+        )
 
         @self.app.get(DRONE_SWARM_STATE_ROUTE, response_model=SwarmStateResponse)
         async def get_swarm_state():

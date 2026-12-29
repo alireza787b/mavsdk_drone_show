@@ -143,6 +143,10 @@ class FollowerMotionController:
         """Suspend formation motion without discarding command continuity."""
         self.formation_guard.reset()
 
+    def brake_horizontal(self) -> None:
+        """Discard the previous horizontal target while retaining velocity shaping."""
+        self._filtered_position_error[:2] = 0.0
+
     def reset_after_offboard_hold(self, *, seed_yaw_deg: float) -> None:
         """Reset to the exact zero setpoint used for a fresh Offboard entry."""
         self.formation_guard.reset()

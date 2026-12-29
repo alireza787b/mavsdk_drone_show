@@ -70,6 +70,8 @@ def build_preview(deps):
             member['readiness_summary'] = state.get('readiness_summary')
             member['readiness_status'] = state.get('readiness_status')
             member['battery_remaining'] = state.get('battery_remaining_percent', state.get('battery_remaining'))
+            for field in ('battery_voltage', 'battery_charge_state', 'battery_fault_bitmask', 'battery_age_ms'):
+                member[field] = state.get(field)
             member['smart_swarm_active'] = state.get('smart_swarm_active')
             member['last_control_command_id'] = state.get('last_control_command_id')
             member['yaw'] = state.get('yaw')
@@ -83,6 +85,7 @@ def build_preview(deps):
             launch = state.get('launch_reference') or {}
             if (isinstance(launch, dict) and launch.get('source') in ('GLOBAL_POSITION_INT', 'HOME_POSITION')
                     and launch.get('flight_id') and launch.get('boot_epoch') and available and member['armed']):
+                member['flight_id'] = launch['flight_id']
                 member['launch_position'] = {key: launch.get(key) for key in ('latitude', 'longitude')}
             if not available:
                 unavailable.append(member["hw_id"])

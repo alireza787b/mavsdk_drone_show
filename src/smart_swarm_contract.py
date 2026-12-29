@@ -1,6 +1,7 @@
 """Shared Smart Swarm topology/session contract, independent of UI and flight I/O."""
 from __future__ import annotations
 
+import math
 import hashlib
 import json
 from typing import Annotated, Literal
@@ -23,8 +24,10 @@ class SwarmLinkObservation(BaseModel):
     state: Literal["fresh", "delayed", "missing"]
     mode: str | None = None
     mode_age_ms: int | None = Field(default=None, ge=0)
-    transport: Literal["ws", "http-fallback"] | None = None
-    connection_path: Literal["preferred", "backup"] | None = None
+    transport: Literal["ws", "http-fallback", "http-relay"] | None = None
+    connection_path: Literal["preferred", "backup", "gcs", "peer"] | None = None
+    relay_hw_id: str | None = Field(default=None, pattern=r"^[1-9][0-9]{0,19}$")
+    path_changed_at_ms: int | None = Field(default=None, gt=0)
     last_accepted_at_ms: int | None = None
     position_age_ms: int | None = Field(default=None, ge=0)
     heading_age_ms: int | None = Field(default=None, ge=0)
@@ -69,6 +72,24 @@ def _optional_observation(value, validate):
 OptionalSwarmLinkObservation = Annotated[SwarmLinkObservation | None, WrapValidator(_optional_observation)]
 
 
+class GroundCapture(BaseModel):
+    """Frozen horizontal edge in the parent frame at ground capture."""
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False, strict=True)
+    capture_id: str = Field(min_length=1, max_length=64)
+    proof: str = Field(default="", max_length=64, pattern=r"^[a-zA-Z0-9_-]*$")
+    follow: str = Field(pattern=r"^[1-9][0-9]*$")
+    frame: Literal["ned", "body"]
+    north_m: float
+    east_m: float
+    heading_deg: float = Field(ge=-360, le=360)
+
+    def matches(self, follow, frame, x, y):
+        yaw = math.radians(self.heading_deg) if frame == "body" else 0
+        return (self.follow == str(follow) and self.frame == frame
+                and math.hypot(self.north_m - (x * math.cos(yaw) - y * math.sin(yaw)),
+                               self.east_m - (x * math.sin(yaw) + y * math.cos(yaw))) < 1e-6)
+
+
 class SwarmMember(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
     hw_id: str
@@ -77,13 +98,28 @@ class SwarmMember(BaseModel):
     offset_y: float = 0
     offset_z: float = 0
     frame: Literal["ned", "body"] = "ned"
+    ground_capture: GroundCapture | None = None
+
+    @model_validator(mode="after")
+    def check_capture(self):
+        if self.ground_capture and not self.ground_capture.matches(
+                self.follow, self.frame, self.offset_x, self.offset_y):
+            raise ValueError("Ground capture no longer matches this assignment")
+        return self
+
+    @model_serializer(mode="wrap")
+    def serialize_compatible(self, handler):
+        row = handler(self)
+        if self.ground_capture is None:
+            row.pop("ground_capture", None)
+        return row
 
 
 def normalize_topology(assignments: list[dict]) -> list[dict]:
     members = [SwarmMember(**{
         "hw_id": str(int(a["hw_id"])), "follow": str(int(a.get("follow", 0))),
         **{k: a.get(k, default) for k, default in (
-            ("offset_x", 0), ("offset_y", 0), ("offset_z", 0), ("frame", "ned"))},
+            ("offset_x", 0), ("offset_y", 0), ("offset_z", 0), ("frame", "ned"), ("ground_capture", None))},
     }).model_dump() for a in assignments]
     by_id = {a["hw_id"]: a for a in members}
     if len(by_id) != len(members) or any(int(k) <= 0 for k in by_id):
@@ -97,6 +133,32 @@ def normalize_topology(assignments: list[dict]) -> list[dict]:
             visited.add(current)
             current = by_id[current]["follow"]
     return sorted(members, key=lambda a: int(a["hw_id"]))
+
+
+def captured_layout(assignments, leader, ids):
+    """Return one coherent ground footprint. Never mix captures or fill gaps with live yaw."""
+    rows = {row["hw_id"]: row for row in normalize_topology(assignments)}
+    leader = str(leader)
+    targets = set(map(str, ids))
+    if leader not in targets or len(targets) < 2 or rows.get(leader, {}).get("follow") != "0":
+        return None
+    positions = {leader: (0.0, 0.0)}
+    capture_id = None
+    for hw in targets:
+        chain = []
+        while hw not in positions:
+            edge = rows.get(hw, {}).get("ground_capture")
+            if not edge or (capture_id and edge["capture_id"] != capture_id):
+                return None
+            capture_id = edge["capture_id"]
+            chain.append((hw, edge))
+            hw = edge["follow"]
+        north, east = positions[hw]
+        for child, edge in reversed(chain):
+            north += edge["north_m"]
+            east += edge["east_m"]
+            positions[child] = (north, east)
+    return {hw: positions[hw] for hw in targets}
 
 
 def topology_revision(assignments: list[dict]) -> str:

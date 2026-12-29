@@ -113,6 +113,12 @@ async def test_wrong_revision_and_replayed_sequence_do_not_replace_role_evidence
     await report('1', sequence=2)
     await report('1', 'failed', sequence=1)
     assert tracker._commands[cid].params['_swarm_runtime']['1']['phase'] == 'ready'
+    assert (await report('2', runtime_id='child'))['engage']
+    assert (await report('2', 'tracking', sequence=3, runtime_id='child'))['engage']
+    for sequence in (2, 3):
+        replay = await report('2', 'holding', sequence=sequence, runtime_id='child')
+        assert not replay['engage'] and not replay['abort']
+    assert tracker._commands[cid].params['_swarm_runtime']['2']['phase'] == 'tracking'
     with pytest.raises(CommandCallbackAuthenticationError):
         await tracker.record_swarm_runtime(SwarmRuntimeReport(
             command_id=cid, hw_id='2', sequence=1, role='follower', follow='1',
@@ -297,3 +303,18 @@ async def test_selected_pair_progress_distinguishes_exclusion_from_missing_repor
     progress = (await tracker.get_status(cid))['progress']
     assert progress['label'] == label
     assert 'Excluded: 3' in progress['message']
+
+
+def test_preview_preserves_battery_observation_without_inventing_a_value():
+    session = snapshot()
+    deps = SimpleNamespace(load_swarm=lambda: [m.model_dump() for m in session.assignments],
+                           telemetry_lock=Lock(), telemetry_data_all_drones={'1': {
+                               'telemetry_timestamp_ms': int(time.time() * 1000),
+                               'battery_remaining_percent': 0, 'battery_voltage': 13.2,
+                               'battery_charge_state': 4, 'battery_fault_bitmask': 0, 'battery_age_ms': 1200,
+                           }}, get_command_tracker=lambda: CommandTracker())
+    members = {member['hw_id']: member for member in build_preview(deps)['clusters'][0]['members']}
+    assert [members['1'][key] for key in ('battery_remaining', 'battery_voltage', 'battery_charge_state',
+                                         'battery_fault_bitmask', 'battery_age_ms')] == [0, 13.2, 4, 0, 1200]
+    assert members['2']['battery_remaining'] is None
+    assert members['2']['battery_voltage'] is None

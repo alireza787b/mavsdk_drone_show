@@ -8,6 +8,7 @@ def recovery_assignment(hw_id, new_leader, assignments, *, strategy="upstream_or
     """Compose NED links when skipping ancestors; never guess missing body yaw."""
     hw_id, new_leader = str(hw_id), str(new_leader)
     result = dict(assignments[hw_id])
+    result.pop("ground_capture", None)
     result['follow'] = int(new_leader)
     if new_leader == '0' or strategy == 'next_hw_id':
         return result

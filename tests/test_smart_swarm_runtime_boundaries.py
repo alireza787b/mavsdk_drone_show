@@ -1863,3 +1863,54 @@ def test_native_follower_mode_is_bound_to_child_and_reentry_deadline():
         assert not swarm_reentry_allowed(context.fileno())
         assert read() is None
     assert read() is None
+
+
+@pytest.mark.parametrize("event", ["aligned", "landing", "lost", "reset", "withheld"])
+async def test_return_projects_fixed_slot_in_existing_follower_then_brakes_for_land(
+    swarm_runtime, monkeypatch, reporting_aircraft, event,
+):
+    from smart_swarm_src.return_alignment import LocalSlot
+    from smart_swarm_src.session_runtime import SwarmSessionRuntime
+
+    r = swarm_runtime
+    entries = r.normalize_topology([
+        dict(hw_id=1), dict(hw_id=2, follow=1, offset_x=5., frame="body", ground_capture={
+            "capture_id": "bundle", "follow": "1", "frame": "body", "heading_deg": 0., "north_m": 5., "east_m": 0.,
+        }),
+    ])
+    parsed = r.parse_swarm_entries(entries)
+    assert r.topology_revision(list(parsed.values())) == r.topology_revision(entries)
+    monkeypatch.setattr(r, "LINK_EVIDENCE", None)
+    monkeypatch.setattr(r, "OFFSETS", {"x": 5., "y": 0., "z": 1.})
+    monkeypatch.setattr(r, "FRAME", "body")
+    monkeypatch.setattr(r.LEDController, "get_instance", staticmethod(Mock))
+    now = time.monotonic()
+    r.OWN_STATE.update(pos_n=3., pos_e=0., pos_d=-6., vel_n=0., vel_e=0., vel_d=0.,
+                       updated_monotonic=now, yaw_deg=90., yaw_updated_monotonic=now)
+    r.LEADER_STATE.update(pos_n=0., pos_e=0., pos_d=-5., vel_n=0., vel_e=1., vel_d=0.,
+                          update_time=now, attitude_update_time=now, yaw=90., stream_seq=1)
+    session = SwarmSessionRuntime(r.Params, logging.getLogger(__name__))
+    session.return_alignment_id = "return"
+    session.return_slot = LocalSlot((5., 0.), (3., 0.), now + 1, r.FORMATION_CONFIG_VERSION, "1", "return", now)
+    if event == "landing":
+        session.return_landing_id = "return"
+        session.return_slot = None
+    elif event == "lost":
+        session.return_slot.expires = now - .1
+    elif event == "reset":
+        r.OWN_STATE["pos_n"] += 3.
+    elif event == "withheld":
+        session.return_slot = None
+    monkeypatch.setattr(r, "RUNTIME_SESSION", session)
+    commands = []
+
+    async def send(command):
+        commands.append(command)
+        raise asyncio.CancelledError()
+
+    await asyncio.wait_for(r.control_loop(types.SimpleNamespace(
+        offboard=types.SimpleNamespace(set_velocity_ned=send))), 1.)
+    assert len(commands) == 1
+    velocity = commands[0]
+    assert velocity.east_m_s == velocity.down_m_s == 0
+    assert velocity.north_m_s > 0 if event == "aligned" else velocity.north_m_s == 0

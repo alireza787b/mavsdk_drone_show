@@ -50,6 +50,14 @@ def horizontal_offset(latitude, longitude, origin_lat, origin_lon):
     return length * math.cos(angle), length * math.sin(angle)
 
 
+def horizontal_destination(north, east, origin_lat, origin_lon):
+    bearing = math.degrees(math.atan2(east, north))
+    lon, lat, _ = _WGS84.fwd(origin_lon, origin_lat, bearing, math.hypot(north, east))
+    if not math.isfinite(lat) or not math.isfinite(lon):
+        raise ValueError("Invalid landing coordinates")
+    return lat, lon
+
+
 def mode_name(state):
     mode = state.get("flight_mode")
     try:

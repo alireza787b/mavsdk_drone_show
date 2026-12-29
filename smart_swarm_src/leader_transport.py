@@ -18,6 +18,7 @@ import aiohttp
 from src.drone_api_routes import DRONE_SWARM_STATE_ROUTE, DRONE_WS_SWARM_STATE_ROUTE
 from src.endpoint_paths import EndpointPaths, EndpointUnavailable, matches_payload, verified_read
 from src.network_address import host_address
+from smart_swarm_src.leader_relay import RelayRecovery
 from smart_swarm_src.path_quality import PathQualityPolicy, compare_paths, motion_frame_key
 
 
@@ -45,7 +46,8 @@ class LeaderStateSupervisor:
 
     def __init__(self, current_target: Callable, target_changed: asyncio.Event,
                  apply_sample: Callable, policy: LeaderTransportPolicy, *, client=None, observe=None,
-                 endpoint_policy=None, validate_sample=None, follower_id=None, use_local_ned=None):
+                 endpoint_policy=None, validate_sample=None, follower_id=None, use_local_ned=None,
+                 relay_session=None, relay_grants=()):
         self.current_target = current_target
         self.target_changed = target_changed
         self.apply_sample = apply_sample
@@ -55,6 +57,8 @@ class LeaderStateSupervisor:
         self.endpoint_policy = endpoint_policy
         self.validate_sample = validate_sample
         self.follower_id = follower_id
+        self.relay_session, self.relay_grants = relay_session, relay_grants
+        self._relay = None
         self.use_local_ned = use_local_ned or (lambda _sample: False)
         self._elective_address = None
         self._stream_address = None
@@ -94,6 +98,10 @@ class LeaderStateSupervisor:
             self._record(target, "retired_process")
             return False
         try:
+            if source == "http-relay":
+                return bool(self._relay and self.apply_sample(data, source))
+            if self._relay and not self._relay.direct_ready(data, address):
+                return False
             accepted = bool(self.apply_sample(data, source))
             if accepted and paths is not None:
                 key = motion_frame_key(data, use_local_ned=bool(self.use_local_ned(data)))
@@ -111,7 +119,10 @@ class LeaderStateSupervisor:
                 paths.accepted(address, now, recheck_after=self.policy.backoff_max)
                 if paths.requested_address == address:
                     paths.requested_address = None
-                if previous != address:
+                from_relay = self._relay and self._relay.via
+                if self._relay:
+                    self._relay.direct_accepted(data)
+                if previous != address or from_relay:
                     self._record(target, "path_" + paths.observation('leader')['path'])
             return accepted
         except (ValueError, TypeError, KeyError, OverflowError):
@@ -376,7 +387,13 @@ class LeaderStateSupervisor:
     async def run(self):
         owned = self.client is None
         if owned:
-            self.client = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=None))
+            # WebSocket upgrades follow redirects unless the request is stopped here.
+            async def reject_redirect(*_):
+                raise aiohttp.ClientConnectionError("Unexpected leader redirect")
+
+            trace = aiohttp.TraceConfig()
+            trace.on_request_redirect.append(reject_redirect)
+            self.client = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=None), trace_configs=[trace])
         previous_target = None
         try:
             while True:
@@ -399,6 +416,13 @@ class LeaderStateSupervisor:
                     continue
                 paths = EndpointPaths(approved) if approved is not None else None
                 tasks = [asyncio.create_task(self._wait_target_changed(target, approved))]
+                self._relay = None
+                if paths and self.policy.http_enabled and self.relay_session and self.validate_sample:
+                    grants = [g for g in self.relay_grants if g.follower == str(self.follower_id)
+                              and g.leader == str(target[1])]
+                    if grants:
+                        self._relay = RelayRecovery(self, target, paths, self.relay_session, grants)
+                        tasks.extend(asyncio.create_task(self._relay.poll(grant)) for grant in grants)
                 if self.policy.stream_enabled:
                     tasks.append(asyncio.create_task(self._watch(target, fallback_needed, paths)))
                 if paths is not None and self.policy.stream_enabled and self.policy.quality_probe_enabled:

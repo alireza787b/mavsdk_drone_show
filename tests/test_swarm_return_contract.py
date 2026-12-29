@@ -225,7 +225,8 @@ async def test_guarded_launch_pm_moves_towards_local_launch_then_releases_once(m
             position_lat=47.000004 if len(drone.offboard.commands) < 2 else 47.0,
             local_position_north=10.0,
             local_position_east=15.0,
-            local_position_down=-4.0,
+            local_position_down=96.0 if drone.offboard.started else -4.0,
+            position_alt=484.,
             yaw=45.0,
             local_position_timestamp_ms=now,
             attitude_timestamp_ms=now,
@@ -249,6 +250,7 @@ async def test_guarded_launch_pm_moves_towards_local_launch_then_releases_once(m
     )
     assert drone.offboard.stopped
     assert drone.offboard.commands[1][1].north_m_s < 0
+    assert all(v.down_m_s == 0 for _, v in drone.offboard.commands)
     move._wait_until_hold_mode.assert_awaited_once()
 
 

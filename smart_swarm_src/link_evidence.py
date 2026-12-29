@@ -36,7 +36,7 @@ class LinkEvidence:
         self.accepted = self.rejected = self.duplicate = self.fallback_attempts = 0
         self.last_rejection = self.last_receipt = self.max_gap_ms = None
         self.last_transport_error = None
-        self.connection_path = None
+        self.connection_path = self.relay_hw_id = self.path_changed_at_ms = None
         self.max_setpoint_send_ms = self.max_setpoint_gap_ms = self.last_setpoint = None
         self.setpoint_count = 0
         self.last_summary_time = None
@@ -58,8 +58,12 @@ class LinkEvidence:
             self.fallback_attempts += 1
         elif reason == "malformed_sample":
             self.sample_rejected(reason)
-        elif reason in {"path_preferred", "path_backup"}:
-            self.connection_path = reason.removeprefix("path_")
+        elif reason in {"path_preferred", "path_backup", "path_gcs"} or reason.startswith("path_peer/"):
+            path, _, peer = reason.removeprefix("path_").partition("/")
+            if (path, peer or None) != (self.connection_path, self.relay_hw_id):
+                self.connection_path, self.relay_hw_id = path, peer or None
+                self.path_changed_at_ms = time.time_ns() // 1_000_000
+                self.last_summary_time = None
         else:
             self.last_transport_error = reason
 
@@ -90,7 +94,8 @@ class LinkEvidence:
             leader_hw_id=str(leader_hw_id) if leader_hw_id else None,
             observed_at_ms=stamp, valid_until_ms=stamp + 2 * LINK_SUMMARY_INTERVAL_SEC * 1000,
             state=state, transport=leader.get("transport"),
-            connection_path=self.connection_path,
+            connection_path=self.connection_path, relay_hw_id=self.relay_hw_id,
+            path_changed_at_ms=self.path_changed_at_ms,
             last_accepted_at_ms=leader.get("received_at_ms"),
             position_age_ms=position_age, heading_age_ms=heading_age,
             own_position_age_ms=_age_ms(now, own.get("updated_monotonic")),

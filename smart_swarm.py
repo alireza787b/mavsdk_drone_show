@@ -49,6 +49,7 @@ from src.project_data.child_context_transport import consume_child_context
 
 NATIVE_CONTEXT = consume_child_context()
 from src.gcs_auth_client import gcs_auth_headers
+from src.swarm_observation import load_grants
 from src.action_safety import (
     observe_authoritative_vehicle_state,
 )
@@ -401,6 +402,7 @@ def apply_leader_state_sample(sample: dict, source: str) -> bool:
     attitude_timestamp_ms = int(sample['attitude_timestamp_ms'])
     heading_advanced = attitude_timestamp_ms > int(LEADER_STATE.get('attitude_timestamp_ms', 0))
     if (motion_source_timestamp_ms < previous_motion_source_timestamp_ms
+            or attitude_timestamp_ms < int(LEADER_STATE.get('attitude_timestamp_ms', 0))
             or not position_advanced and not heading_advanced):
         if LINK_EVIDENCE is not None:
             LINK_EVIDENCE.duplicate += 1
@@ -423,7 +425,11 @@ def apply_leader_state_sample(sample: dict, source: str) -> bool:
 
     previous_seq = int(LEADER_STATE.get('stream_seq', 0) or 0)
     previous_ts_ms = int(LEADER_STATE.get('telemetry_timestamp_ms', 0) or 0)
-    if stream_seq and previous_seq and stream_seq <= previous_seq and telemetry_timestamp_ms <= previous_ts_ms:
+    same_process = sample.get('process_boot_id') and sample['process_boot_id'] == LEADER_STATE.get('process_boot_id')
+    # Native ATTITUDE can advance between position packets without incrementing telemetry_sequence.
+    heading_only = same_process and heading_advanced and not position_advanced and stream_seq == previous_seq
+    if (stream_seq and previous_seq and stream_seq <= previous_seq and not heading_only
+            and (same_process or telemetry_timestamp_ms <= previous_ts_ms)):
         if LINK_EVIDENCE is not None:
             LINK_EVIDENCE.duplicate += 1
         logger.debug(
@@ -446,7 +452,12 @@ def apply_leader_state_sample(sample: dict, source: str) -> bool:
 
     source_time_boot_ms = int(sample.get('source_time_boot_ms', 0) or 0)
     previous_boot_ms = int(LEADER_STATE.get('source_time_boot_ms', 0) or 0)
+    if source == 'http-relay' and (
+            not stream_seq or not previous_seq or not same_process or source_time_boot_ms < previous_boot_ms):
+        return False
     if source_time_boot_ms and previous_boot_ms and source_time_boot_ms < previous_boot_ms:
+        if not (position_advanced and heading_advanced):
+            return False
         logger.warning(
             "Leader PX4 boot clock rolled back from %sms to %sms; resetting estimator state.",
             previous_boot_ms,
@@ -1023,6 +1034,8 @@ def parse_swarm_entries(entries):
                 'offset_z': float(entry["offset_z"]),
                 'frame': str(entry.get("frame", "ned")),
             }
+            if entry.get("ground_capture"):
+                parsed[hw_id]["ground_capture"] = entry["ground_capture"]
         except (KeyError, TypeError, ValueError) as exc:
             logger.error("Invalid swarm entry %s. Error: %s", entry, exc)
     return parsed
@@ -1171,6 +1184,9 @@ async def update_swarm_config_periodically(drone):
                     continue
                 if RECOVERY_OVERRIDE.assignment is not None and str_hw_id in incoming:
                     incoming[str_hw_id] = RECOVERY_OVERRIDE.resolve(incoming[str_hw_id])
+                if (RUNTIME_SESSION and getattr(RUNTIME_SESSION, "return_slot", None)
+                        and incoming != SWARM_CONFIG):
+                    RUNTIME_SESSION.return_slot = None
                 replace_swarm_config(list(incoming.values()), "GCS formation subscription")
 
                 # Grab this drone's new config
@@ -1261,6 +1277,14 @@ async def update_swarm_config_periodically(drone):
 
 async def update_leader_state():
     """Acquire motion independently of the control loop's unchanged safety policy."""
+    def relay_session():
+        if (not RUNTIME_SESSION or not RUNTIME_SESSION.snapshot or not RUNTIME_SESSION.allows_reentry()
+                or (CONTROL_AUTHORITY and CONTROL_AUTHORITY.takeover_reason)
+                or str(SWARM_CONFIG.get(str(HW_ID), {}).get("follow")) != str(LEADER_HW_ID)):
+            return None
+        return (RUNTIME_SESSION.command_id, topology_revision(list(SWARM_CONFIG.values())),
+                RUNTIME_SESSION.runtime_id, FORMATION_CONFIG_VERSION)
+
     supervisor = LeaderStateSupervisor(
         current_leader_stream_target,
         LEADER_STREAM_TARGET_CHANGED,
@@ -1279,6 +1303,8 @@ async def update_leader_state():
         ),
         observe=LINK_EVIDENCE.transport_event if LINK_EVIDENCE is not None else None,
         follower_id=HW_ID, use_local_ned=should_use_local_ned,
+        relay_session=relay_session,
+        relay_grants=load_grants(str(HW_ID)) if NATIVE_CONTEXT is not None else (),
         endpoint_policy=(lambda hw: NATIVE_CONTEXT.peer_endpoint_policy(int(hw))) if NATIVE_CONTEXT is not None else None,
         validate_sample=lambda sample: validate_leader_motion_sample(
             sample, expected_hw_id=LEADER_HW_ID,
@@ -1324,10 +1350,11 @@ async def elect_new_leader():
 
     original = dict(SWARM_CONFIG[str(HW_ID)])
     if failover["action"] == "self_hold":
+        SWARM_CONFIG[str(HW_ID)].pop("ground_capture", None)
         SWARM_CONFIG[str(HW_ID)]['follow'] = 0
         bump_formation_config_version("leader loss self-hold")
         try:
-            await notify_gcs_of_leader_change(0)
+            await notify_gcs_of_leader_change(0, original=original)
         except Exception:
             logger.warning("GCS notify failed for self-promotion during failover.")
         RECOVERY_OVERRIDE.remember(original, SWARM_CONFIG[str(HW_ID)])
@@ -1337,6 +1364,7 @@ async def elect_new_leader():
     new_leader = failover["leader_hw_id"]
     if new_leader is None:
         logger.warning("Failover did not resolve a leader candidate; entering HOLD mode.")
+        SWARM_CONFIG[str(HW_ID)].pop("ground_capture", None)
         SWARM_CONFIG[str(HW_ID)]['follow'] = 0
         bump_formation_config_version("leader loss no safe candidate")
         RECOVERY_OVERRIDE.remember(original, SWARM_CONFIG[str(HW_ID)])
@@ -1363,10 +1391,11 @@ async def elect_new_leader():
         "Leader failover to %s could not be committed; reverting to self-hold for safety.",
         new_leader,
     )
+    SWARM_CONFIG[str(HW_ID)].pop("ground_capture", None)
     SWARM_CONFIG[str(HW_ID)]['follow'] = 0
     bump_formation_config_version("leader failover rejected")
     try:
-        await notify_gcs_of_leader_change(0)
+        await notify_gcs_of_leader_change(0, original=original)
     except Exception:
         logger.warning("GCS notify failed while reverting to self-hold after failover rejection.")
     RECOVERY_OVERRIDE.remember(original, SWARM_CONFIG[str(HW_ID)])
@@ -1376,7 +1405,7 @@ async def elect_new_leader():
 
     
     
-async def notify_gcs_of_leader_change(new_leader_hw_id) -> bool:
+async def notify_gcs_of_leader_change(new_leader_hw_id, *, original=None) -> bool:
     """
     Ask the GCS to validate a session-only recovery assignment.
     Returns True if the GCS accepted the change, False otherwise.
@@ -1390,7 +1419,7 @@ async def notify_gcs_of_leader_change(new_leader_hw_id) -> bool:
             entries = [dict(m) for m in SWARM_CONFIG.values()]
             for entry in entries:
                 if str(entry['hw_id']) == str(HW_ID):
-                    entry['follow'] = int(LEADER_HW_ID or 0)
+                    entry.update(original or {"follow": int(LEADER_HW_ID or 0)})
             await RUNTIME_SESSION.commit_recovery(HW_ID, new_leader_hw_id, topology_revision(entries))
             return True
         except Exception as exc:
@@ -1623,8 +1652,15 @@ async def control_loop(drone: System):
                     or not authority.owns_fresh_offboard()):
                 return False
             if context is not None:
-                expected_authority, expected_target, expected_version, leader, own = context
+                expected_authority, expected_target, expected_version, leader, own, slot = context
                 now = time.monotonic()
+                if not _swarm_reentry_allowed():
+                    return False
+                if slot is not getattr(RUNTIME_SESSION, "return_slot", None):
+                    return False
+                if slot and not slot.current(OWN_STATE, now, FORMATION_CONFIG_VERSION, LEADER_HW_ID, Params):
+                    RUNTIME_SESSION.return_slot = None
+                    return False
                 if (authority is not expected_authority or IS_LEADER
                         or current_leader_stream_target() != expected_target
                         or FORMATION_CONFIG_VERSION != expected_version
@@ -1857,6 +1893,19 @@ async def control_loop(drone: System):
                 own_snapshot['vel_e'],
                 own_snapshot['vel_d'],
             ])
+            slot = getattr(RUNTIME_SESSION, "return_slot", None)
+            braking = False
+            if getattr(RUNTIME_SESSION, "return_alignment_id", None):
+                # Once correction starts the reverse path is unreviewed. Only a
+                # fresh slot or a new Swarm session may restore horizontal motion.
+                if slot and (not slot.current(own_snapshot, current_time, FORMATION_CONFIG_VERSION, LEADER_HW_ID, Params)
+                             or RECOVERY_ENTRY_DEADLINE is not None):
+                    RUNTIME_SESSION.return_slot = slot = None
+                braking = slot is None
+                if braking:
+                    controller.brake_horizontal()
+                desired_n, desired_e = own_position[:2] if braking else slot.target
+                target_velocity[:2] = 0.
             desired_position = np.array([desired_n, desired_e, desired_d])
 
             decision = controller.compute(
@@ -1876,7 +1925,7 @@ async def control_loop(drone: System):
                     return
                 offboard_active = False
                 continue
-            if not await send_decision(decision, context=decision_context):
+            if not await send_decision(decision, context=(*decision_context, slot)):
                 await wait_tick()
                 continue
             send_duration = time.monotonic() - send_started
@@ -1884,6 +1933,8 @@ async def control_loop(drone: System):
             RUNTIME_PHASE = ("tracking_degraded" if decision.confidence < 1.0 else decision.status) if decision.tracking_allowed else "holding"
             RUNTIME_DETAIL = ("Leader data delayed; slowing smoothly"
                               if RUNTIME_PHASE == "tracking_degraded" else decision.detail)
+            if braking:
+                RUNTIME_PHASE, RUNTIME_DETAIL = "acquiring", "Braking while waiting for a confirmed Return target or Land"
             if decision.status != motion_status:
                 log = (
                     logger.warning
@@ -2269,7 +2320,8 @@ async def run_smart_swarm(lifecycle: SmartSwarmRuntimeLifecycle):
                 controller_running=not _follower_task_missing('control_task'),
                 takeover=bool(LEADER_FAILOVER_IN_PROGRESS or (CONTROL_AUTHORITY and CONTROL_AUTHORITY.takeover_reason)),
             )
-            await RUNTIME_SESSION.report(HW_ID, follow, topology_revision(assignments), applied_revision=applied_revision)
+            await RUNTIME_SESSION.report(HW_ID, follow, topology_revision(assignments),
+                                         applied_revision=applied_revision, version=FORMATION_CONFIG_VERSION)
         await asyncio.sleep(1)
 
 

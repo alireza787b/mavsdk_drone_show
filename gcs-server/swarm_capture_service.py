@@ -3,12 +3,14 @@ from __future__ import annotations
 
 import asyncio
 import math
+import hmac
 import time
 import uuid
 
 import navpy
 from fastapi import HTTPException
 
+from src.security.auth import build_auth_service
 from origin_reference import OriginReferenceError, validate_fresh_global_position
 from src.smart_swarm_contract import normalize_topology, resolve_clusters, topology_revision
 from src.px4_flight_modes import decode_px4_custom_mode, describe_px4_custom_mode
@@ -309,6 +311,7 @@ def captured_assignments(draft, observations, cluster_hw_ids, leader_hw_id, fram
     if reroot:
         reroot_members(selected, leader_hw_id)
     for member in selected:
+        member.pop('ground_capture', None)
         hw, parent = str(member['hw_id']), str(member['follow'])
         # Changing an existing root's unused frame would invalidate every sibling at Apply.
         if parent != '0' or reroot:
@@ -332,6 +335,63 @@ def captured_assignments(draft, observations, cluster_hw_ids, leader_hw_id, fram
             if height_mode != 'level' else 0.0))
     normalize_topology(candidate)
     return candidate
+
+
+def edge_proof(hw, edge):
+    """Bind the edge to a native capture, independent of JSON float spelling."""
+    auth = build_auth_service()
+    if not (auth.settings.api_auth_enabled or auth.settings.dashboard_auth_enabled):
+        return ""  # The unauthenticated lab trusts its local station operator.
+    payload = {key: edge[key] for key in ("capture_id", "follow", "frame")}
+    payload["hw_id"] = str(hw)
+    for key in ("north_m", "east_m", "heading_deg"):
+        payload[key] = float(edge[key] or 0).hex()
+    return auth.derive_scoped_secret("ground-capture-v1", payload)
+
+
+def verified_ground_edge(row):
+    edge = row.get("ground_capture")
+    return bool(edge and hmac.compare_digest(edge.get("proof", ""), edge_proof(row["hw_id"], edge)))
+
+
+def new_capture_ids(before, after):
+    previous = {str(row["hw_id"]): row.get("ground_capture") for row in before}
+    ids = set()
+    for row in after:
+        hw = str(row["hw_id"])
+        edge = row.get("ground_capture")
+        if not edge or previous.get(hw) == edge:
+            continue
+        if not verified_ground_edge(row):
+            reject("capture_unverified", "Ground spacing could not be verified. Refresh capture.", hw)
+        ids.add(hw)
+    return ids
+
+
+def _ground_edges(candidate, observations, captured_ids, capture_id):
+    # The editor may reverse a captured link or change its frame without
+    # taking another sample. Only sign those interpretations of this bundle.
+    proofs = {}
+    for row in candidate:
+        hw, parent = str(row["hw_id"]), str(row["follow"])
+        if hw not in captured_ids or parent == "0":
+            continue
+        for child, source in ((hw, parent), (parent, hw)):
+            if child not in captured_ids:
+                continue
+            own, reference = observations[child], observations[source]
+            for frame in ("ned", "body"):
+                heading = reference.get("heading_deg") if frame == "body" else 0.0
+                if heading is None:
+                    continue
+                edge = dict(capture_id=capture_id, follow=source, frame=frame,
+                            north_m=own["north_m"] - reference["north_m"],
+                            east_m=own["east_m"] - reference["east_m"], heading_deg=heading)
+                edge["proof"] = edge_proof(child, edge)
+                proofs[f"{child}/{source}/{frame}"] = edge["proof"]
+                if child == hw and frame == row["frame"]:
+                    row["ground_capture"] = edge
+    return proofs
 
 
 async def capture_preview(deps, request):
@@ -404,7 +464,9 @@ async def capture_preview(deps, request):
     async with configuration_lock(deps):
         if topology_revision(deps.load_swarm() or []) != current_revision:
             reject('capture_revision_conflict', 'The saved formation changed during capture. Review it before retrying.')
-    return {'capture_id': str(uuid.uuid4()), 'captured_at_ms': int(time.time() * 1000),
+    capture_id = str(uuid.uuid4())
+    proofs = _ground_edges(candidate, observations, captured_ids, capture_id) if flight_state == 'grounded' else {}
+    return {'capture_id': capture_id, 'ground_proofs': proofs, 'captured_at_ms': int(time.time() * 1000),
             'revision': current_revision, 'cluster_id': leader, 'assignments': candidate,
             'captured_hw_ids': captured_ids, 'reference_hw_ids': reference_ids, 'unchanged_hw_ids': unchanged_ids,
             'headings': {hw: p['heading_deg'] for hw, p in positions.items() if p['heading_deg'] is not None},

@@ -22,10 +22,11 @@ from schemas import (
     SwarmCapturePreviewResponse,
 )
 from src.smart_swarm_contract import topology_revision
+from src.swarm_observation import install_observation_route
 from src.gcs_api_routes import GCS_WS_SWARM_CONFIG_ROUTE
 from swarm_design_service import formation_status
 from swarm_configuration_guard import configuration_lock
-from swarm_capture_service import capture_preview, inactive_scope, read_inactive_scope, recheck_inactive_scope
+from swarm_capture_service import capture_preview, inactive_scope, new_capture_ids, read_inactive_scope, recheck_inactive_scope
 
 
 def _normalize_swarm_hw_id(value: Any) -> Optional[int]:
@@ -198,6 +199,9 @@ def _apply_swarm_assignment_patch(deps: Any, hw_id: int, data: dict[str, Any], r
             raise HTTPException(status_code=400, detail="frame must be 'ned' or 'body'")
         updated_assignment["frame"] = frame
 
+    if any(updated_assignment.get(key) != existing.get(key)
+           for key in ("follow", "frame", "offset_x", "offset_y")):
+        updated_assignment.pop("ground_capture", None)
     swarm_data[assignment_index] = updated_assignment
     _persist_assignments(deps, swarm_data, existing_swarm)
     deps.log_system_event(
@@ -212,6 +216,11 @@ def create_swarm_router(deps: Any) -> APIRouter:
     router = APIRouter()
     write_lock = asyncio.Lock()
     watch = FormationWatch(lambda: deps.load_swarm())
+
+    install_observation_route(
+        router, "gcs", lambda hw: deps.station_endpoint_policies.snapshot().get(hw),
+        lambda: deps.Params.drone_api_port,
+    )
 
     @router.websocket(GCS_WS_SWARM_CONFIG_ROUTE)
     async def watch_swarm_config(websocket: WebSocket):
@@ -275,7 +284,11 @@ def create_swarm_router(deps: Any) -> APIRouter:
                     detail="Swarm layout changed since this draft was loaded; refresh and review the changes.",
                 )
 
-            protected = inactive_scope(before, swarm_data, payload.require_inactive_hw_ids) if payload.require_inactive_hw_ids else []
+            captured = new_capture_ids(before, swarm_data)
+            if captured and not payload.revision:
+                raise HTTPException(409, "Review the station revision before applying captured spacing.")
+            required = captured | set(payload.require_inactive_hw_ids)
+            protected = inactive_scope(before, swarm_data, required) if required else []
             observations = await read_inactive_scope(deps, protected) if protected else None
 
             deps.log_system_event("💾 Swarm configuration update received", "INFO", "swarm")
