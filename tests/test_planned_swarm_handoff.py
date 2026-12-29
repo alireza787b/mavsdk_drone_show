@@ -20,6 +20,7 @@ from src.control_release_protocol import (
 )
 from src.drone_setup import DroneSetup, RunningMissionProcess
 from src.enums import Mission, State
+from src.mission_process_group import MISSION_PROCESS_ENV
 
 ROOT = Path(__file__).resolve().parents[1]
 pytestmark = pytest.mark.asyncio
@@ -84,6 +85,7 @@ def planned_setup(mission):
 @pytest.mark.parametrize("planned", [Mission.HOLD, Mission.LAND])
 async def test_real_child_waits_for_a_post_decision_mode_then_releases_before_step(tmp_path, planned):
     setup, record, write = planned_setup(planned)
+    record.process_marker = "planned-handoff-test"
     child = await asyncio.create_subprocess_exec(
         sys.executable,
         str(ROOT / "tests/helpers/smart_swarm_signal_harness.py"),
@@ -98,6 +100,7 @@ async def test_real_child_waits_for_a_post_decision_mode_then_releases_before_st
             CONTROL_RELEASE_FD_ENV: str(write),
             CONTROL_RELEASE_COMMAND_ENV: record.command_id,
             CONTROL_RELEASE_OWNER_ENV: record.ownership_token,
+            MISSION_PROCESS_ENV: record.process_marker,
         },
     )
     os.close(write)

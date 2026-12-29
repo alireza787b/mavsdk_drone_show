@@ -33,7 +33,6 @@ import os
 import sqlite3
 import time
 import subprocess
-import socket
 import shutil
 import hashlib
 import threading
@@ -54,6 +53,11 @@ import requests
 import asyncio
 import json
 from src.mavsdk_runtime import udp_listen_url
+from src.mavsdk_api_ownership import ApiMavsdkAccess
+from src.mavsdk_server_ownership import (
+    MavsdkServerBusy, borrow_mavsdk_server, spawn_mavsdk_server, stop_mavsdk_server,
+    verify_configured_sdk_vehicle,
+)
 from mavsdk_grpc.system import System
 from src.px4_preflight_telemetry import Px4PreflightReport, REPORT_KEYS, current_preflight_report
 
@@ -1073,6 +1077,7 @@ class DroneAPIServer:
             error_payload=lambda: {"error": "Swarm state not available", "emitted_at_ms": int(time.time() * 1000)},
         )
         self.last_state_hash = None  # Track state changes
+        self._mavsdk_access = ApiMavsdkAccess()
         self._live_probe_lock = asyncio.Lock()
         self._px4_param_lock = asyncio.Lock()
         self._ulog_lock = asyncio.Lock()
@@ -1336,12 +1341,6 @@ class DroneAPIServer:
         )
         mavlink_port = safe_int(getattr(self.params, "mavsdk_port", 14540), 14540)
         return grpc_port, udp_listen_url(mavlink_port)
-
-    @staticmethod
-    def _port_is_open(port: int, host: str = "127.0.0.1", timeout: float = 0.2) -> bool:
-        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
-            sock.settimeout(timeout)
-            return sock.connect_ex((host, int(port))) == 0
 
     @staticmethod
     def _find_mavsdk_server_binary() -> str:
@@ -1636,50 +1635,58 @@ class DroneAPIServer:
             },
         )
 
-    async def _ensure_live_probe_server(self, grpc_port: int, udp_port: int):
-        """Start a short-lived mavsdk_server only when the local port is idle."""
-        if self._port_is_open(grpc_port):
-            return None, False
+    def _running_sdk_missions(self):
+        setup = getattr(self.drone_config, "drone_setup", None)
+        if setup is None:
+            return setup, ()
+        return setup, tuple(setup.running_processes.values())
 
-        mavsdk_server_path = self._find_mavsdk_server_binary()
-        # Reserve custody before Popen. An uncertain spawn without a process
-        # handle must remain blocked even if a different helper later exits.
-        starting = object()
-        with self._native_admission.lock:
-            if self._native_admission.fenced:
-                raise RuntimeError("Configuration handover in progress")
-            self.native_helper_spawn_attempted = True
-            self._unreaped_probe_helpers.add(starting)
-        process = subprocess.Popen(
-            [mavsdk_server_path, "-p", str(grpc_port), udp_listen_url(udp_port)],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-        )
-        with self._native_admission.lock:
-            self._unreaped_probe_helpers.add(process)
-            self._unreaped_probe_helpers.remove(starting)
-
-        try:
-            deadline = time.monotonic() + safe_float(
-                getattr(self.params, "LIVE_ARMABILITY_PROBE_CONNECT_TIMEOUT_SEC", 5.0),
-                5.0,
+    async def _ensure_live_probe_server(self, grpc_port: int, udp_port: int, *, armability=False):
+        """Use an explicitly granted leader for armability, or own a fresh helper."""
+        setup, missions = self._running_sdk_missions()
+        if missions:
+            grant = setup.leader_mavsdk_grant(missions, grpc_port, udp_port) if armability else None
+            if grant is None:
+                raise MavsdkServerBusy("MAVSDK is in use by an active local mission")
+            server = borrow_mavsdk_server(
+                grpc_port, udp_port, binary=os.path.join(BASE_DIR, "mavsdk_server"),
+                grant=grant, read_only=True,
             )
-            while time.monotonic() < deadline:
-                if process.poll() is not None:
-                    raise RuntimeError("mavsdk_server exited before the probe connection was ready.")
-                if self._port_is_open(grpc_port):
-                    return process, True
-                await asyncio.sleep(0.1)
-            raise TimeoutError("Timed out waiting for temporary mavsdk_server to start.")
+            return server, False
+
+        binary = self._find_mavsdk_server_binary()
+        starting = object()
+
+        def reserve_helper():
+            # A busy listener never reaches Popen. An uncertain spawn must
+            # block handover even if a different helper later exits.
+            with self._native_admission.lock:
+                if self._native_admission.fenced:
+                    raise RuntimeError("Configuration handover in progress")
+                self.native_helper_spawn_attempted = True
+                self._unreaped_probe_helpers.add(starting)
+
+        server = spawn_mavsdk_server(binary, grpc_port, udp_port, before_spawn=reserve_helper)
+        with self._native_admission.lock:
+            self._unreaped_probe_helpers.add(server.process)
+            self._unreaped_probe_helpers.remove(starting)
+        try:
+            timeout = safe_float(getattr(self.params, "LIVE_ARMABILITY_PROBE_CONNECT_TIMEOUT_SEC", 5.0), 5.0)
+            deadline = time.monotonic() + timeout
+            while not server.ready():
+                if time.monotonic() >= deadline:
+                    raise TimeoutError("Timed out verifying the temporary MAVSDK server listeners")
+                await asyncio.sleep(0.05)
+            return server, True
         except BaseException:
-            # Until handoff, this method owns the child even if its await is cancelled.
-            await self._close_live_probe_server(process)
+            await self._close_live_probe_server(server)
             raise
 
-    async def _close_live_probe_server(self, process):
+    async def _close_live_probe_server(self, server):
         """Drain the blocking child wait without abandoning it on cancellation."""
         def close_owned_helper():
-            self._stop_live_probe_server(process)
+            self._stop_live_probe_server(server)
+            process = server.process
             with self._native_admission.lock:
                 if process in self._unreaped_probe_helpers and process.returncode is not None:
                     self._unreaped_probe_helpers.remove(process)
@@ -1697,15 +1704,8 @@ class DroneAPIServer:
             raise
 
     @staticmethod
-    def _stop_live_probe_server(process: Optional[subprocess.Popen]) -> None:
-        if not process or process.poll() is not None:
-            return
-        process.terminate()
-        try:
-            process.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            process.kill()
-            process.wait(timeout=5)
+    def _stop_live_probe_server(server) -> None:
+        stop_mavsdk_server(server, timeout_sec=0.25)
 
     async def _wait_for_mavsdk_connection(self, drone: System) -> None:
         connect_timeout = safe_float(
@@ -1729,6 +1729,12 @@ class DroneAPIServer:
                 if state.is_connected:
                     return
 
+    async def _verify_mavsdk_vehicle(self, drone):
+        await verify_configured_sdk_vehicle(
+            drone, getattr(self.drone_config, "config", None),
+            timeout=safe_float(getattr(self.params, "LIVE_ARMABILITY_PROBE_CONNECT_TIMEOUT_SEC", 5.0), 5.0),
+        )
+
     async def _probe_live_armability(
         self, require_global_position: bool = True, mission_type: int | None = None, *, include_px4_report=False,
     ) -> Dict[str, Any]:
@@ -1743,11 +1749,13 @@ class DroneAPIServer:
         )
 
         try:
-            async with self._live_probe_lock:
+            async def observe():
                 grpc_port, system_address = self._resolve_live_probe_connection()
                 udp_port = safe_int(getattr(self.params, "mavsdk_port", 14540), 14540)
-                mavsdk_server, started_server = await self._ensure_live_probe_server(grpc_port, udp_port)
+                mavsdk_server, started_server = await self._ensure_live_probe_server(grpc_port, udp_port, armability=True)
                 try:
+                    if mavsdk_server is not None:
+                        mavsdk_server.require_ready()
                     drone = System(
                         mavsdk_server_address="127.0.0.1",
                         port=grpc_port,
@@ -1757,6 +1765,9 @@ class DroneAPIServer:
                         timeout=connect_timeout,
                     )
                     await self._wait_for_mavsdk_connection(drone)
+                    await self._verify_mavsdk_vehicle(drone)
+                    if mavsdk_server is not None:
+                        mavsdk_server.require_ready()
                     probe = probe_offboard_armability(
                         drone,
                         require_global_position=require_global_position,
@@ -1764,10 +1775,19 @@ class DroneAPIServer:
                         logger=logger,
                         mission_type=mission_type,
                     )
-                    result = await probe
+                    observed = await probe
+                    if mavsdk_server is not None:
+                        mavsdk_server.require_ready()
+                        if not started_server:
+                            setup, missions = self._running_sdk_missions()
+                            if setup is None or setup.leader_mavsdk_grant(missions, grpc_port, udp_port) != mavsdk_server.grant:
+                                raise MavsdkServerBusy("MAVSDK leader role changed during the preflight observation")
+                    return observed
                 finally:
                     if started_server:
                         await self._close_live_probe_server(mavsdk_server)
+            async with self._live_probe_lock:
+                result = await self._mavsdk_access.run(observe, read_only=True)
             if include_px4_report:
                 observer = getattr(self.drone_config, 'px4_arming_observer', None)
                 mode = self.drone_config.custom_mode
@@ -1850,83 +1870,109 @@ class DroneAPIServer:
                 "probe_error": error_detail,
             }
 
-    async def _with_local_mavsdk_system(self, operation):
+    async def _with_local_mavsdk_system(self, operation, *, read_only=False):
         """Run an async operation against the local PX4 instance over MAVSDK."""
         async with self._px4_param_lock:
-            grpc_port, system_address = self._resolve_live_probe_connection()
-            udp_port = safe_int(getattr(self.params, "mavsdk_port", 14540), 14540)
-            mavsdk_server, started_server = await self._ensure_live_probe_server(grpc_port, udp_port)
+            return await self._mavsdk_access.run(
+                lambda: self._run_local_mavsdk_request(operation), read_only=read_only,
+            )
 
+    async def _run_local_mavsdk_request(self, operation):
+        grpc_port, system_address = self._resolve_live_probe_connection()
+        udp_port = safe_int(getattr(self.params, "mavsdk_port", 14540), 14540)
+        mavsdk_server, started_server = await self._ensure_live_probe_server(grpc_port, udp_port)
+
+        try:
+            if mavsdk_server is not None:
+                mavsdk_server.require_ready()
+            drone = System(
+                mavsdk_server_address="127.0.0.1",
+                port=grpc_port,
+            )
+            await asyncio.wait_for(
+                drone.connect(system_address=system_address),
+                timeout=safe_float(
+                    getattr(self.params, "LIVE_ARMABILITY_PROBE_CONNECT_TIMEOUT_SEC", 5.0),
+                    5.0,
+                ),
+            )
+            await self._wait_for_mavsdk_connection(drone)
+            await self._verify_mavsdk_vehicle(drone)
+            if mavsdk_server is not None:
+                mavsdk_server.require_ready()
+            result = await operation(drone)
+            if mavsdk_server is not None:
+                mavsdk_server.require_ready()
+            return result
+        finally:
+            if started_server:
+                await self._close_live_probe_server(mavsdk_server)
+
+    async def _with_local_ulog_system(self, operation, *, read_only=False):
+        """Run a ULog operation against the local PX4 instance over MAVSDK."""
+        async with self._ulog_lock:
+            return await self._mavsdk_access.run(
+                lambda: self._run_local_ulog_request(operation), read_only=read_only,
+            )
+
+    async def _run_local_ulog_request(self, operation):
+        grpc_port, system_address = self._resolve_live_probe_connection()
+        udp_port = safe_int(getattr(self.params, "mavsdk_port", 14540), 14540)
+        connect_timeout = safe_float(
+            getattr(self.params, "LIVE_ARMABILITY_PROBE_CONNECT_TIMEOUT_SEC", 5.0),
+            5.0,
+        )
+        try:
+            mavsdk_server, started_server = await self._ensure_live_probe_server(
+                grpc_port,
+                udp_port,
+            )
+        except (TimeoutError, asyncio.TimeoutError, ConnectionError, RuntimeError) as exc:
+            raise self._build_ulog_transport_setup_error(
+                exc,
+                stage="mavsdk_server_start",
+                stage_label="starting the node-local MAVSDK server used for ULog access",
+                timeout_seconds=connect_timeout,
+            ) from exc
+
+        try:
             try:
+                if mavsdk_server is not None:
+                    mavsdk_server.require_ready()
                 drone = System(
                     mavsdk_server_address="127.0.0.1",
                     port=grpc_port,
                 )
                 await asyncio.wait_for(
                     drone.connect(system_address=system_address),
-                    timeout=safe_float(
-                        getattr(self.params, "LIVE_ARMABILITY_PROBE_CONNECT_TIMEOUT_SEC", 5.0),
-                        5.0,
-                    ),
-                )
-                await self._wait_for_mavsdk_connection(drone)
-                return await operation(drone)
-            finally:
-                if started_server:
-                    await self._close_live_probe_server(mavsdk_server)
-
-    async def _with_local_ulog_system(self, operation):
-        """Run a ULog operation against the local PX4 instance over MAVSDK."""
-        async with self._ulog_lock:
-            grpc_port, system_address = self._resolve_live_probe_connection()
-            udp_port = safe_int(getattr(self.params, "mavsdk_port", 14540), 14540)
-            connect_timeout = safe_float(
-                getattr(self.params, "LIVE_ARMABILITY_PROBE_CONNECT_TIMEOUT_SEC", 5.0),
-                5.0,
-            )
-            try:
-                mavsdk_server, started_server = await self._ensure_live_probe_server(
-                    grpc_port,
-                    udp_port,
+                    timeout=connect_timeout,
                 )
             except (TimeoutError, asyncio.TimeoutError, ConnectionError, RuntimeError) as exc:
                 raise self._build_ulog_transport_setup_error(
                     exc,
-                    stage="mavsdk_server_start",
-                    stage_label="starting the node-local MAVSDK server used for ULog access",
+                    stage="mavsdk_rpc_connect",
+                    stage_label="opening the node-local MAVSDK RPC channel for ULog access",
                     timeout_seconds=connect_timeout,
                 ) from exc
-
             try:
-                try:
-                    drone = System(
-                        mavsdk_server_address="127.0.0.1",
-                        port=grpc_port,
-                    )
-                    await asyncio.wait_for(
-                        drone.connect(system_address=system_address),
-                        timeout=connect_timeout,
-                    )
-                except (TimeoutError, asyncio.TimeoutError, ConnectionError, RuntimeError) as exc:
-                    raise self._build_ulog_transport_setup_error(
-                        exc,
-                        stage="mavsdk_rpc_connect",
-                        stage_label="opening the node-local MAVSDK RPC channel for ULog access",
-                        timeout_seconds=connect_timeout,
-                    ) from exc
-                try:
-                    await self._wait_for_mavsdk_connection(drone)
-                except (TimeoutError, asyncio.TimeoutError, ConnectionError, RuntimeError) as exc:
-                    raise self._build_ulog_transport_setup_error(
-                        exc,
-                        stage="px4_connection",
-                        stage_label="waiting for the node-local MAVSDK ULog connection to PX4",
-                        timeout_seconds=connect_timeout,
-                    ) from exc
-                return await operation(drone)
-            finally:
-                if started_server:
-                    await self._close_live_probe_server(mavsdk_server)
+                await self._wait_for_mavsdk_connection(drone)
+                await self._verify_mavsdk_vehicle(drone)
+            except (TimeoutError, asyncio.TimeoutError, ConnectionError, RuntimeError) as exc:
+                raise self._build_ulog_transport_setup_error(
+                    exc,
+                    stage="px4_connection",
+                    stage_label="waiting for the node-local MAVSDK ULog connection to PX4",
+                    timeout_seconds=connect_timeout,
+                ) from exc
+            if mavsdk_server is not None:
+                mavsdk_server.require_ready()
+            result = await operation(drone)
+            if mavsdk_server is not None:
+                mavsdk_server.require_ready()
+            return result
+        finally:
+            if started_server:
+                await self._close_live_probe_server(mavsdk_server)
 
     async def _run_ulog_download_job(self, job_id: str) -> None:
         """Complete a queued onboard ULog download in the background."""
@@ -3665,7 +3711,8 @@ class DroneAPIServer:
                     lambda drone: self._px4_param_service.build_snapshot(
                         drone,
                         component_id=request.component_id,
-                    )
+                    ),
+                    read_only=True,
                 )
                 self._px4_param_snapshot_cache = snapshot
                 return snapshot
@@ -3687,7 +3734,8 @@ class DroneAPIServer:
             """Read one PX4 parameter directly from the local vehicle."""
             try:
                 return await self._with_local_mavsdk_system(
-                    lambda drone: self._px4_param_service.get_param_value(drone, name)
+                    lambda drone: self._px4_param_service.get_param_value(drone, name),
+                    read_only=True,
                 )
             except HTTPException:
                 raise
@@ -3756,7 +3804,8 @@ class DroneAPIServer:
                     lambda drone: self._ulog_service.list_entries(
                         drone,
                         pos_id=safe_int(getattr(self.drone_config, "pos_id", None), None),
-                    )
+                    ),
+                    read_only=True,
                 )
             except HTTPException:
                 raise
@@ -3782,7 +3831,7 @@ class DroneAPIServer:
                         int(log_id),
                         OnboardUlogDownloadRequest(pos_id=safe_int(getattr(self.drone_config, "pos_id", None), None)),
                     )
-                return await self._with_local_ulog_system(summarize)
+                return await self._with_local_ulog_system(summarize, read_only=True)
             except UlogServiceError as exc:
                 raise self._ulog_failure_http_exception("summarize_ulog", exc) from exc
             except FileNotFoundError as exc:

@@ -11,6 +11,9 @@ and this project uses simple two-part versioning: `X.Y` (Major.Minor).
 
 ### Fixed
 
+- Verify local MAVSDK server ownership across mission launchers and node API
+  helpers. Leave unrelated listeners running and keep direct recovery able to
+  release API-owned connections.
 - Refresh PX4 parameter snapshots through the existing MAVSDK connection.
   Failed bulk reads surface a refresh error and leave UDP 14569 available for
   an optional local MAVLink service. Older project presets still import.
