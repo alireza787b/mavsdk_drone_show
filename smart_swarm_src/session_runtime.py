@@ -9,6 +9,8 @@ import uuid
 
 import aiohttp
 
+from smart_swarm_src.return_alignment import LocalSlot
+from src.drone_api_routes import DRONE_STATE_ROUTE
 from src.gcs_auth_client import gcs_auth_headers
 from src.gcs_api_routes import GCS_COMMAND_REPORT_CAPABILITY_HEADER
 from src.swarm_runtime_state import publish_swarm_follower_mode, swarm_reentry_allowed
@@ -34,6 +36,9 @@ class SwarmSessionRuntime:
         self.return_observed_until = 0.0
         self.return_rejoin_until = 0.0
         self.return_id = None
+        self.return_slot = None
+        self.return_alignment_id = None
+        self.return_landing_id = None
         self.return_hold_until = 0.0
         self._return_report_sent = -1.0
         self.sequence = 0
@@ -81,7 +86,7 @@ class SwarmSessionRuntime:
             until = sent + remaining / 1000
             self.return_rejoin_until = min(self.return_rejoin_until or until, until)
 
-    async def report(self, hw_id, follow, revision, *, applied_revision=None):
+    async def report(self, hw_id, follow, revision, *, applied_revision=None, version=None):
         if self.snapshot is None:
             return {"engage": True, "abort": False}  # legacy/manual diagnostic runner
         sent = time.monotonic()
@@ -100,6 +105,25 @@ class SwarmSessionRuntime:
                 async with client.post(url, json=payload, headers=headers) as response:
                     response.raise_for_status()
                     result = await response.json()
+                if result.get("return_slot") and self.allows_reentry():
+                    try:
+                        url = f"http://127.0.0.1:{self.params.drone_api_port}{DRONE_STATE_ROUTE}"
+                        async with client.get(url) as local:
+                            local.raise_for_status()
+                            slot = LocalSlot.from_report(result, payload, await local.json(), sent, version, self.params)
+                        if (sent > self._return_report_sent and self.allows_reentry()
+                                and slot.return_id != self.return_landing_id):
+                            self.return_slot = slot
+                            self.return_alignment_id = slot.return_id
+                    except (aiohttp.ClientError, asyncio.TimeoutError, KeyError, TypeError, ValueError) as exc:
+                        if sent > self._return_report_sent:
+                            self.return_slot = None
+                        self.logger.debug("Return target unavailable (%s)", type(exc).__name__)
+                elif sent > self._return_report_sent:
+                    if (self.return_alignment_id and result.get("engage") and not result.get("abort")
+                            and result.get("return_landing_id") == self.return_alignment_id):
+                        self.return_landing_id = self.return_alignment_id
+                    self.return_slot = None
             self.observe_return(result, sent)
             if self.last_report_error:
                 self.logger.info("Swarm session reporting recovered")

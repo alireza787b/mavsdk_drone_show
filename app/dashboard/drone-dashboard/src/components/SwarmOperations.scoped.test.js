@@ -338,7 +338,7 @@ test('released failures get follower-only retry on the existing leader', async (
     report: { phase: hw_id === '1' ? 'active' : 'stopped', received_at_ms: Date.now() },
   }]));
   await mount();
-  fireEvent.click(await screen.findByRole('button', { name: 'Retry followers' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Rejoin' }));
   fireEvent.click(screen.getByRole('button', { name: 'Confirm Rejoin' }));
   await waitFor(() => expect(submitCommandWithLifecycleFeedback).toHaveBeenCalledTimes(1));
   const command = submitCommandWithLifecycleFeedback.mock.calls[0][0];
@@ -352,7 +352,7 @@ test('the previous flight does not turn a verified new launch into an unconfirme
   }]));
   previewMembers = members.map(m => ({ ...m, smart_swarm_active: false, last_control_command_id: 'takeoff' }));
   await mount();
-  expect(screen.getByRole('button', { name: 'H2' })).toHaveAccessibleDescription('Airborne');
+  expect(screen.getByRole('button', { name: 'H2' })).toHaveAccessibleDescription(expect.stringContaining('Airborne'));
   expect(screen.queryByText('Unconfirmed')).toBeNull();
   expect(screen.getByRole('button', { name: 'Start Swarm' })).toBeVisible();
 });
@@ -388,14 +388,15 @@ test('a delayed active flag during acquisition cannot contradict the reporting l
   expect(screen.queryByRole('button', { name: 'Start Swarm' })).not.toBeInTheDocument();
 });
 
-test('a fresh acquiring follower keeps Joining in the primary position', async () => {
+test('one recovering follower keeps Return primary for the active formation', async () => {
   runtimeNodes = Object.fromEntries(members.map(({ hw_id }) => [hw_id, {
     has_session: true, command_id: 'formation', stale: false,
     report: { phase: hw_id === '2' ? 'acquiring' : 'active', received_at_ms: Date.now() },
   }]));
   await mount();
-  expect(screen.getByText('Joining formation')).toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: 'Swarm Return' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Swarm Return' })).toHaveClass('operator-button--primary');
+  expect(screen.getByRole('button', { name: 'H2' })).toHaveAccessibleDescription(expect.stringContaining('Joining'));
+  expect(screen.queryByRole('button', { name: 'Rejoin' })).toBeNull();
 });
 
 test('RTL retains the reduced launch roster while the Takeoff receipt is pending', async () => {
@@ -441,9 +442,10 @@ test('an accepted follower opening its controller cannot be offered a second Sta
   }]));
   previewMembers = members.map(m => ({ ...m, smart_swarm_active: m.hw_id !== '2', last_control_command_id: 'formation' }));
   await mount();
-  expect(screen.getByText('Joining formation')).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Swarm Return' })).toBeVisible();
+  expect(screen.getByRole('button', { name: 'H2' })).toHaveAccessibleDescription(expect.stringContaining('Joining'));
   expect(screen.queryByText('Independent')).toBeNull();
-  expect(screen.queryByRole('button', { name: /Rejoin|Start Swarm/ })).toBeNull();
+  expect(screen.queryByRole('button', { name: /^(Rejoin|Start Swarm)$/ })).toBeNull();
 });
 
 test('one altitude column switches datum without changing the command selection or substituting missing data', async () => {
@@ -537,3 +539,83 @@ test('Other actions opens beside its trigger and closes without sending a comman
   expect(button).toHaveAttribute('aria-expanded', 'false');
   expect(submitCommandWithLifecycleFeedback).not.toHaveBeenCalled();
 });
+
+test('Return stays primary beside a reviewed Rejoin for the interrupted follower only', async () => {
+  setRejoinEvidence();
+  runtimeNodes['1'] = { has_session: true, command_id: 'original', report: { phase: 'active', received_at_ms: Date.now() } };
+  await mount();
+  expect(screen.getByRole('button', { name: 'Swarm Return' })).toHaveClass('operator-button--primary');
+  const rejoin = screen.getByRole('button', { name: 'Rejoin' });
+  expect(rejoin).toHaveClass('operator-button--ghost');
+  fireEvent.click(rejoin);
+  expect(await screen.findByText('Rejoin · H2')).toBeVisible();
+  expect(submitCommandWithLifecycleFeedback).not.toHaveBeenCalled();
+});
+
+test.each([true, false])('failed handoff explains unavailable Rejoin, stale report %s', async stale => {
+  previewMembers = members.map(m => ({ ...m, last_control_command_id: 'flight', smart_swarm_active: m.hw_id !== '3' }));
+  runtimeNodes = Object.fromEntries(members.map(({ hw_id }) => [hw_id, {
+    command_id: 'flight', has_session: true, stale: hw_id === '3' && stale,
+    report: { phase: hw_id === '3' ? 'failed' : 'active', received_at_ms: Date.now() },
+  }]));
+  await mount();
+  expect(screen.getByRole('button', { name: 'Swarm Return' })).toBeEnabled();
+  const status = screen.getByRole('button', { name: 'Rejoin status' });
+  expect(status).toHaveAttribute('data-rejoin-attention', 'true');
+  fireEvent.click(status);
+  expect(await screen.findByRole('dialog', { name: 'Rejoin status' })).toHaveTextContent('H3 · Check mode');
+  fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  const follower = screen.getByRole('button', { name: 'H3' });
+  expect(follower).toHaveAccessibleDescription(expect.stringContaining('Check mode'));
+  fireEvent.click(follower);
+  expect(await screen.findByText(/Rejoin unavailable/)).toBeVisible();
+  expect(submitCommandWithLifecycleFeedback).not.toHaveBeenCalled();
+});
+
+test('Rejoin stays in place and explains a healthy formation without sending Start', async () => {
+  runtimeNodes = Object.fromEntries(members.map(({ hw_id }) => [hw_id, {
+    command_id: 'flight', has_session: true, report: { phase: 'active', received_at_ms: Date.now() },
+  }]));
+  await mount();
+  const status = screen.getByRole('button', { name: 'Rejoin status' });
+  expect(status).toHaveAttribute('data-rejoin-attention', 'false');
+  fireEvent.click(status);
+  expect(await screen.findByRole('dialog', { name: 'Rejoin status' })).toHaveTextContent('All selected followers are following');
+  expect(submitCommandWithLifecycleFeedback).not.toHaveBeenCalled();
+});
+
+function stoppedInHold() {
+  previewMembers = members.map(m => ({ ...m, last_control_command_id: 'flight', smart_swarm_active: m.hw_id !== '3',
+    flight_mode: m.hw_id === '3' ? 0x03040000 : 196608 }));
+  runtimeNodes = Object.fromEntries(members.map(({ hw_id, follow }) => [hw_id, {
+    command_id: 'flight', has_session: true, stale: hw_id === '3',
+    report: { phase: hw_id === '3' ? 'failed' : 'active', revision: 'same', follow,
+      role: hw_id === '1' ? 'leader' : 'follower', received_at_ms: Date.now() },
+  }]));
+}
+
+test('live Hold after a failed handoff offers an explicit new Start for H3 alone', async () => {
+  stoppedInHold();
+  await mount();
+  expect(screen.getByRole('button', { name: 'Swarm Return' })).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Rejoin' }));
+  expect(screen.getByText('Rejoin · H3')).toBeVisible();
+  expect(submitCommandWithLifecycleFeedback).not.toHaveBeenCalled();
+  fireEvent.click(await screen.findByRole('button', { name: 'Confirm Rejoin' }));
+  await waitFor(() => expect(submitCommandWithLifecycleFeedback).toHaveBeenCalledTimes(1));
+  expect(submitCommandWithLifecycleFeedback.mock.calls[0][0].target_drone_ids).toEqual(['3']);
+});
+
+test.each([{ flight_mode: 0x05040000 }, { available: false }, { smart_swarm_active: true },
+  { last_control_command_id: 'newer' }, { landed_state_age_ms: 99999 }])(
+  'a change during Rejoin review cancels a late Hold retry %j', async change => {
+    stoppedInHold();
+    await mount();
+    fireEvent.click(screen.getByRole('button', { name: 'Rejoin' }));
+    const confirm = await screen.findByRole('button', { name: 'Confirm Rejoin' });
+    previewMembers = previewMembers.map(m => m.hw_id === '3' ? { ...m, ...change } : m);
+    fireEvent.click(confirm);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Rejoin targets changed');
+    expect(submitCommandWithLifecycleFeedback).not.toHaveBeenCalled();
+  });

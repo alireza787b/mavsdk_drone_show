@@ -99,6 +99,9 @@ MANUAL_UNSAFE_ROUTE_REASONS: dict[tuple[str, str], tuple[str, ...]] = {
     ("GET", "/api/v1/origin/show-slots"): (
         "project origin picker choices; station show and launch positions have reviewed read tools",
     ),
+    ("GET", "/api/v1/swarm/observation"): (
+        "authenticated leader observations are a companion-only transport contract",
+    ),
     ("GET", "/api/v1/swarm/runtime/preview"): (
         "live runtime preview requires a scoped Smart Swarm operator contract",
     ),

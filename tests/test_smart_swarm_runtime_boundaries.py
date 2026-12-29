@@ -1532,8 +1532,8 @@ async def test_committed_local_supersession_at_offboard_reentry_boundaries(
 
         expect_mode = authority.expect
 
-        def expect(mode_name):
-            accepted = expect_mode(mode_name)
+        def expect(mode_name, **kwargs):
+            accepted = expect_mode(mode_name, **kwargs)
             if accepted and mode_name == "OFFBOARD":
                 asyncio.get_running_loop().call_soon(supersede_at, "before_rpc")
             return accepted
@@ -1639,6 +1639,48 @@ def test_heading_only_progress_keeps_original_position_age(swarm_runtime, monkey
     assert runtime.LEADER_STATE['update_time'] == position_clock
     assert runtime.LEADER_STATE['attitude_update_time'] == 100.2
     assert runtime.LEADER_STATE['yaw'] == 20
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("remaining", [0.027, 0.699, 5.0])
+async def test_auto_rejoin_must_fit_native_confirmation_before_deadline(
+    swarm_runtime, monkeypatch, reporting_aircraft, remaining,
+):
+    runtime = swarm_runtime
+    authority, mode = reporting_aircraft
+    authority.expect("HOLD")
+    mode[0] = "HOLD"
+    authority.update_mode(mode[0], leader=False)
+    authority.update_landed("IN_AIR")
+    now = time.monotonic()
+    monkeypatch.setattr(runtime, "FOLLOWER_MOTION_LEASE", object())
+    monkeypatch.setattr(runtime, "RECOVERY_ENTRY_DEADLINE", now + remaining)
+    monkeypatch.setattr(runtime, "RECOVERY_ENTRY_VERSION", runtime.FORMATION_CONFIG_VERSION)
+    runtime.LEADER_STATE.update(
+        update_time=now, attitude_update_time=now, activity_received_monotonic=now,
+        activity_received_epoch_ms=114900,
+        capture_activity=dict(heartbeat_timestamp_ms=114900, landed_state_timestamp_ms=114900,
+                              is_armed=True, landed_state=2, flight_mode=3 << 16),
+    )
+
+    async def start():
+        mode[0] = "OFFBOARD"
+
+    drone = types.SimpleNamespace(offboard=types.SimpleNamespace(
+        set_velocity_body=AsyncMock(), start=AsyncMock(side_effect=start), stop=AsyncMock()))
+    entered = await runtime.ensure_offboard_active_for_follower(drone, logging.getLogger(), "recovered")
+    assert authority.pending_mode is None
+    if remaining == 5.0:
+        assert entered and authority.owns_fresh_offboard()
+        drone.offboard.start.assert_awaited_once()
+    else:
+        assert not entered
+        drone.offboard.start.assert_not_awaited()
+        drone.offboard.set_velocity_body.assert_not_awaited()
+        receipt = await runtime.execute_failsafe(drone, reason="automatic rejoin deadline expired")
+        assert receipt.completed and receipt.observed_mode == "HOLD"
+        assert not authority.takeover_reason
+    drone.offboard.stop.assert_not_awaited()
 
 
 def test_freshness_after_offboard_wait_does_not_extend_rejoin_deadline(swarm_runtime, monkeypatch):
@@ -1821,3 +1863,54 @@ def test_native_follower_mode_is_bound_to_child_and_reentry_deadline():
         assert not swarm_reentry_allowed(context.fileno())
         assert read() is None
     assert read() is None
+
+
+@pytest.mark.parametrize("event", ["aligned", "landing", "lost", "reset", "withheld"])
+async def test_return_projects_fixed_slot_in_existing_follower_then_brakes_for_land(
+    swarm_runtime, monkeypatch, reporting_aircraft, event,
+):
+    from smart_swarm_src.return_alignment import LocalSlot
+    from smart_swarm_src.session_runtime import SwarmSessionRuntime
+
+    r = swarm_runtime
+    entries = r.normalize_topology([
+        dict(hw_id=1), dict(hw_id=2, follow=1, offset_x=5., frame="body", ground_capture={
+            "capture_id": "bundle", "follow": "1", "frame": "body", "heading_deg": 0., "north_m": 5., "east_m": 0.,
+        }),
+    ])
+    parsed = r.parse_swarm_entries(entries)
+    assert r.topology_revision(list(parsed.values())) == r.topology_revision(entries)
+    monkeypatch.setattr(r, "LINK_EVIDENCE", None)
+    monkeypatch.setattr(r, "OFFSETS", {"x": 5., "y": 0., "z": 1.})
+    monkeypatch.setattr(r, "FRAME", "body")
+    monkeypatch.setattr(r.LEDController, "get_instance", staticmethod(Mock))
+    now = time.monotonic()
+    r.OWN_STATE.update(pos_n=3., pos_e=0., pos_d=-6., vel_n=0., vel_e=0., vel_d=0.,
+                       updated_monotonic=now, yaw_deg=90., yaw_updated_monotonic=now)
+    r.LEADER_STATE.update(pos_n=0., pos_e=0., pos_d=-5., vel_n=0., vel_e=1., vel_d=0.,
+                          update_time=now, attitude_update_time=now, yaw=90., stream_seq=1)
+    session = SwarmSessionRuntime(r.Params, logging.getLogger(__name__))
+    session.return_alignment_id = "return"
+    session.return_slot = LocalSlot((5., 0.), (3., 0.), now + 1, r.FORMATION_CONFIG_VERSION, "1", "return", now)
+    if event == "landing":
+        session.return_landing_id = "return"
+        session.return_slot = None
+    elif event == "lost":
+        session.return_slot.expires = now - .1
+    elif event == "reset":
+        r.OWN_STATE["pos_n"] += 3.
+    elif event == "withheld":
+        session.return_slot = None
+    monkeypatch.setattr(r, "RUNTIME_SESSION", session)
+    commands = []
+
+    async def send(command):
+        commands.append(command)
+        raise asyncio.CancelledError()
+
+    await asyncio.wait_for(r.control_loop(types.SimpleNamespace(
+        offboard=types.SimpleNamespace(set_velocity_ned=send))), 1.)
+    assert len(commands) == 1
+    velocity = commands[0]
+    assert velocity.east_m_s == velocity.down_m_s == 0
+    assert velocity.north_m_s > 0 if event == "aligned" else velocity.north_m_s == 0

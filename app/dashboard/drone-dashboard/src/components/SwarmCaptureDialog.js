@@ -205,7 +205,9 @@ function CaptureCluster({ request, configData, onUse, onClose, scopeControl }) {
       </fieldset>
       </details>
       <small>{settings.frame === 'body'
-        ? 'Forward and Right rotate with each parent’s heading. After yaw, Return can bring followers to different spots.'
+        ? snapshot?.flight_state === 'grounded' && rows.every(row => row.ground_capture)
+          ? 'Followers turn with their leader. Captured layout restores this spacing and direction at Return.'
+          : 'Forward and Right rotate with each parent’s heading. After yaw, Return can bring followers to different spots.'
         : 'North and East stay fixed as each parent turns. Return keeps those directions after yaw.'}</small>
       <small>Use capture changes the draft only.</small>
       </div>

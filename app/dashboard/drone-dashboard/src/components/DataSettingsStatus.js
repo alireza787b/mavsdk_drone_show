@@ -1,11 +1,11 @@
 import { ActionButton } from './ui/ActionButton';
 import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { FaCheckCircle, FaExclamationTriangle, FaQuestionCircle, FaRegClock, FaSyncAlt } from 'react-icons/fa';
+import { FaSlidersH, FaExclamationTriangle, FaQuestionCircle, FaRegClock, FaHourglassHalf, FaSyncAlt } from 'react-icons/fa';
 import { resyncFleetConfigurationResponse } from '../services/gcsApiService';
 import '../styles/DataSettingsStatus.css';
 
-const ICONS = { current: FaCheckCircle, pending: FaSyncAlt, review: FaExclamationTriangle, last_seen: FaRegClock };
+const ICONS = { current: FaSlidersH, pending: FaHourglassHalf, review: FaExclamationTriangle, last_seen: FaRegClock };
 
 export function DataSettingsBadge({ status, compact = false }) {
   const Icon = ICONS[status.state] || FaQuestionCircle;

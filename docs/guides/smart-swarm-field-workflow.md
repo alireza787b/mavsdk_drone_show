@@ -162,9 +162,8 @@ follow the visible Height choice; estimated height differences are copied when
 Current is selected, including the automatic settled-airborne selection.
 With **Geographic**, North and East spacing stays fixed when the parent
 turns. With **Leader-relative**, Forward and Right rotate with each parent’s
-heading. After a yaw change, Swarm Return can bring the leader back over its
-launch point while followers finish over different spots. Review the heading
-and spacing before starting.
+heading. A verified ground capture can preserve the captured landing layout
+for Swarm Return. Review the heading and projected spacing before starting.
 
 Capture requires the selected aircraft and their upstream references. It never
 silently stops a running controller. If following is running, use
@@ -208,7 +207,7 @@ delayed**. Leave it visible. No reconnection is needed for this pair.
 | --- | --- | --- |
 | Launch or start | **Takeoff** or **Start Swarm** | The reviewed pair |
 | Pause the pair | **⋯ → Stop following** or **Hold selection** | The pair in **To** |
-| Recover a failed join | **Retry followers** or **Rejoin** | Only the eligible followers named in the review |
+| Recover a failed join | **Rejoin** | Only the eligible followers named in the review |
 | Return together | **Return** | The selected leader and follower |
 | Land or return independently | **Land here** or **RTL** | The reviewed selection |
 | Stop the entire cluster | **Hold all** | Everyone in that cluster, including the third aircraft |
@@ -218,8 +217,10 @@ their controller. Check their status separately. An omitted follower can
 remain in motion and will not receive the pair’s Land. Only a selected
 follower can trigger the Return wait for a missing follower.
 
-A warning does not add a recipient. For a delayed preview, **Use last preview**
-is available on Takeoff and Start. If an outcome is unknown, check the
+A warning does not add a recipient. When the station preview is delayed, the
+Takeoff and Start reviews offer **Skip station refresh for this attempt** with
+the preview age. Changing the Takeoff selection clears that choice. Checking it
+sends no command; the aircraft checks remain in effect. If an outcome is unknown, check the
 original request in Activity. Review a new selection before retrying only
 the affected aircraft. An unavailable leader needed by a selected follower
 is a dependency. If a formation cannot be verified, the operator can still
@@ -351,6 +352,16 @@ remain authoritative. See [PX4 estimator documentation](https://docs.px4.io/main
 
 ![Synthetic example of height observations and a stopped return](../assets/smart-swarm/height-advisory-1440.png)
 
+## Check the leader path
+
+Open the follower's link details. **Leader path** identifies the last accepted
+source path. Check **Position age**, **Heading age** and the sample time
+together. A backup address still connects directly to the leader. A station
+or peer relay forwards observations only. The path describes MDS traffic
+and cannot identify which radio or internal NetBird route carried it.
+[Optional relay setup](../features/smart-swarm.md#optional-leader-observation-relay)
+requires separate local credentials.
+
 ## Automatic rejoin after leader-data loss
 
 By default, the follower requests protective Hold after 5 seconds without usable
@@ -373,8 +384,11 @@ original Rejoin command.
 
 The main action changes from **Takeoff** to **Start Swarm** once the chosen
 aircraft are airborne. **Return** appears when the formation is active.
-Rejoin is offered for interrupted followers while their leader remains in an
-ongoing flight context. Confirmed landing restores Takeoff.
+**Rejoin** stays beside **Return** during formation flight. Select it to
+see follower status or review an eligible retry. After a failed handoff,
+the aircraft must report an inactive session and airborne PX4 Hold with
+the same assignment and an active leader. Confirm the named followers.
+A link returning by itself never sends a new Start. Confirmed landing restores Takeoff.
 Missing observations alone do not turn an ongoing flight into a ground setup.
 The inspector still shows current observation availability. Pending command and
 Return receipts stay accessible for checking, even if the current job is missing.
@@ -419,9 +433,11 @@ Land. Vertical spacing and simultaneous touchdown are not guaranteed.
 2. Choose **Return** to open **Swarm Return**. Compare the projected landing points with launch circles.
    **At launch mark** describes where an aircraft is expected to land. Its current
    distance from home can be different after Jog. Check any
-   **Review advisories**. Clear the whole formation’s path and landing area.
-   The leader flies horizontally to its recorded launch point, keeping its
-   current altitude and heading. Followers keep tracking their offsets.
+   **Review advisories**. When available, **Land in** offers **Captured layout**
+   from the approved ground capture and **Current formation**. Review the
+   projection for the chosen layout and clear the whole path and landing area.
+   The leader flies horizontally to its recorded launch point at current
+   altitude. Followers align to the reviewed landing slots.
 3. Choose **Start Swarm Return** and watch **Going home → Settling → Landing → Landed**.
    The leader holds over launch for two seconds of stable observations. If it has
    reached the pad but remains unsettled after five seconds, or if a follower
@@ -435,7 +451,11 @@ Land. Vertical spacing and simultaneous touchdown are not guaranteed.
 5. Check **Aircraft details** for ground and disarm confirmation. Missing
    authority or missing reports can leave aircraft unconfirmed. A failure
    does not request automatic RTL. **Cancel remaining** stops future steps.
-   Commands already issued continue.
+   Commands already issued continue. Once fixed-slot alignment starts, a
+   follower losing its target brakes horizontally. It needs a fresh target
+   to resume alignment. Cancelling leaves it braking instead of sending it
+   back across the formation. Check the aircraft and use direct recovery
+   or a newly reviewed Start as appropriate.
 
 ![Projected landings after a 60-degree turn using Geographic spacing in SITL](../assets/smart-swarm/projected-landings.png)
 

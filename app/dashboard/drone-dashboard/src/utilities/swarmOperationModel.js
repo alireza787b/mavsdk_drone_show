@@ -9,10 +9,10 @@ export function primarySwarmAction({
   if (returning) return 'return';
   if (takeoffProgress) return 'takeoffProgress';
   if (pendingStart) return 'start';
-  if (progress) return 'progress';
+  if (progress && !(progress === 'Joining' && canReturn)) return 'progress';
   if (!canCommand) return 'select';
-  if (rejoining) return 'start';
   if (canReturn) return 'return';
+  if (rejoining) return 'start';
   if (!flightStates.includes('airborne')) return 'takeoff';
   if (flightStates.includes('grounded')) return 'select';
   return allFollowing ? 'following' : 'start';

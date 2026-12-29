@@ -671,3 +671,62 @@ async def test_capture_http_response_retains_unchanged_custom_fields_and_scope(m
     assert response.status_code == 200
     assert response.json()['assignments'][3] == deps.load_swarm()[3]
     assert response.json()['unchanged_hw_ids'] == ['4']
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('frame', ['ned', 'body'])
+async def test_ground_layout_survives_station_and_session_round_trip(monkeypatch, frame):
+    from src.project_data.resources import validate_resource
+    from src.smart_swarm_contract import SmartSwarmSession, captured_layout
+
+    def grounded(records, index):
+        for record in records.values():
+            record['sample']['capture_activity'].update(is_armed=False, landed_state=1)
+
+    deps, _, _ = _deps(monkeypatch, mutate=grounded)
+    preview = await capture_preview(deps, _request(deps, frame=frame, leader_hw_id='3'))
+    ids = ['1', '2', '3', '4']
+    rows = [row for row in preview['assignments'] if str(row['hw_id']) in ids]
+    station = validate_resource('swarm', rows)
+    session = SmartSwarmSession(revision=topology_revision(rows), assignments=station, expected_hw_ids=ids)
+    saved = session.model_dump()['assignments']
+    assert station == saved
+    layout = captured_layout(saved, '3', ids)
+    for hw, position in layout.items():
+        obs = preview['observations']
+        assert position == pytest.approx(tuple(obs[hw][k] - obs['3'][k] for k in ('north_m', 'east_m')))
+    assert captured_layout(saved, '3', ['3', '4']) == {hw: layout[hw] for hw in ['3', '4']}
+    original = topology_revision(saved)
+    saved[0]['ground_capture']['capture_id'] = 'another-ground-capture'
+    assert captured_layout(saved, '3', ids) is None
+    assert topology_revision(saved) != original
+    saved[0]['offset_x'] += 1
+    with pytest.raises(ValueError, match='Ground capture'):
+        validate_resource('swarm', saved)
+    del saved[0]['ground_capture']
+    assert captured_layout(saved, '3', ids) is None
+    assert captured_layout(saved, '3', ['3', '2']) is not None
+
+
+@pytest.mark.asyncio
+async def test_auth_ground_proof_rejects_relabelled_or_invented_spacing(tmp_path, monkeypatch):
+    from swarm_capture_service import new_capture_ids, verified_ground_edge
+    monkeypatch.setenv('MDS_API_AUTH_ENABLED', 'true')
+    monkeypatch.setenv('MDS_AUTH_SESSION_SECRET_FILE', str(tmp_path / 'auth' / 'secret'))
+
+    def grounded(records, index):
+        for record in records.values():
+            record['sample']['capture_activity'].update(is_armed=False, landed_state=1)
+
+    deps, _, _ = _deps(monkeypatch, mutate=grounded)
+    preview = await capture_preview(deps, _request(deps, frame='body', leader_hw_id='3'))
+    rows = preview['assignments']
+    assert new_capture_ids(deps.load_swarm(), rows) == {'1', '2', '4'}
+    assert not new_capture_ids(rows, rows)
+    first = rows[0]
+    assert verified_ground_edge(first)
+    assert not verified_ground_edge(dict(first, hw_id=7))
+    first['ground_capture']['north_m'] += 1
+    with pytest.raises(HTTPException) as exc:
+        new_capture_ids(deps.load_swarm(), rows)
+    assert exc.value.detail['code'] == 'capture_unverified'

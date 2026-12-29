@@ -48,7 +48,7 @@ test.each(['preferred', 'backup'])('the open inspector identifies the reported %
 
 test('older observations do not imply a known leader address path', () => {
   render(<LeaderLinkDetails follow="1" observation={follower.link_observation} />);
-  expect(screen.queryByText('Leader path')).not.toBeInTheDocument();
+  expect(screen.getByText('Leader path').nextSibling).toHaveTextContent('Unknown');
 });
 
 
@@ -74,4 +74,13 @@ test('a confirmed native change clears the holding explanation inside link grace
   view.rerender(<LeaderLinkDetails follow="1" observation={{ state: 'unknown' }} holding={false} />);
   expect(screen.getByText('Receiving updates')).toBeInTheDocument();
   expect(screen.queryByText(/Following has not resumed/)).not.toBeInTheDocument();
+});
+
+
+test('relay route identifies its accepted source and age without inferring an unknown path', () => {
+  render(<LeaderLinkDetails follow="1" observation={{ ...follower.link_observation, transport: 'http-relay',
+    connection_path: 'peer', relay_hw_id: '3', observed_at_ms: 10000, path_changed_at_ms: 7500 }} />);
+  expect(screen.getByText('HTTP relay')).toBeVisible();
+  expect(screen.getByText('Peer relay · H3')).toBeVisible();
+  expect(screen.getByText('Path age at sample').nextSibling).toHaveTextContent('2.5 s');
 });

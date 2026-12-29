@@ -116,6 +116,7 @@ class LaunchObserver:
         self.last_disarmed_boot_ms = 0
         self.first_armed_boot_ms = self.pending_arm = None
         self.ground = deque()
+        self.arm_fix = self.arm_home = self.home_usec = self.motion_ms = None
         self.next_request = 0
 
     def snapshot(self):
@@ -145,20 +146,31 @@ class LaunchObserver:
             if self.armed and not config.is_armed:
                 self.ground.clear()
                 self.anchor = None
+            if config.is_armed and self.armed is False and self.state == 1 and self.ground:
+                if (now - self.position <= POSITION_AGE
+                        and now - min(self.landed, self.gps, self.heartbeat) <= MAX_GAP
+                        and self.boot_ms - self.ground[-1]['source_time_boot_ms'] <= POSITION_AGE * 1000):
+                    self.arm_fix = self.ground[-1]
+                    self._observe_arm_home()
             self.heartbeat, self.armed = now, config.is_armed
             if not self.armed:
+                self.arm_fix = self.arm_home = None
                 self.last_disarmed_boot_ms = self.boot_ms or 0
                 self.first_armed_boot_ms = None
                 self._expire()
         elif kind == 'EXTENDED_SYS_STATE':
-            if self.state == 1 and config.landed_state in (2, 3) and self.ground:
+            if self.state == 1 and config.landed_state in (2, 3):
+                recent_ground = self.ground and self.boot_ms - self.ground[-1]['source_time_boot_ms'] <= MAX_GAP * 1000
                 if (now - min(self.heartbeat, self.landed, self.gps) <= MAX_GAP
-                        and now - self.position <= POSITION_AGE
-                        and self.boot_ms - self.ground[-1]['source_time_boot_ms'] <= MAX_GAP * 1000):
+                        and now - self.position <= POSITION_AGE and (self.arm_home or recent_ground)):
                     self.transition = (self.boot_ms, config.landed_state_timestamp_ms)
                 else:
+                    LOG.warning("No current launch for %s (ground=%s, home=%s, position age=%.2fs, state age=%.2fs)",
+                                self.owner['hw_id'], bool(recent_ground), bool(self.arm_home),
+                                now - self.position, now - self.landed)
                     self.ground.clear()
             if config.landed_state == 1 and self.state != 1:
+                self.arm_home = self.arm_fix = None
                 self.anchor = None
                 self.ground.clear()
             self.landed, self.state = now, config.landed_state
@@ -170,9 +182,13 @@ class LaunchObserver:
         elif kind == 'HOME_POSITION':
             self.home = _coordinate(msg.latitude, msg.longitude, msg.altitude, int(time.time() * 1000))
             self.home_at = now
+            self.home_usec = getattr(msg, 'time_usec', None)
+            if self.state == 1:
+                self._observe_arm_home()
         elif kind == 'GPS_RAW_INT':
             self.gps = now if config.gps_fix_type in (3, 4, 5, 6) else -math.inf
             if self.gps != now and self.state == 1:
+                self.arm_home = self.arm_fix = None
                 self.anchor = None
                 self.ground.clear()
         elif kind == 'GLOBAL_POSITION_INT':
@@ -187,7 +203,8 @@ class LaunchObserver:
         if kind == 'FLIGHT_INFORMATION':
             self._confirm(msg, source, now)
         elif (kind == 'EXTENDED_SYS_STATE' and self.state in (2, 3) and self.transition and not self.verified
-              and self.pending_arm is None and self.boot_ms > self.transition[0]):
+              and self.ground and self.pending_arm is None and self.motion_ms is None
+              and self.boot_ms > self.transition[0]):
             # With no reply, two airborne reports can attest uninterrupted liftoff.
             # A pending native timestamp still needs the full pre-lift fix history.
             self._capture(self.ground[-1], source, now, self.boot_ms, event=None)
@@ -200,6 +217,15 @@ class LaunchObserver:
                                           FLIGHT_INFORMATION, 0, 0, 0, 0, 0, 0)
             except OSError as exc:
                 LOG.debug('PX4 flight information request unavailable: %s', exc)
+
+    def _observe_arm_home(self):
+        # HOME_POSITION can arrive on either side of the armed heartbeat.
+        # PX4 stamps it in boot microseconds and may replace it at liftoff.
+        if (self.arm_home is None and self.arm_fix and self.home and type(self.home_usec) is int
+                and self.last_disarmed_boot_ms * 1000 <= self.home_usec
+                and self.home_usec < ((self.first_armed_boot_ms or self.boot_ms) + 1) * 1000 + POSITION_AGE * 1e6
+                and _distance(self.arm_fix, self.home) <= Params.PRECISION_MOVE_DEFAULT_POSITION_TOLERANCE_M):
+            self.arm_home = dict(self.home, time_usec=self.home_usec)
 
     def _position(self, msg, config, now):
         boot = getattr(msg, 'time_boot_ms', None)
@@ -230,16 +256,33 @@ class LaunchObserver:
             self.anchor = None
             self.ground.clear()
             return
+        if not self.ground:
+            self.motion_ms = None
         if not math.hypot(msg.vx, msg.vy, msg.vz) / 100 <= Params.PRECISION_MOVE_SETTLE_SPEED_MPS:
             self.anchor = None
-            # Vertical acceleration can precede the next native land-detector report.
-            if not (self.ground and msg.vz < 0
-                    and math.hypot(msg.vx, msg.vy) / 100 <= Params.PRECISION_MOVE_SETTLE_SPEED_MPS
-                    and _distance(self.ground[-1], fix) <= Params.PRECISION_MOVE_DEFAULT_POSITION_TOLERANCE_M):
-                self.ground.clear()
+            # Motion can arrive before the first airborne report. Preserve the
+            # pre-motion samples only for a native liftoff that predates travel.
+            if self.ground:
+                last = self.ground[-1]
+                seconds = (boot - last['source_time_boot_ms']) / 1000
+                offset = _distance(last, fix)
+                horizontal = math.hypot(msg.vx, msg.vy) / 100
+                tolerance = Params.PRECISION_MOVE_DEFAULT_POSITION_TOLERANCE_M
+                if seconds > MAX_GAP or offset > tolerance + horizontal * seconds:
+                    self.arm_home = self.arm_fix = None
+                    self.ground.clear()
+                elif msg.vz >= 0 or horizontal > Params.PRECISION_MOVE_SETTLE_SPEED_MPS or offset > tolerance:
+                    self.motion_ms = self.motion_ms or boot
+            elif self.arm_home and _distance(self.arm_home, fix) > Params.PRECISION_MOVE_DEFAULT_POSITION_TOLERANCE_M:
+                self.arm_home = self.arm_fix = None
             return
+        if self.arm_home and _distance(self.arm_home, fix) > Params.PRECISION_MOVE_DEFAULT_POSITION_TOLERANCE_M:
+            self.arm_home = self.arm_fix = None
         if self.anchor:
             prior, started, first_boot = self.anchor
+            # Compare with recent stable ground, not the first fix after boot.
+            if self.ground:
+                prior = self.ground[0]
             drift = math.hypot(_distance(prior, fix), fix['altitude_msl_m'] - prior['altitude_msl_m'])
             if drift > Params.PRECISION_MOVE_DEFAULT_POSITION_TOLERANCE_M:
                 self.anchor = None
@@ -248,6 +291,7 @@ class LaunchObserver:
             self.anchor = fix, now, boot
             return
         if min(now - started, (boot - first_boot) / 1000) >= Params.SMART_SWARM_CAPTURE_STABLE_SEC:
+            self.motion_ms = None
             self.ground.append(dict(**fix, source_time_boot_ms=boot,
                                     horizontal_accuracy_m=config.horizontal_accuracy_m,
                                     vertical_accuracy_m=config.vertical_accuracy_m,
@@ -296,16 +340,30 @@ class LaunchObserver:
         else:
             fix = next((f for f in reversed(self.ground)
                         if 0 < lift / 1000 - f['source_time_boot_ms'] <= MAX_GAP * 1000), None)
+            if not fix and self._home_matches(event):
+                fix = self.arm_fix
             if (not fix or not self.transition or self.state == 4
+                    or (self.motion_ms is not None and lift >= self.motion_ms * 1000)
                     or abs(lift / 1000 - self.transition[0]) > MAX_GAP * 1000):
                 self._expire()
                 return
             self._capture(fix, source, now, boot, event)
         self.verified = True
 
+    def _home_matches(self, event):
+        return (event and self.arm_home and event['arm'] <= self.arm_home['time_usec'] < event['lift']
+                and self.arm_fix['source_time_boot_ms'] * 1000 < event['lift'])
+
     def _capture(self, fix, source, now, boot, event):
+        origin = 'GLOBAL_POSITION_INT'
+        if self._home_matches(event):
+            # Keep ground MSL separate from the horizontal Home target.
+            origin = 'HOME_POSITION'
+            fix = dict(fix, latitude=self.arm_home['latitude'], longitude=self.arm_home['longitude'],
+                       home=self.arm_home, altitude_source='GLOBAL_POSITION_INT')
+        LOG.info("Recording launch for aircraft %s from %s", self.owner['hw_id'], origin)
         reference = dict(**fix, hw_id=self.owner['hw_id'], system_id=source[0], component_id=source[1],
-                         flight_id=uuid4().hex, boot_epoch=self.boot_epoch, source='GLOBAL_POSITION_INT',
+                         flight_id=uuid4().hex, boot_epoch=self.boot_epoch, source=origin,
                          datum='MSL', airborne_at_ms=self.transition[1])
         self.saved = dict(owner=self.owner, event=event, monotonic=now, boot_ms=boot, reference=reference)
         self.write = self.writer.submit(_save, self.directory, self.path, self.saved)

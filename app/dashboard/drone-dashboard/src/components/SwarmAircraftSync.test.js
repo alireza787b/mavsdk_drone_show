@@ -80,6 +80,16 @@ test('waiting for a leader or retry never erases a matching installation receipt
   expect(screen.getByRole('button', { name: /station settings · Pending/ })).toBeVisible();
   utils.rerender(roster('acquiring', false));
   expect(screen.getByRole('button', { name: /station settings · Synced/ })).toBeVisible();
+  for (const phase of ['holding', 'failed', 'review_required']) {
+    utils.rerender(roster(phase, false));
+    expect(screen.getByRole('button', { name: /station settings · Synced/ })).toBeVisible();
+  }
   utils.rerender(roster('active', false, 'A', 'B'));
   expect(screen.getByRole('button', { name: /station settings · Pending/ })).toBeVisible();
+});
+
+test('missing formation readback on an earlier station is not a settings transfer', () => {
+  report({ data_settings: { state: 'pending', reason: 'formation_activation' } });
+  render(view('A'));
+  expect(badge('Unconfirmed')).toBeVisible();
 });

@@ -27,6 +27,12 @@ This document provides a comprehensive reference for the MAVSDK Drone Show contr
 
 All CSV trajectory files use NED coordinates. Altitude is negative (e.g., z=-30.0 means 30 meters above origin).
 
+Smart Swarm **Geographic** spacing uses North and East. **Leader-relative**
+spacing rotates with the immediate parent's heading. For Swarm Return, **Current
+formation** resolves applied offsets using current parent headings. An approved
+ground capture can supply **Captured layout** with its recorded orientation.
+Review projected slots and launch marks in the Return dialog. These are estimates.
+
 ### Blender NWU (North-West-Up)
 
 **Animation software coordinate frame (converted to NED during processing):**

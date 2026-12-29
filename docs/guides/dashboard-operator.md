@@ -73,6 +73,10 @@ is elevation above mean sea level. Open the aircraft for the full reading.
 REL is the height above that aircraft’s current PX4 home. Aircraft can have
 different homes even when they take off from the same field.
 
+PX4 battery charge state and any reported fault are shown with the sample age.
+Low, Critical, Emergency, Failed and Unhealthy are observations to investigate.
+Voltage alone does not determine pack capacity.
+
 Battery percentage remains readable inside the smaller gauge. Exact
 heartbeat age and Fresh/Stale labels remain in the link hint and inspector
 diagnostics. The card uses measured Wi-Fi strength arcs, or the actual Ethernet/
@@ -319,9 +323,10 @@ PX4 can choose home, rally or mission landing. Paths may cross.
 
 For an active formation, use [Smart Swarm → Operate → Swarm Return](smart-swarm-field-workflow.md#return-and-land).
 The leader flies back to its recorded launch point at the current altitude and
-heading. Followers continue tracking. Once the leader settles, PX4 Land is
-requested for **To** at each aircraft’s current position. Keep the route and
-landing area clear for the full formation.
+heading. The review offers **Captured layout** when an approved ground capture
+is available and **Current formation**. Check the projected positions and
+advisories. Followers align as needed before PX4 Land is requested for **To**.
+Keep the route and landing area clear for the full formation.
 
 ![Immediate Return review states its actual behavior](../assets/operator-overview/return-review-dark.png)
 

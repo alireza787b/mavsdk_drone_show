@@ -632,7 +632,8 @@ const PrecisionMoveDialog = ({
         {targetDescriptor && <small>{targetDescriptor}</small>}
         {live && Number.isFinite(displacementM) && <span className="jog-displacement"
           title="Horizontal distance from the position at the last move request. Includes drift.">
-          Horizontal change · {displacementM.toFixed(1)} m</span>}
+          {jog?.move.pending && displacementM < 0.05
+            ? 'Waiting for movement' : `Horizontal change · ${displacementM.toFixed(1)} m`}</span>}
         {!scopeLocked && <button type="button" className="operator-button" disabled={submitting} onClick={onEditTargetScope}>Edit scope</button>}
       </div>
       {!floating && status}

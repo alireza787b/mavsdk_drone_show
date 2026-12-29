@@ -105,3 +105,39 @@ async def test_oversized_utf8_state_and_error_frames_stay_bounded_and_recover():
             if "native_timestamp_ms" in json.loads(frame):
                 break
         assert json.loads(frame) == {"native_timestamp_ms": 123}
+
+
+@pytest.mark.asyncio
+async def test_transform_time_does_not_accumulate_between_samples(monkeypatch):
+    """Simulate a 1 Hz producer and a fixed per-client transform cost."""
+    now = 0.0
+    ticks = iter(range(25))
+    ages = []
+
+    class Samples:
+        async def get(self):
+            nonlocal now
+            sample = next(ticks, None)
+            if sample is None:
+                raise EOFError
+            now = max(now, sample)
+            return sample
+
+    def compact(sample):
+        nonlocal now
+        now += 0.036
+        return str(sample)
+
+    class Socket:
+        async def send_text(self, frame):
+            ages.append(now - int(frame))
+
+    async def delay(seconds):
+        nonlocal now
+        now += seconds
+
+    monkeypatch.setattr(asyncio, "sleep", delay)
+    publisher = LatestStatePublisher(dict, interval=1, error_payload=dict)
+    with pytest.raises(EOFError):
+        await publisher.send(Samples(), Socket(), timeout=1, transform=compact)
+    assert ages == pytest.approx([0.036] * 25)

@@ -74,7 +74,10 @@ automatic verified delivery/idle activation path. Their release defaults are unc
 The prediction horizon and freshness threshold do not extend the hard-stale
 age. With `hold_recover`, automatic rejoin expires at
 `MDS_SMART_SWARM_AUTO_REJOIN_MAX_AGE_SEC` (15 s from the last usable leader
-source sample). The separate election wait does not extend that permission.
+source sample). Before requesting Offboard, the follower reserves the existing
+three-second native entry timeout within that deadline. If the remaining
+time is too short, it stays in Hold and waits for reviewed Rejoin at expiry.
+The separate election wait does not extend that permission.
 Existing session and pilot-override rules still govern rejoin. This settings
 migration does not change the controller, estimator or those authority rules.
 
@@ -336,7 +339,7 @@ informational; separately verify the new Hold/Return result on every aircraft.
 **Operate** shows current measured positions, heading when available and individual
 flight status. Select an aircraft for details. The main action changes from
 **Takeoff** to **Start Swarm** and then **Return**. Airborne aircraft may still
-be operating independently. **Retry followers** keeps the leader running.
+be operating independently. **Rejoin** keeps the leader running.
 
 Below the formation, **Hold all** targets the whole cluster. **Land here** and
 **RTL** use the reviewed selection. **Jog** selects one aircraft from **To**.
@@ -388,9 +391,11 @@ for obstacles and assigns no individual landing pads.
 1. Check **To**. Select the leader and one to three followers from one saved
    cluster. Include every aircraft still following. A follower left out can
    keep following the leader but will receive no Land command.
-2. Compare the numbered estimates with the open launch circles. A turn
-   rotates leader-relative offsets. Geographic offsets stay aligned with
-   north and east. A missing heading can leave an estimate unavailable.
+2. Compare the numbered estimates with the open launch circles. When available,
+   **Land in** offers **Captured layout** from an approved ground capture and
+   **Current formation** using the applied offsets and current parent headings.
+   Geographic offsets stay aligned with north and east. A missing heading can
+   leave an estimate unavailable.
    The leader's destination is the launch
    position recorded for this flight. Changing PX4 home or adding rally points
    does not move it. If **Review advisories** appears, check the named aircraft
@@ -403,8 +408,8 @@ for obstacles and assigns no individual landing pads.
 altitude and heading. A leader already within the arrival radius skips the move.
 The move uses the reviewed Return arrival radius and allows at least 60 seconds
 in addition to estimated travel time, within the existing move and Return limits.
-Followers keep their active Smart Swarm sessions and continue tracking their
-assigned offsets. There is no initial group Hold.
+Followers keep their active Smart Swarm sessions. The reviewed landing slots
+guide terminal alignment. There is no initial group Hold.
 
 **Settling** requires two seconds of advancing leader samples inside the arrival
 radius at low speed. After verified arrival, five seconds without settling starts
@@ -422,6 +427,12 @@ disarm for every selected aircraft.
 
 #### Control and recovery
 
+- Return freezes the horizontal PX4 Home recorded at arming when the aircraft
+  can match it to its ground fix and the current flight. Later changes to Home
+  or the local navigation origin do not move the target. Ground altitude comes
+  from the observed ground fix. Without a verified arming Home, MDS uses the
+  last stable fix before liftoff. A delayed airborne message can be reconciled
+  with the flight controller's takeoff time.
 - The leader needs a current flight record, a known launch point and active
   Smart Swarm control. The move must fit the Precision Move limits and return
   time budget. **Maximum Swarm Return duration (s)** defaults to 600 seconds
@@ -550,7 +561,7 @@ retains fleet awareness and general aircraft actions, not a second swarm launche
 
 Confirm the recipients once. **Connecting** means the follower is still
 collecting leader observations. After a confirmed failed attempt releases
-control, **Retry followers** sends a new request only to those followers.
+control, **Rejoin** sends a new request only to those followers.
 An active leader continues running. **Jog** opens an aircraft picker.
 
 Operate also shows a yellow master-caution style advisory when fresh fused
@@ -867,6 +878,60 @@ review and portable profiles; editing `params.py` is not the normal tuning
 workflow. Numerical integration and coordinate-frame implementation constants
 retain their code owners. Former generic PD/low-pass declarations and the
 unused failed-fetch counter are not a second configuration path.
+
+### Optional leader observation relay
+
+Direct reads use the configured preferred address, typically the NetBird
+address. An enrolled LAN backup requires an enabled connection approval in the
+running companion configuration. Direct WebSocket and HTTP acquisition keep
+running during recovery. Use the follower's **Leader path** and sample ages
+to verify which path last supplied accepted motion.
+
+The read-only relay is disabled by default. Explicit local route credentials
+opt each route in. It requires managed companions,
+HTTP fallback, a current approved leader address pair and a direct sample
+from an active leader with the applied formation revision. A manual source
+without an active Smart Swarm session continues to use direct transport.
+A relay cannot initiate tracking, change leader, replay commands or extend
+the automatic rejoin window. Validate in isolation before considering field use.
+
+When the older position or heading measurement reaches half the source-age
+limit, the follower can request a fresh leader sample through the station.
+One explicitly authorized peer can also provide this service. If both are
+configured, the peer waits one additional HTTP polling interval on initial
+loss. A healthy relay stays selected until direct recovery or relay loss.
+Handback from a healthy relay requires two advancing, fresh direct observations
+on one address. Each relay can read only the leader's preferred address.
+The station must have direct connection approval for that leader. An aircraft
+relay also requires the follower's approved address pair for the relay itself.
+
+#### Provisioning for isolated tests
+
+Provision private credentials outside the checkout and project backups. The
+service user must be able to read `/etc/mds/auth/swarm-observation.json`
+on each participant. Use a protected directory and a regular file owned by
+that user or root with mode `0600`. Keep the private network or encrypted
+tunnel in place. The proof covers integrity and origin, without encryption.
+A missing or invalid file disables the relay. Load or revoke grants during
+idle maintenance and restart the participating services.
+
+Each file contains an `identity` string (hardware ID or `gcs`) and a `routes`
+array. Each entry contains string fields `follower`, `leader` and `via`
+(the station value `gcs` or one other hardware ID). All three identities must
+differ. Generate two independent random 32-byte values for each route with a
+secure secret manager. Encode as 64 lowercase hexadecimal characters. Share
+only the listed fields through a protected channel.
+
+| Local role | Keys in that route entry |
+| --- | --- |
+| Follower | `source_key` and `relay_key` |
+| Leader | `source_key` |
+| Station or aircraft providing the hop | `relay_key` |
+
+Do not reuse keys across routes, distribute a complete follower file to the
+relay, or reuse station API credentials. Station API authentication still
+applies. Verify independent direct loss, relay loss, source loss, recovery,
+pilot takeover and the operator's Hold and Rejoin controls before acceptance.
 
 ### Tracking proof workflow
 

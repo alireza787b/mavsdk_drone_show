@@ -188,6 +188,8 @@ runs:
           tests/test_smart_swarm_target_switch.py \
           tests/test_smart_swarm_velocity_command_shaper.py \
           tests/test_launch_reference.py \
+          tests/test_leader_relay.py \
+          tests/test_swarm_return_alignment.py \
           tests/test_swarm_return_contract.py \
           tests/test_swarm_return_formation_guard.py \
           tests/test_swarm_return_authority.py \

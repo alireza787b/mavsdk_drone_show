@@ -43,6 +43,7 @@ class LocalMoveSnapshot:
     north_velocity_m_s: float = 0.0
     east_velocity_m_s: float = 0.0
     down_velocity_m_s: float = 0.0
+    altitude_msl_m: float | None = None
 
 
 @dataclass(frozen=True)
@@ -284,7 +285,8 @@ def _launch_snapshot(state, step):
     snapshot = LocalMoveSnapshot(
         *(float(state["local_position_" + key]) for key in ("north", "east", "down")),
         float(state["yaw"]), True, True, mode_name(state),
-        *(float(state["velocity_" + key]) for key in ("north", "east", "down")))
+        *(float(state["velocity_" + key]) for key in ("north", "east", "down")),
+        altitude_msl_m=state.get("position_alt"))
     if not all(math.isfinite(v) for v in (snapshot.north_m, snapshot.east_m, snapshot.down_m,
                                          snapshot.yaw_deg, snapshot.north_velocity_m_s,
                                          snapshot.east_velocity_m_s, snapshot.down_velocity_m_s)):
@@ -444,6 +446,12 @@ async def precision_move(context: ActionExecutionContext, invocation: ActionInvo
             if step:
                 north_error_m, east_error_m = displacement
             down_error_m = target.down_m - snapshot.down_m
+            if step and start_snapshot.altitude_msl_m is not None:
+                # The launch approach is horizontal. A local-origin reset must
+                # not command a climb or descent to the old local Down value.
+                if snapshot.altitude_msl_m is None:
+                    raise ValueError("Swarm Return global altitude unavailable")
+                down_error_m = snapshot.altitude_msl_m - start_snapshot.altitude_msl_m
             position_error_m = math.sqrt(
                 (north_error_m ** 2) + (east_error_m ** 2) + (down_error_m ** 2)
             )

@@ -9,8 +9,31 @@ and this project uses simple two-part versioning: `X.Y` (Major.Minor).
 
 ## [Unreleased]
 
+## [6.9] - 2026-12-29
+
+### Added
+
+- Swarm Return can review an approved ground capture as **Captured layout**
+  or use **Current formation**. The preview shows projected landing positions
+  and available launch marks.
+- Optional authenticated, read-only leader observation relay supports an
+  explicitly provisioned station or peer path during direct-link recovery.
+- Battery presentation includes PX4 charge state, faults and sample age.
+
 ### Fixed
 
+- Preserve flight identities and reviewed recipients through Return and recovery.
+  A follower brakes if its fixed alignment target is lost.
+- Keep warnings visible and allow the operator to skip a delayed station refresh
+  for a Takeoff or Start attempt while native checks remain in effect.
+- Preserve the leader's verified PX4 arming Home for Swarm Return and recover
+  a stable pre-lift fix when the first airborne report arrives late.
+- Keep Return visible when a follower is recovering. Rejoin shows status or
+  reviews the affected followers, including a stopped session with fresh
+  airborne Hold and a running leader. Recheck the selection before sending.
+- Distinguish missing controller readback from a settings transfer. Keep the
+  follower in Hold when native Offboard confirmation cannot fit before the
+  automatic rejoin deadline.
 - Restore installer-approved updater ownership before station contact so an
   offline boot can recover through the existing idle retry. Retry a transient
   station read once within the boot deadline. Refresh node services during

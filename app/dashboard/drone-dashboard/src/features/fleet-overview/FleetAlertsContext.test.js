@@ -1,7 +1,7 @@
 import { createFleetAlertsState, fleetAlertsReducer, FLEET_ALERT_LIMITS } from './FleetAlertsContext';
 
 const NOW = 1780000000000;
-const item = (id = '1', issues = [{ key: 'battery', tone: 'warning', label: 'Battery: Low' }], current = true) => ({ id, label: `Aircraft ${id}`, current, issues });
+const item = (id = '1', issues = [{ key: 'battery', tone: 'warning', label: 'Battery: Low' }], current = true) => ({ id, label: `Aircraft ${id}`, current, issues, battery: { current, chargeState: 1, faultBitmask: 0 } });
 const publish = (state, aircraft, observedAtMs = NOW, sourceError = false) => fleetAlertsReducer(state, { type: 'snapshot', snapshot: { aircraft, observedAtMs, sourceError } });
 
 test('repeated snapshots deduplicate by aircraft and condition, while recurrence starts a new episode', () => {
@@ -146,4 +146,18 @@ test('formation alert acknowledgment follows the member set, independent of samp
   const changed = review(same, ['1', '3'], 10.1);
   expect(changed.heightReviews[0].episodeId).not.toBe(clear.ids[0]);
   expect(fleetAlertsReducer(changed, clear).heightReviews[0].seen).toBe(false);
+});
+
+
+test('critical battery survives missing sample and is retained in history on downgrade', () => {
+  const critical = item('1', [{ key: 'battery', tone: 'danger', label: 'Battery: Emergency', source: 'PX4 battery' }]);
+  const first = publish(createFleetAlertsState(), [critical]);
+  const seen = fleetAlertsReducer(first, { type: 'seen', id: first.active[0].ackId });
+  const missing = publish(seen, [{ ...item('1', []), battery: { current: false } }], NOW + 1000);
+  expect(missing.active[0]).toMatchObject({ observed: false, seen: true, reason: 'Battery: Emergency' });
+  const low = publish(missing, [item('1', [{ key: 'battery', tone: 'warning', label: 'Battery: Low' }])], NOW + 2000);
+  expect(low.active).toHaveLength(1);
+  expect(low.recent).toHaveLength(1);
+  expect(low.recent[0]).toMatchObject({ reason: 'Battery: Emergency', source: 'PX4 battery', clearedAtMs: NOW + 2000 });
+  expect(publish(low, [item('1', [{ key: 'battery', tone: 'warning', label: 'Battery: Low' }])], NOW + 3000).recent).toHaveLength(1);
 });

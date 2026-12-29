@@ -116,6 +116,16 @@ def _step(controller, *, desired=(6, 0, -10), own=(6, 0, -10), leader_velocity=(
     )
 
 
+def test_return_braking_discards_old_horizontal_error_and_keeps_vertical_tracking():
+    controller = _controller()
+    before = _step(controller, desired=(9, 3, -11))
+    assert all(before.requested_velocity_ned[:2] > 0)
+    controller.brake_horizontal()
+    stopped = _step(controller, desired=(6, 0, -11), now=10. + DT)
+    np.testing.assert_array_equal(stopped.requested_velocity_ned[:2], np.zeros(2))
+    assert stopped.requested_velocity_ned[2] == pytest.approx(before.requested_velocity_ned[2])
+
+
 def test_exhausted_confidence_keeps_last_yaw_and_requests_zero_velocity():
     controller = _controller()
     _capture(controller)

@@ -38,6 +38,7 @@ function applyCaptureEdit(row, edit, headings) {
   const direction = String(edit.follow) === String(row.follow) ? 1 : -1;
   const next = { ...row };
   if (edit.offset_x !== undefined) {
+    delete next.ground_capture;
     if (direction === 1 && edit.frame === row.frame) {
       next.offset_x = edit.offset_x;
       next.offset_y = edit.offset_y;
@@ -108,11 +109,13 @@ export function deriveSwarmCaptureDraft(assignments, snapshot, { leaderId, frame
   const candidate = assignments.map((entry) => {
     const id = String(entry.hw_id);
     if (!scope.has(id)) return { ...entry };
+    const next = { ...entry };
+    delete next.ground_capture;
     const follow = parents.get(id);
     if (follow === '0') {
       // Changing an existing root's unused frame would invalidate every sibling at Apply.
       const leaderFrame = String(entry.follow) === '0' ? entry.frame : frame;
-      return { ...entry, follow, frame: leaderFrame, offset_x: 0, offset_y: 0, offset_z: 0 };
+      return { ...next, follow, frame: leaderFrame, offset_x: 0, offset_y: 0, offset_z: 0 };
     }
     const own = observations[id];
     const reference = observations[follow];
@@ -125,7 +128,12 @@ export function deriveSwarmCaptureDraft(assignments, snapshot, { leaderId, frame
         : finite(own.planned_up_m, 'planned height', id) - finite(reference.planned_up_m, 'planned height', follow),
     };
     const heading = frame === 'body' ? finite(reference.heading_deg, 'heading', follow) : 0;
-    return { ...entry, follow, frame, ...worldToRelative(delta, frame, heading) };
+    if (snapshot.flight_state === 'grounded' && snapshot.capture_id) {
+      next.ground_capture = { capture_id: snapshot.capture_id, follow, frame,
+        north_m: delta.north, east_m: delta.east, heading_deg: heading,
+        proof: snapshot.ground_proofs?.[`${id}/${follow}/${frame}`] || '' };
+    }
+    return { ...next, follow, frame, ...worldToRelative(delta, frame, heading) };
   });
   return { assignments: candidate, clusterId: leader, hwIds: ids, headings };
 }

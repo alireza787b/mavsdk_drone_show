@@ -383,3 +383,125 @@ def test_vertical_motion_does_not_hide_a_last_second_position_reset(flight):
     flight.send('EXTENDED_SYS_STATE', landed_state=2)
     flight.proof()
     assert flight.reference() is None
+
+
+def delayed_liftoff(flight):
+    flight.ground()
+    flight.heartbeat(armed=True)
+    flight.send('EXTENDED_SYS_STATE', landed_state=1)
+    # The first airborne report was missed. Positions arrive throughout the climb.
+    for step in range(5):
+        flight.position(lat=350000000 + 5 * step, vx=18, vz=-20)
+        if step % 2 == 0:
+            flight.heartbeat(armed=True)
+            flight.send('GPS_RAW_INT', fix_type=6, eph=40, epv=50)
+        if step < 4:
+            flight.clock[0] += 400
+    flight.send('EXTENDED_SYS_STATE', landed_state=3)
+
+
+def test_native_liftoff_before_lateral_climb_recovers_original_mark(flight):
+    delayed_liftoff(flight)
+    flight.proof(takeoff=0)
+    assert flight.reference() is None
+    flight.clock[0] += 200
+    flight.position(vz=-80)
+    flight.send('EXTENDED_SYS_STATE', landed_state=2)
+    flight.proof()
+    record = flight.reference()
+    assert record['source_time_boot_ms'] == 101200
+    assert record['latitude'] == 35.
+    assert record['airborne_at_ms'] == 1700000103200
+
+
+@pytest.mark.parametrize('lift', [None, 101900000])
+def test_delayed_report_cannot_turn_ground_travel_into_a_launch(flight, lift):
+    delayed_liftoff(flight)
+    flight.clock[0] += 200
+    flight.position(vz=-80)
+    flight.send('EXTENDED_SYS_STATE', landed_state=2)
+    assert flight.reference() is None
+    if lift:
+        flight.proof(takeoff=lift)
+        assert flight.reference() is None
+
+
+def test_slow_estimator_drift_during_long_ground_wait_keeps_recent_stability(flight):
+    for cycle in range(4):
+        flight.ground(lat=350000000 + cycle * 4)
+    flight.heartbeat(armed=True)
+    flight.position(lat=350000016)
+    flight.liftoff(lat=350000016)
+    flight.proof(arm=106200000, takeoff=106350000)
+    assert flight.reference()['source_time_boot_ms'] == 106000
+
+
+def test_freeze_px4_arming_home_despite_liftoff_and_airborne_updates(flight):
+    flight.ground(home=False)
+    flight.send('GPS_GLOBAL_ORIGIN', latitude=375000000, longitude=515000000, altitude=1234000)
+    flight.send('HOME_POSITION', latitude=350000002, longitude=510000001,
+                altitude=1212310, time_usec=101300215)
+    flight.heartbeat(armed=True)
+    flight.position()
+    flight.clock[0] += 400
+    flight.send('HOME_POSITION', latitude=350000004, longitude=510000001,
+                altitude=1213382, time_usec=101950000)
+    flight.liftoff()
+    flight.proof(takeoff=101950000)
+    first = flight.reference()
+    assert first['source'] == 'HOME_POSITION'
+    assert (first['latitude'], first['longitude']) == (35.0000002, 51.0000001)
+    assert first['altitude_msl_m'] == 1212.345
+    assert first['home']['altitude_msl_m'] == 1212.31
+    flight.send('HOME_POSITION', latitude=370000000, longitude=500000000, altitude=1225000)
+    assert flight.reference() == first
+    flight.heartbeat(armed=False)
+    assert flight.reference() is None
+
+
+@pytest.mark.parametrize('stamp,lat', [(99000000, 350000001), (101300215, 360000000)])
+def test_wrong_or_previous_arm_home_cannot_replace_observed_ground(flight, stamp, lat):
+    flight.ground(home=False)
+    flight.heartbeat(armed=True)
+    flight.send('HOME_POSITION', latitude=lat, longitude=510000000, altitude=1212700, time_usec=stamp)
+    flight.liftoff()
+    flight.proof()
+    assert flight.reference()['source'] == 'GLOBAL_POSITION_INT'
+    assert flight.reference()['latitude'] == 35.
+
+
+def test_armed_home_survives_short_position_pause_but_needs_this_flight(flight):
+    flight.ground(home=False)
+    flight.heartbeat(armed=True)
+    flight.send('HOME_POSITION', latitude=350000001, longitude=510000000,
+                altitude=1212300, time_usec=101300215)
+    flight.position()
+    flight.send('EXTENDED_SYS_STATE', landed_state=1)
+    flight.clock[0] += 900
+    flight.heartbeat(armed=True)
+    flight.send('GPS_RAW_INT', fix_type=6, eph=40, epv=50)
+    flight.position(vz=-80)
+    flight.send('EXTENDED_SYS_STATE', landed_state=3)
+    flight.clock[0] += 300
+    flight.position(vz=-80)
+    flight.send('EXTENDED_SYS_STATE', landed_state=2)
+    assert flight.reference() is None
+    flight.proof(takeoff=102300000)
+    assert flight.reference()['source'] == 'HOME_POSITION'
+    assert flight.reference()['latitude'] == 35.0000001
+
+
+def test_delayed_lateral_climb_still_uses_arm_home(flight):
+    flight.ground(home=False)
+    flight.heartbeat(armed=True)
+    flight.send('HOME_POSITION', latitude=350000001, longitude=510000000,
+                altitude=1212300, time_usec=101300215)
+    flight.send('EXTENDED_SYS_STATE', landed_state=1)
+    for step in range(4):
+        flight.position(lat=350000000 + step * 6, vx=20, vz=-30)
+        flight.clock[0] += 300
+    flight.heartbeat(armed=True)
+    flight.send('EXTENDED_SYS_STATE', landed_state=3)
+    flight.proof()
+    assert flight.reference()['source'] == 'HOME_POSITION'
+    assert flight.reference()['latitude'] == 35.0000001

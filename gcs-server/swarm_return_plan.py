@@ -9,11 +9,13 @@ import math
 import time
 
 from command_timeout_policy import estimate_command_tracking_timeout_ms
+from swarm_return_alignment import current_offsets, landing_slots
+from swarm_capture_service import verified_ground_edge
 from swarm_return_scope import observed_control_commands, omitted_followers
 from telemetry_observation_order import observation_age_ms
 
 from src.enums import Mission
-from src.smart_swarm_contract import resolve_clusters, topology_revision
+from src.smart_swarm_contract import captured_layout, resolve_clusters, topology_revision
 from src.swarm_return_guard import check_airborne_observation, horizontal_offset, mode_name, speed
 
 
@@ -218,7 +220,24 @@ def observed_follower_owner(row, follow, params):
     return None
 
 
-def formation_advisories(plan, rows, params, nontracking):
+def unguided_followers(plan, commands):
+    """Retained flight ownership permits reviewed Land, but cannot grant a new slot."""
+    if not plan["captured_available"]:
+        return []
+    sessions = plan.get("reviewed_sessions", plan["sessions"])
+    active = {c["command_id"]: (c.get("swarm_runtime") or {}).get("nodes", {})
+              for c in commands if c["mission_type"] == Mission.SMART_SWARM.value and c.get("phase") != "terminal"}
+    unavailable = []
+    for hw in plan["target_drone_ids"]:
+        if hw == plan["leader_hw_id"]:
+            continue
+        report = active.get(sessions.get(hw), {}).get(hw) or {}
+        if not report.get("runtime_id") or report.get("applied_revision") != plan["revision"]:
+            unavailable.append(hw)
+    return unavailable
+
+
+def formation_advisories(plan, rows, params, nontracking, commands):
     """Advisories never change the selected recipients or create extra steps."""
     advisories = []
 
@@ -228,6 +247,8 @@ def formation_advisories(plan, rows, params, nontracking):
             advisories.append(dict(code=code, hw_ids=ids, message=f"{labels} · {message}"))
 
     advise("omitted_followers", plan["omitted_follower_ids"], "Outside To. Check any remaining followers.")
+    advise("guidance_unavailable", unguided_followers(plan, commands),
+           "Fixed landing guidance unavailable. May land in place away from the displayed target.")
     selected = plan["target_drone_ids"]
     live = {}
     missing = []
@@ -251,7 +272,7 @@ def formation_advisories(plan, rows, params, nontracking):
     return advisories
 
 
-async def build_plan(deps, ids, *, reviewed=None):
+async def build_plan(deps, ids, *, reviewed=None, layout=None):
     params = deps.Params
     assignments = deps.load_swarm() or []
     revision = topology_revision(assignments)
@@ -263,11 +284,12 @@ async def build_plan(deps, ids, *, reviewed=None):
     if not cluster or len(selected) < 2 or not selected <= {str(d["hw_id"]) for d in deps.load_config()}:
         raise ReturnProblem("invalid_scope", "Select the leader and its returning followers in To")
     leader = cluster["cluster_id"]
-    members = {m["hw_id"]: m for m in cluster["members"] if m["hw_id"] in selected}
+    members = {m["hw_id"]: m for m in cluster["members"]}
     rows = fleet_snapshot(deps)
     commands = await deps.get_command_tracker().get_control_relevant_commands(
         native_owner_ids={row.get("last_control_command_id") for row in rows.values()})
     commands = observed_control_commands(commands, rows, params)
+    snapshot = rows
     rows = return_observations(deps, ids, rows=rows)
     row = rows[leader]
     require_observations(observation_gaps(rows, params, required=[leader]))
@@ -309,7 +331,7 @@ async def build_plan(deps, ids, *, reviewed=None):
     except ValueError as exc:
         raise ReturnProblem("airborne_unconfirmed", "Airborne position unconfirmed.", leader) from exc
     launch_fields = ("observed_at_ms", "airborne_at_ms", "altitude_msl_m", "latitude", "longitude")
-    if (launch.get("source") != "GLOBAL_POSITION_INT" or launch.get("datum") != "MSL"
+    if (launch.get("source") not in ("GLOBAL_POSITION_INT", "HOME_POSITION") or launch.get("datum") != "MSL"
             or not all(type(launch.get(key)) in (int, float) and math.isfinite(launch[key]) for key in launch_fields)
             or not launch.get("boot_epoch") or not 0 < launch["observed_at_ms"] <= launch["airborne_at_ms"]
             or not -90 <= launch["latitude"] <= 90
@@ -361,15 +383,34 @@ async def build_plan(deps, ids, *, reviewed=None):
         if report.get("phase") == "takeover" or follower_override(follower, hw, plan, params):
             raise ReturnProblem("control_changed", "flight control changed", hw)
         flight_id = (follower.get("launch_reference") or {}).get("flight_id")
-        if flight_id and sessions.get(hw) and follower.get("last_control_command_id") == sessions[hw]:
+        if not previous and flight_id and sessions.get(hw) and follower.get("last_control_command_id") == sessions[hw]:
             plan["flight_ids"][hw] = flight_id
+    # Project imports can reach station storage without the interactive Apply route.
+    layout_rows = []
+    for assignment in assignments:
+        if assignment.get("ground_capture") and not verified_ground_edge(assignment):
+            assignment = {k: v for k, v in assignment.items() if k != "ground_capture"}
+        layout_rows.append(assignment)
+    capture = captured_layout(layout_rows, leader, ids)
+    layout = (reviewed or {}).get("layout") or layout or ("captured" if capture else "current")
+    if layout == "captured" and not capture:
+        raise ReturnProblem("configuration_changed", "Captured layout unavailable. Review Current formation.")
+    plan.update(layout=layout, captured_available=bool(capture))
+    if reviewed and layout == "current":
+        # Heading changes after review must never rotate a confirmed footprint.
+        plan["slots"] = reviewed["slots"]
+    else:
+        offsets = capture if layout == "captured" else current_offsets(members, snapshot, ids, leader, params)
+        plan["slots"] = landing_slots(plan, offsets, rows)
     # Stronger evidence for a previously missing follower can arrive after review.
     # Its optional identity may narrow the native guard, never expand the recipients.
-    frozen = {key: value for key, value in plan.items() if key not in {"flight_ids", "sessions"}}
+    frozen = {key: value for key, value in plan.items() if key not in {"flight_ids", "sessions", "slots"}}
+    # Missing optional launch marks can sharpen the guard but never change a slot.
+    frozen["slots"] = [{k: v for k, v in slot.items() if k != "launch_delta_m"} for slot in plan["slots"]]
     frozen["leader_session"] = sessions[leader]
     plan["plan_id"] = hashlib.sha256(json.dumps(frozen, sort_keys=True, allow_nan=False).encode()).hexdigest()
     plan["omitted_follower_ids"] = omitted_followers(commands, ids)
     plan["outside"] = other_aircraft(rows, ids, origin)
-    plan["advisories"] = formation_advisories(plan, rows, params, nontracking)
+    plan["advisories"] = formation_advisories(plan, rows, params, nontracking, commands)
     leader_motion(plan, row, params, plan["max_duration_sec"])
     return plan

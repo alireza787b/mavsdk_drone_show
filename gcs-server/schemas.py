@@ -16,7 +16,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator, model_serializer, model_validator
 from src.enrollment_endpoints import ConnectionObservation, EndpointReport, EndpointReview
 from src.settings.node_env_api import DroneEnvReviewResponse
-from src.smart_swarm_contract import OptionalSwarmLinkObservation
+from src.smart_swarm_contract import GroundCapture, OptionalSwarmLinkObservation
 from typing import Optional, List, Dict, Any, Union, Literal
 from enum import Enum
 
@@ -119,6 +119,21 @@ class SwarmAssignment(BaseModel):
     offset_y: float = Field(0.0, description="Offset axis 2: East (ned) or Right (body), meters")
     offset_z: float = Field(0.0, description="Offset axis 3: Up (positive = higher), meters")
     frame: str = Field("ned", pattern=r'^(ned|body)$', description="Coordinate frame: 'ned' (North-East-Up) or 'body' (Forward-Right-Up)")
+    ground_capture: Optional[GroundCapture] = None
+
+    @model_validator(mode="after")
+    def validate_ground_capture(self):
+        if self.ground_capture and not self.ground_capture.matches(
+                self.follow, self.frame, self.offset_x, self.offset_y):
+            raise ValueError("Edited offsets require a new ground capture or removal of the old one")
+        return self
+
+    @model_serializer(mode="wrap")
+    def serialize_compatible(self, handler):
+        row = handler(self)
+        if self.ground_capture is None:
+            row.pop("ground_capture", None)
+        return row
 
 
 class SwarmConfig(BaseModel):
@@ -182,6 +197,7 @@ class SwarmCapturePreviewRequest(BaseModel):
 
 
 class SwarmCapturePreviewResponse(BaseModel):
+    ground_proofs: Dict[str, str] = Field(default_factory=dict)
     capture_id: str
     captured_at_ms: int
     revision: str

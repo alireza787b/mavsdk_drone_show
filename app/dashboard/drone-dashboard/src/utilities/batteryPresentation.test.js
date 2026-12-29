@@ -1,6 +1,9 @@
 import { getBatteryPresentation } from './batteryPresentation';
 
 describe('getBatteryPresentation', () => {
+  it('preserves reported voltage precision', () => {
+    expect(getBatteryPresentation({ battery_voltage: 16.125 }).detailText).toBe('16.125V');
+  });
   it('uses state of charge and MAVLink charge state without voltage thresholds', () => {
     expect(getBatteryPresentation({
       battery_voltage: 15.3,

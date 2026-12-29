@@ -68,6 +68,9 @@ def data_settings_summary(hw_id, heartbeat, presence, publication):
     if native.get("formation_observed") is not True:
         return result("pending", "checking", "formation_readback", "Waiting for formation readback.", **common)
     formation = native.get("active_formation")
+    if formation and not formation.get("applied_revision"):
+        return result("unknown", "waiting", "controller_readback",
+                      "Settings received. The flight controller session has not confirmed the layout.", **common)
     assignments = projection["payload"]["swarm"]
     own = next((row for row in assignments if str(row["hw_id"]) == str(hw_id)), None)
     revision = topology_revision(assignments) if own else None

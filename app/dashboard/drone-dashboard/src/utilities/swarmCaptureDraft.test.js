@@ -111,3 +111,18 @@ test('an explicit empty To never becomes a whole-formation capture', () => {
   const result = createSwarmCaptureRequest({ clusters: [{ id: '1', drones: assignments.slice(0, 3) }] }, assignments, 'r', '1', []);
   expect(result.clusters[0].targetHwIds).toEqual([]);
 });
+
+test('only a ground bundle pins compass offsets, and editing one breaks its association', () => {
+  const { toSwarmApiPayload } = require('./swarmDesignUtils');
+  const native = { ...snapshot, capture_id: 'sample', flight_state: 'grounded' };
+  const options = { leaderId: '1', frame: 'body', heightMode: 'level' };
+  const result = deriveSwarmCaptureDraft(assignments, native, options);
+  const rows = toSwarmApiPayload(result.assignments);
+  expect(rows[1].ground_capture).toEqual({ capture_id: 'sample', follow: '1', frame: 'body',
+    north_m: 6, east_m: 2, heading_deg: 90, proof: '' });
+  for (const edit of [{ follow: 3 }, { offset_y: 1 }, { frame: 'ned' }]) {
+    expect(toSwarmApiPayload([{ ...rows[1], ...edit }])[0]).not.toHaveProperty('ground_capture');
+  }
+  expect(deriveSwarmCaptureDraft(rows, { ...native, flight_state: 'airborne' }, options)
+    .assignments[1]).not.toHaveProperty('ground_capture');
+});

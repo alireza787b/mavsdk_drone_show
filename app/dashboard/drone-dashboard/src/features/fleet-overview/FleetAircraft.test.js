@@ -517,3 +517,13 @@ test('inspection retains routine state in the display grace while native mode an
   expect(screen.getByText('Telemetry age', { selector: 'dt' }).nextElementSibling).toHaveTextContent('1s ago');
   expect(screen.getByText('Flight mode', { selector: 'dt' }).nextElementSibling).toHaveTextContent('Land');
 });
+
+test('revision and settings have independent names and do not claim readiness when offline', () => {
+  const item = aircraft({ data_settings_feed_current: true,
+    data_settings_heartbeat: { online: true, presence: { heartbeat_recent: true }, data_settings: { state: 'pending' } },
+    software_revision: { commit: 'abc123456', status: 'clean' }, station_revision: { commit: 'abc123456' } });
+  tile(item, false);
+  expect(screen.getByLabelText('Software: Up to date')).toBeVisible();
+  expect(screen.getByLabelText('Data and settings: Pending')).toBeVisible();
+  expect(aircraft({ ...item.raw, data_settings_feed_current: false }).software.state).toBe('unknown');
+});

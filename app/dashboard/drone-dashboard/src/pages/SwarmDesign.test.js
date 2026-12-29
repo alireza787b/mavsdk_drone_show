@@ -889,3 +889,29 @@ test('a lost Save reply resolves from project readback without publishing or rep
   expect(applyButton()).toBeEnabled();
   expect(saveSwarmConfigResponse).not.toHaveBeenCalled();
 });
+
+test('Check station verifies a delayed write without submitting it again', async () => {
+  saveSwarmConfigResponse.mockResolvedValueOnce({ data: { status: 'success', config: { revision: 'later' } } });
+  renderPage();
+  await editNorth('12');
+  await confirmApply();
+  const check = await screen.findByRole('button', { name: 'Check station' });
+  server = { revision: 'later', assignments: saveSwarmConfigResponse.mock.calls[0][0] };
+  fireEvent.click(check);
+  expect(await screen.findByText('Applied to station')).toBeVisible();
+  expect(saveSwarmConfigResponse).toHaveBeenCalledTimes(1);
+});
+
+test.each(['Project', 'Station'])('%s validation refusal preserves the draft and explains capture incompatibility', async target => {
+  const write = target === 'Project' ? saveProjectConfiguration : saveSwarmConfigResponse;
+  write.mockRejectedValueOnce({ response: { status: 422, data: { detail: [{ loc: ['body', 'assignments', 1, 'ground_capture', 'proof'] }] } } });
+  renderPage();
+  await editNorth('9');
+  if (target === 'Project') fireEvent.click(saveButton());
+  else await confirmApply();
+  expect(await screen.findByText(target + ' rejected the formation')).toBeVisible();
+  expect(screen.getByText(/dashboard and station versions match/)).toBeVisible();
+  expect(screen.queryByText(/unconfirmed/i)).toBeNull();
+  expect(screen.getByRole('spinbutton', { name: 'offset_x metres' })).toHaveValue(9);
+  expect(write).toHaveBeenCalledTimes(1);
+});

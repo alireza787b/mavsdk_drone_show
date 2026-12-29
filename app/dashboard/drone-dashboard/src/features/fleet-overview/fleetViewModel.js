@@ -14,6 +14,7 @@ import { getAircraftAvailability } from './fleetAvailability';
 import { uniqueTargetIds } from './targetSelection';
 import { px4ArmingVerdict } from '../../utilities/px4Arming';
 import { getFleetNetworkStatus } from './fleetNetworkStatus';
+import { classifyGitSync } from '../../utilities/fleetOpsViewModel';
 import { classifyDataSettings } from '../../utilities/dataSettingsStatus';
 
 const SAMPLE_CURRENT_MS = 10000;
@@ -109,7 +110,7 @@ export function buildAircraftViewModel(drone, nowMs, displayPolicy) {
     label: runtime.level === 'online' ? 'Telemetry unavailable' : runtime.label,
   });
   if (batteryCurrent && ['warning', 'danger'].includes(battery.tone)) {
-    issues.push({ key: 'battery', tone: battery.tone, label: `Battery: ${battery.label}` });
+    issues.push({ key: 'battery', tone: battery.tone, label: `Battery: ${battery.label}`, source: 'PX4 battery' });
   }
   readiness.warnings.filter(issue => !isUnknownFlightControllerObservation(issue.message)).forEach((issue) => issues.push({
     key: `readiness:${issue.message}`, tone: 'warning',
@@ -121,6 +122,9 @@ export function buildAircraftViewModel(drone, nowMs, displayPolicy) {
 
   return {
     id, raw: drone, identity,
+    software: classifyGitSync(drone.data_settings_feed_current && drone.data_settings_heartbeat?.online
+      && drone.data_settings_heartbeat.presence?.heartbeat_recent !== false ? drone.software_revision : null,
+    drone.station_revision),
     dataSettings: classifyDataSettings(drone.data_settings_heartbeat, drone.data_settings_heartbeat?.online,
       drone.data_settings_feed_current === true),
     label: identity.alias?.value || `Aircraft ${id}`,
@@ -138,7 +142,7 @@ export function buildAircraftViewModel(drone, nowMs, displayPolicy) {
     battery: {
       ...battery, current: batteryCurrent && batteryAvailable,
       stale: batteryAvailable && !batteryCurrent, available: batteryAvailable,
-      text: batteryAvailable ? battery.text : 'Unavailable',
+      text: batteryAvailable ? battery.detailText : 'Unavailable',
     },
     altitude: {
       ...altitude, ageMs: reportAge === null ? null : reportAge + reportElapsed, current: altitudeCurrent && altitude.value !== null,

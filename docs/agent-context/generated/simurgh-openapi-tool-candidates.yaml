@@ -1,5 +1,5 @@
 artifact: simurgh_openapi_tool_candidates
-candidate_count: 316
+candidate_count: 317
 candidates:
 - callable: false
   classification:
@@ -5452,6 +5452,37 @@ candidates:
     summary: Get Simurgh Tool
     tags:
     - Simurgh Operator
+- callable: false
+  classification:
+    default_registry_exposure: exclude
+    eligible_read_only_mcp_candidate: false
+    inferred_risk_class: sensitive_observe
+    inferred_sensitivity:
+    - mission_state
+    recommended_registry_exposure: candidate_exclude_or_guard_after_review
+    review_reasons:
+    - authenticated leader observations are a companion-only transport contract
+  has_request_body: false
+  id: candidate.gcs.get.api.v1.swarm.observation
+  parameters: []
+  promotion_contract:
+    loaded_by_default_registry: false
+    requires_docs: true
+    requires_human_review: true
+    requires_policy_review: true
+    requires_tests: true
+  registry_candidate:
+    default_callable: false
+    default_exposure: exclude
+    reviewed_registry_entry_required: true
+  response_schema: {}
+  review_status: needs_review
+  source:
+    method: GET
+    operation_id: observation_api_v1_swarm_observation_get
+    path: /api/v1/swarm/observation
+    summary: Observation
+    tags: []
 - callable: false
   classification:
     default_registry_exposure: exclude
@@ -12831,9 +12862,9 @@ policy:
 schema_version: 1
 source:
   openapi: 3.1.0
-  openapi_sha256: aab7f57143d84fdd8a7423e651c4741b894dbd9cf80e3760a16e7688aa8c8d90
+  openapi_sha256: 11e0e4b6dad95db3bc135298da19610cc6edb0994d92fefc2dbab0dc9467b35c
   title: GCS Server API
-  version: '6.8'
+  version: '6.9'
 summary:
   registry_coverage:
     eligible_read_only_candidate_count: 85

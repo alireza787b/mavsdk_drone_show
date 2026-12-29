@@ -66,6 +66,20 @@ function matchesFleet(assignments, fleet) {
     && assigned.size === assignments.length && [...assigned].every(id => members.has(id));
 }
 
+function formationRejection(error) {
+  const { status, data } = error.response || {};
+  if (![400, 403, 409, 412, 422].includes(status)) return null;
+  const detail = data?.detail;
+  if (typeof detail === 'string') return detail;
+  if (typeof detail?.message === 'string') return detail.message;
+  if (status === 403) return 'Check your station permissions.';
+  if (status === 409 || status === 412) return 'Formation changed. Reload and review your draft.';
+  if (Array.isArray(detail) && detail.some(issue => issue.loc?.includes('ground_capture'))) {
+    return 'Check that the dashboard and station versions match, then capture again.';
+  }
+  return 'Check the aircraft roles and offsets. Your draft is unchanged.';
+}
+
 function matchesFormation(rows, expected) {
   if (!Array.isArray(rows) || rows.length !== expected.length) return false;
   const byId = new Map(rows.map(row => [String(row.hw_id), row]));
@@ -573,20 +587,28 @@ function SwarmDesign({ runtimeMode }) {
     });
   };
 
-  const applyFormation = async (request) => {
-    setSaveOperation('apply');
+  const applyFormation = async (request, readOnly = false) => {
+    setSaveOperation(readOnly ? 'checking' : 'apply');
     setSaving(true);
     setSaveReport(null);
     try {
       let receipt;
-      try {
-        receipt = (await saveSwarmConfigResponse(request.assignments, {
-          commit: false, revision: request.revision,
-          ...(request.requireInactiveHwIds.length ? { requireInactiveHwIds: request.requireInactiveHwIds } : {}),
-        })).data;
-      } catch (failure) {
-        // A missing reply can follow a successful write. Check once without replaying it.
-        if (!isPreviewTransportLoss(failure)) throw failure;
+      if (!readOnly) {
+        try {
+          receipt = (await saveSwarmConfigResponse(request.assignments, {
+            commit: false, revision: request.revision,
+            ...(request.requireInactiveHwIds.length ? { requireInactiveHwIds: request.requireInactiveHwIds } : {}),
+          })).data;
+        } catch (failure) {
+          const message = formationRejection(failure);
+          if (message) {
+            setSaveOperation('apply-error');
+            setSaveReport({ title: 'Station rejected the formation', message });
+            return;
+          }
+          // A missing reply can follow a successful write. Read without replaying it.
+          if (!isPreviewTransportLoss(failure)) throw failure;
+        }
       }
       setSaveOperation('checking');
       const { data } = await getSwarmConfigResponse({ timeout: 5000 });
@@ -603,9 +625,8 @@ function SwarmDesign({ runtimeMode }) {
       setWorkingAssignments(next, { previewHeadings });
       setSaveOperation('applied');
     } catch (error) {
-      const detail = error.response?.data?.detail;
       setSaveOperation('apply-error');
-      setSaveReport({ title: 'Apply unconfirmed', message: typeof detail === 'string' ? detail : detail?.message || 'Check station readback before retrying.' });
+      setSaveReport({ title: 'Apply unconfirmed', message: 'Station settings have not been verified against this draft.', checkStation: true });
     } finally {
       setSaving(false);
     }
@@ -637,6 +658,12 @@ function SwarmDesign({ runtimeMode }) {
       try {
         response = await saveProjectConfiguration(project.id, data, project.tag);
       } catch (failure) {
+        const message = formationRejection(failure);
+        if (message && ![409, 412].includes(failure.response.status)) {
+          setSaveOperation(null);
+          setSaveReport({ title: 'Project rejected the formation', message });
+          return;
+        }
         if (!isPreviewTransportLoss(failure)) throw failure;
         response = await getSavedConfiguration(project.id);
       }
@@ -865,7 +892,14 @@ function SwarmDesign({ runtimeMode }) {
           </OperatorNotice>
         )}
 
-        {saveReport && <OperatorNotice tone={saveReport.tone || "danger"} title={saveReport.title}>{saveReport.message}</OperatorNotice>}
+        {saveReport && <OperatorNotice tone={saveReport.tone || "danger"} title={saveReport.title}>
+          {saveReport.message}
+          {saveReport.checkStation && <button type="button" className="operator-button"
+            disabled={saving || hasBlockingIssues || hasIncompleteInputs}
+            onClick={() => applyFormation({ assignments: toSwarmApiPayload(workingRef.current) }, true)}>
+            Check station
+          </button>}
+        </OperatorNotice>}
       </section>
 
       <SwarmDesignWorkspace active={tab === 'formation'} aircraftIntent={designIntent} onIntentConsumed={consumeDesignIntent}

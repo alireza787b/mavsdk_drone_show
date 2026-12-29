@@ -12,6 +12,7 @@ export function landingEstimates(plan, members, now) {
   const home = point(plan.leader_destination);
   const roster = new Map(members.map(m => [String(m.hw_id), m]));
   const targets = new Set(plan.target_drone_ids);
+  const slots = Array.isArray(plan.slots) && new Map(plan.slots.map(slot => [slot.hw_id, slot]));
   const estimates = new Map([[plan.leader_hw_id, { x: 0, y: 0 }]]);
   function resolve(id, path) {
     if (estimates.has(id)) return estimates.get(id);
@@ -31,15 +32,18 @@ export function landingEstimates(plan, members, now) {
   }
   return plan.target_drone_ids.map(id => {
     const m = roster.get(id) || { hw_id: id };
-    const position = resolve(id, new Set());
+    const slot = slots && slots.get(id);
+    // Only older stations lack the reviewed slot list. A missing slot stays unknown.
+    const position = !slots ? resolve(id, new Set()) : slot && [slot.north_m, slot.east_m].every(Number.isFinite)
+      ? { x: slot.east_m, y: -slot.north_m } : null;
     const launch = point(m.launch_position);
     const mark = home && launch && swarmDisplacement(home, launch);
     return { id, name: memberLabel(m, members), position, mark,
-      difference: mark && position ? Math.hypot(position.x - mark.x, position.y - mark.y) : null };
+      difference: slots ? slot?.launch_delta_m ?? null : mark && position ? Math.hypot(position.x - mark.x, position.y - mark.y) : null };
   });
 }
 
-export default function ReturnFootprint({ plan, members, now }) {
+export default function ReturnFootprint({ plan, members, now, onLayout }) {
   const rows = landingEstimates(plan, members, now);
   const radius = Math.max(2, ...rows.flatMap(r => [r.mark, r.position]).filter(Boolean)
     .map(p => Math.max(Math.abs(p.x), Math.abs(p.y))));
@@ -47,7 +51,14 @@ export default function ReturnFootprint({ plan, members, now }) {
   const leader = rows.find(row => row.id === plan.leader_hw_id);
   const marks = rows.some(row => row.mark);
   return <figure className="return-footprint">
-    <figcaption><strong>{leader?.name} home → Land in place</strong>
+    <figcaption>
+      {plan.captured_available && onLayout && <label className="return-footprint__layout">Land in
+        <select value={plan.layout} onChange={event => onLayout(event.target.value)}>
+          <option value="captured">Captured layout</option>
+          <option value="current">Current formation</option>
+        </select>
+      </label>}
+      <strong>{leader?.name} home → Land in place</strong>
       <small>Projected landing · North up{marks && ' · ○ Launch'}</small>
     </figcaption>
     <div>

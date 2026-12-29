@@ -76,7 +76,7 @@ export function normalizeSwarmAssignment(entry = {}, fallbackHwId = '') {
   const follow = normalizeNumericString(entry.follow, TOP_LEADER_FOLLOW_VALUE) || TOP_LEADER_FOLLOW_VALUE;
   const frame = VALID_FRAMES.has(String(entry.frame).trim()) ? String(entry.frame).trim() : 'ned';
 
-  return {
+  const row = {
     ...entry,
     hw_id: hwId,
     follow,
@@ -85,6 +85,15 @@ export function normalizeSwarmAssignment(entry = {}, fallbackHwId = '') {
     offset_z: normalizeOffset(entry.offset_z),
     frame,
   };
+  const capture = row.ground_capture;
+  if (capture) {
+    const { north, east } = relativeToWorld(row, capture.heading_deg);
+    if (capture.follow !== follow || capture.frame !== frame
+        || !(Math.hypot(north - capture.north_m, east - capture.east_m) < 1e-6)) {
+      delete row.ground_capture;
+    }
+  }
+  return row;
 }
 
 function buildFollowerMap(assignments) {

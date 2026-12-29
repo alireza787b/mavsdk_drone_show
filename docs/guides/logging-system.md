@@ -460,6 +460,40 @@ For a verified GCS copy, the download-job summary can include a bounded PX4
 or partial companion record leaves the verified ULog available. The combined
 summary uses the copy owner's access, removal and seven-day retention controls.
 
+#### Recovering a collection
+
+Before collection, record each selected aircraft hardware ID and log ID together
+with the inventory size and timestamp. Save the request ID before creating a
+transfer, then preserve the response, job handle, status and expiry for that
+pair. Keep credentials and handles private. Do not equate identical log IDs on
+different aircraft or use a file's date alone to identify a flight.
+
+If the create response is missing or malformed, keep the original request ID
+and use the operator/admin receipt lookup described in the
+[GCS API guide](../apis/gcs-api-server.md). A lookup returns a `job` directly
+inside the receipt, which can be null when acceptance is unknown. A missing job,
+timeout or `404` does not prove rejection; do not replay the create request or
+replace its ID while the outcome remains uncertain. Preserve the error and
+request record for reconciliation. Explicit rejection permits a new, deliberate
+request with a new ID.
+
+For `gcs_copy=true`, check the retained copies owned by the same operator at
+`GET /api/logs/ulog/copies`, or poll the original handle with `gcs_copy=true`.
+An unexpired verified copy can be saved even if the aircraft is offline. If the
+original transfer is known to have expired or failed, record that outcome before
+deliberately starting a new collection. A node restart can make a staged job
+unavailable even before its displayed expiry; it does not restore the staged
+file or authorize a repeat of an uncertain create. Observe the existing idle
+handover and fresh-disarm guards before any new staging work.
+
+Save each retrieved file to a separate partial path, verify its expected size and
+ULog header, calculate a SHA-256 checksum, and only then promote it to the final
+aircraft/log filename. Preserve the original receipts, inventory, partial files
+and restart logs alongside a manifest of verified and missing files. Keep malformed
+or truncated companion records as original evidence and report gaps separately;
+they do not invalidate an independently verified ULog or establish complete
+auxiliary coverage.
+
 See the illustrated [operator workflow](logs-operator-workflow.md).
 
 ### Empty States

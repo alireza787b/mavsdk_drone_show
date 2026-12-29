@@ -111,6 +111,18 @@ Unavailable flight evidence is neutral after the shared brief-loss grace.
 Armed alone never proves phase or health. Keep the condition's meaning in its
 accessible hint and the inspector; no new permanent explanatory card text.
 
+Return review must name the exact recipients and show the projected landing
+positions. Offer **Captured layout** only with approved ground capture evidence
+and retain **Current formation** as a separate choice. Keep advisories and direct
+recovery accessible. Keep flight identities tied to their receipts across a new
+flight. A delayed station preview override applies only to the reviewed attempt
+and leaves native checks in effect.
+
+Battery presentation uses reported charge state, fault and sample age. Keep
+unknown and stale evidence distinct. Battery advisories do not change targets
+or command availability. Optional observation relays require explicit local
+provisioning and remain read-only.
+
 ## Copy Standard
 
 Map and 3D aircraft details share `MapAircraftInspector`, with one bounded,

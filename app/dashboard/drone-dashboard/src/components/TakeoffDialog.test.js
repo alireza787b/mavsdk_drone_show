@@ -625,3 +625,13 @@ test('stalled progress offers a status check and leaves aircraft recovery access
     expect(submitCommandWithLifecycleFeedback).toHaveBeenCalledTimes(1);
   } finally { jest.useRealTimers(); }
 });
+
+test('takeoff shows a reported zero and emergency warning without sending a command', async () => {
+  mockRows['1'] = { ...ground, battery_remaining_percent: 0, battery_voltage: 13.2,
+    battery_charge_state: 4, battery_age_ms: 1000 };
+  await ready();
+  expect(screen.getByRole('button', { name: /Scout battery: 0% · 13.2V/ })).toBeVisible();
+  expect(screen.getByText('Battery: Emergency')).toBeVisible();
+  expect(screen.getByRole('button', { name: /Wing battery: N\/A/ })).toBeVisible();
+  expect(submitCommandWithLifecycleFeedback).not.toHaveBeenCalled();
+});

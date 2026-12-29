@@ -330,29 +330,52 @@ never resume pending dispatches. See [operator semantics](../features/smart-swar
 - `POST /api/v1/swarm/runtime/swarm-return` starts the reviewed plan (202). Send the same ordered `target_drone_ids`, `plan_id` and an `idempotency_key`. The GCS checks the plan again before starting. An expired review, changed selection or incompatible reuse of a key returns 409.
 - `GET /api/v1/swarm/runtime/swarm-return` returns the latest operation or `null`. Use `?idempotency_key=…` for a specific receipt or append `/{return_id}` for status by operation ID. A missing requested receipt returns 404.
 - `POST /api/v1/swarm/runtime/swarm-return/{return_id}/cancel` cancels remaining steps without invoking fallback. Issued commands continue.
+- `POST /api/v1/swarm/runtime/swarm-return/{return_id}/land-now` ends the current recovery wait. Repeated clicks do not submit another Land.
 
-The `returning` phase sends a horizontal Precision Move (112) only to the
-leader if it is outside `radius_m` of its recorded launch point. Followers
-keep tracking. Once fresh leader data confirms arrival and settling, `landing`
-requests guarded PX4 Land (101) in place for exactly the selected aircraft.
-Each aircraft handles its own descent. The review reports omitted followers,
-missing follower data and close spacing via `advisories` entries with `code`,
-`message` and `hw_ids`. These observations never expand the recipients.
-Land still requires command ownership and mode checks on the receiving aircraft.
+Preview accepts an optional `layout` of `captured` or `current`. The default is
+`captured` when one applied ground capture covers the selected formation.
+Otherwise it is `current`. An explicit unavailable capture returns 409. Start
+uses the reviewed `plan_id`. Changing the layout requires another preview.
 
-Preview and operation receipts include `max_duration_sec`. The advanced GCS
-setting `MDS_SWARM_RETURN_MAX_DURATION_SEC` defaults to 600 seconds through
-landing confirmation. Precision Move limits, review expiry, command timeouts
-and the bounded fallback retain their separate limits.
+Preview and operation receipts include `layout`, `captured_available`, known
+`flight_ids` by aircraft, and `slots` in recipient order. Each slot contains
+`hw_id`, `north_m`, `east_m`, `latitude`, `longitude` and `launch_delta_m`.
+Offsets are relative to the leader’s verified arming Home or its recorded
+pre-lift fix. A missing individual launch mark gives a null delta. With
+Current formation, a missing parent heading can leave a slot unavailable.
+The reviewed recipients remain in `target_drone_ids`. Fresh airborne evidence
+from the expected controller can fill a missing follower flight ID. A later
+observation cannot replace it. Duplicate and out-of-order runtime reports
+receive no new slot or recovery window.
 
-Other states are `fallback`, `completed`, `stopped`, `cancelled` and
-`interrupted`. `commands` records tracked submissions. `landed_hw_ids` carries
-native ground and disarm evidence. `fallback_results` records `requested`,
-`confirmed`, `unconfirmed`, `rejected`, `skipped` or `landed` by aircraft
-after a failed step. A confirmed fallback requires observed native PX4 Return.
-A verified fallback landing is also in `landed_hw_ids` and retains its fallback
-identity. Use `aircraft_states` and `message` for individual outcomes or
-interruptions. Readback never dispatches or resumes the operation.
+During `returning`, only the leader receives a horizontal Precision Move (112)
+if outside `radius_m`. Followers keep their active controllers. During
+`approaching`, a formation with a valid ground capture uses fixed horizontal
+targets for the chosen layout. The station checks clearance between complete
+correction segments, including the stationary leader. Unconfirmed geometry or
+crossing paths withhold corrections. Projects without capture history keep
+tracking the active offsets. Neither case adds a recipient or starts another
+movement controller. The path check cannot detect terrain, obstacles or other
+traffic. Review `advisories` and clear the landing area.
+
+`arrival_at_ms` records entry into settling. Each selected aircraft needs
+two seconds of advancing samples. The station evaluates average horizontal
+drift and vertical velocity separately. `waiting_reasons` reports `settling`,
+`horizontal_drift`, `vertical_motion`, `outside_slot`, `tracking`, `telemetry`
+or `separation` by aircraft. A `guidance_unavailable` advisory and wait reason
+identify selected followers whose sessions cannot confirm fixed targets.
+The warning adds no wait or recipients. If recovery is needed, `rejoining` uses one
+20-second deadline. `land_reason` records `settled`, `deadline` or `land_now`.
+`land_requested_at_ms` records the station decision. The aircraft independently
+admit and execute native Land (101) in place. Check each outcome. Touchdown
+location and timing can differ.
+
+`max_duration_sec` defaults to 600 seconds through landing confirmation.
+`commands` records tracked submissions and `landed_hw_ids` requires native
+ground and disarm evidence. `aircraft_states` and `message` report individual
+outcomes or interruptions. Terminal operation states are `completed`, `stopped`,
+`cancelled` and `interrupted`. Historical receipts can also include `fallback`
+and `fallback_results`. Readback never dispatches, retries or resumes an operation.
 [Operator workflow](../features/smart-swarm.md#swarm-return)
 
 ### PX4 Parameters
@@ -1439,6 +1462,23 @@ Get the canonical swarm configuration resource.
 The response includes an `ETag` derived from the existing normalized formation
 revision and `Cache-Control: no-cache`. `If-None-Match` supports weak validators,
 multiple validators and `*`; a match returns `304` without a body.
+
+#### `GET /api/v1/swarm/observation`
+
+Optional machine read for the [one-hop leader relay](../features/smart-swarm.md#optional-leader-observation-relay).
+The station forwards a single authenticated read to the approved leader.
+It never forwards the caller's bearer token. A fresh nonce, follower session,
+formation and connection revision are bound to the request. The follower
+checks independent HMAC-SHA256 proofs from the leader and station against
+the same response bytes. No project data, cached dashboard position, command
+or user-selected URL is accepted. With no grant file, the handler returns 404.
+Invalid or replayed requests return 403. A busy grant returns 429 and an
+unavailable leader returns 503.
+
+A follower's `link_observation` includes the last accepted `connection_path`
+(`preferred`, `backup`, `gcs` or `peer`), optional `relay_hw_id` and
+`path_changed_at_ms`. Relayed samples report `transport: http-relay`.
+The position and heading ages remain independent of relay receipt time.
 
 #### `WS /ws/swarm-config`
 

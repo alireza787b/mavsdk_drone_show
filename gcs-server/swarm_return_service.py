@@ -13,12 +13,14 @@ import math
 import time
 import uuid
 from pathlib import Path
+from typing import Literal
 
 from command_submission import submit_tracked_command
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 from schemas import SubmitCommandRequest
 from sequential_return_service import command_failure_reason
+from swarm_return_alignment import DriftWindow, clear_paths
 from swarm_return_plan import (
     ObservationGap,
     ReturnProblem,
@@ -34,6 +36,7 @@ from swarm_return_plan import (
     observed_follower_owner,
     position,
     require_observations,
+    unguided_followers,
 )
 from telemetry_observation_order import observation_age_ms
 
@@ -41,19 +44,23 @@ from mds_logging import get_logger
 from src.command_contract import normalize_explicit_target_hw_ids
 from src.enums import Mission
 from src.smart_swarm_contract import topology_revision
-from src.swarm_return_guard import mode_name, speed
+from src.swarm_return_guard import mode_name
 
 logger = get_logger("swarm_return")
 ACTIVE = {"rejoining", "returning", "approaching", "landing", "fallback"}
 POLL_SEC = 0.25
 
 
-class SwarmReturnPreview(BaseModel):
+class SwarmReturnTargets(BaseModel):
     model_config = ConfigDict(extra="forbid")
     target_drone_ids: list[str] = Field(min_length=2, max_length=4)
 
 
-class SwarmReturnRequest(SwarmReturnPreview):
+class SwarmReturnPreview(SwarmReturnTargets):
+    layout: Literal["captured", "current"] | None = None
+
+
+class SwarmReturnRequest(SwarmReturnTargets):
     plan_id: str = Field(pattern=r"^[a-f0-9]{64}$")
     idempotency_key: str = Field(min_length=1, max_length=200)
 
@@ -86,6 +93,7 @@ def public_plan(plan):
         "target_drone_ids", "leader_hw_id", "cluster_id", "revision", "destination",
         "leader_destination", "phases", "plan_id", "speed_m_s", "radius_m",
         "clearance_m", "max_duration_sec", "omitted_follower_ids", "advisories",
+        "layout", "captured_available", "slots", "flight_ids",
     )}
 
 
@@ -186,7 +194,7 @@ class SwarmReturnService:
             return {**job, "aircraft_states": states, "server_time_ms": now_ms()}
         return job
 
-    async def _plan(self, ids, *, review_id=None):
+    async def _plan(self, ids, *, review_id=None, layout=None):
         try:
             normalize_explicit_target_hw_ids(ids)
             if any(not hw.isdecimal() or str(int(hw)) != hw or int(hw) < 1 for hw in ids):
@@ -198,7 +206,7 @@ class SwarmReturnService:
                     raise ReturnProblem("review_expired", "Return review expired. Review the current aircraft again.")
                 try:
                     return await build_plan(
-                        self.deps, ids, reviewed=reviewed[1] if reviewed else None
+                        self.deps, ids, reviewed=reviewed[1] if reviewed else None, layout=layout
                     )
                 except ObservationGap as gap:
                     deadline = await wait_for_observation(gap, deadline)
@@ -226,8 +234,8 @@ class SwarmReturnService:
             }})
             raise ReturnConflict(problem) from exc
 
-    async def preview(self, ids):
-        plan = await self._plan(ids)
+    async def preview(self, ids, *, layout=None):
+        plan = await self._plan(ids, layout=layout)
         review = public_plan(plan)
         key = review["plan_id"] = uuid.uuid4().hex + uuid.uuid4().hex
         now = time.monotonic()
@@ -284,6 +292,7 @@ class SwarmReturnService:
             )
             self._land_now.clear()
             plan["return_id"] = job["return_id"]
+            plan["reviewed_sessions"] = reviewed["sessions"]
             self._active_plan = plan
             self.jobs[job["return_id"]] = job
             self._update(job)
@@ -301,13 +310,13 @@ class SwarmReturnService:
             return job
 
     def recovery_hint(self, report):
-        """Only extend the same tracked follower's owned Hold during this Return."""
+        """Only the same supervised follower may receive the reviewed terminal slot or Hold window."""
         plan = self._active_plan
-        if not plan or self._land_now.is_set():
+        if not plan:
             return {}
         job = self.jobs[plan["return_id"]]
         hw = report.hw_id
-        if (job["state"] not in {"returning", "approaching", "rejoining"} or report.phase != "holding"
+        if (job["state"] not in {"returning", "approaching", "rejoining", "landing"}
                 or report.role != "follower" or not report.runtime_id
                 or plan["sessions"].get(hw) != report.command_id
                 or plan["follows"].get(hw) != report.follow or plan["revision"] != report.revision):
@@ -319,8 +328,58 @@ class SwarmReturnService:
         children = plan.setdefault("recovery_children", {})
         if children.setdefault(hw, report.runtime_id) != report.runtime_id:
             return {}
+        if job["state"] == "landing":
+            # Never grant movement while the independent native commands are in transit.
+            return {"return_landing_id": job["return_id"]} if plan["captured_available"] else {}
+        if self._land_now.is_set():
+            return {}
+        if report.phase != "holding":
+            return self._alignment_hint(job, plan, report)
         remaining = max(0, plan.get("rejoin_until", 0) - time.monotonic())
         return {"return_id": job["return_id"], "return_rejoin_ms": int(remaining * 1000)}
+
+    def _alignment_hint(self, job, plan, report):
+        hw = report.hw_id
+        if (job["state"] not in {"approaching", "rejoining"}
+                or report.phase not in {"tracking", "acquiring", "settling"}
+                or not plan["captured_available"] or getattr(report, "applied_revision", None) != plan["revision"]
+                or plan["reviewed_sessions"].get(hw) != report.command_id
+                or not plan["flight_ids"].get(hw)):
+            return {}
+        now = time.monotonic()
+        remaining = min(plan["deadline"], plan.get("rejoin_until", math.inf)) - now
+        rows = fleet_snapshot(self.deps)
+        try:
+            if remaining <= 0 or topology_revision(self.deps.load_swarm() or []) != plan["revision"]:
+                return {}
+            self._read(job, plan, rows=rows)
+            if (observed_follower_owner(rows[hw], report.follow, self.params) != report.command_id
+                    or not self._paths_clear(plan, rows)):
+                return {}
+        except (ValueError, KeyError, TypeError):
+            return {}
+        slot = next(slot for slot in plan["slots"] if slot["hw_id"] == hw)
+        return dict(return_id=job["return_id"], return_slot=dict(
+            hw_id=hw, flight_id=plan["flight_ids"][hw], revision=plan["revision"],
+            runtime_id=report.runtime_id, sequence=report.sequence, follow=report.follow,
+            latitude=slot["latitude"], longitude=slot["longitude"],
+            valid_ms=int(1000 * min(remaining, self.params.SMART_SWARM_SOURCE_MAX_AGE_SEC)),
+        ))
+
+    def _paths_clear(self, plan, rows):
+        ids = plan["target_drone_ids"]
+        targets = {s["hw_id"]: (s["north_m"], s["east_m"]) for s in plan["slots"]}
+        if len(targets) != len(ids):
+            return False
+        positions = {}
+        for hw in ids:
+            check_station_airborne(rows[hw], hw, plan["flight_ids"].get(hw), self.params)
+            positions[hw] = position(rows[hw], plan["origin"])
+        leader = plan["leader_hw_id"]
+        # The leader already holds its actual position. It won't move to clear a path.
+        targets.pop(leader)
+        return (math.hypot(*positions[leader]) <= plan["radius_m"]
+                and clear_paths(positions, targets, plan["clearance_m"]))
 
     def owns_current_task(self):
         return asyncio.current_task() is self.task
@@ -370,10 +429,20 @@ class SwarmReturnService:
             if follower_override(follower_row, follower, plan, self.params):
                 job["aircraft_states"][follower] = "takeover"
                 raise ValueError(f"H{follower} · flight control changed")
-            if follower not in plan["sessions"]:
-                owner = observed_follower_owner(follower_row, plan["follows"][follower], self.params)
-                if owner:
-                    plan["sessions"][follower] = owner
+            if follower in plan["flight_ids"]:
+                continue
+            owner = observed_follower_owner(follower_row, plan["follows"][follower], self.params)
+            if not owner or plan["sessions"].setdefault(follower, owner) != owner:
+                continue
+            flight = (follower_row.get("launch_reference") or {}).get("flight_id")
+            if not isinstance(flight, str) or not flight:
+                continue
+            try:
+                check_station_airborne(follower_row, follower, flight, self.params)
+            except ValueError:
+                continue
+            # Narrow the Land guard once, without granting a new controller motion.
+            plan["flight_ids"][follower] = flight
         row = rows.get(hw, {})
         require_observations(observation_gaps(rows, self.params, required=[hw]))
         launch = check_station_airborne(row, hw, plan["flight_ids"][hw], self.params)
@@ -390,36 +459,40 @@ class SwarmReturnService:
         return row
 
     async def _settle(self, job, plan, *, arrival):
-        """Use advancing leader observations; do not infer motion from polling time."""
-        start = None
+        """One shared dwell over advancing source samples, followed by one bounded recovery window."""
+        leader = plan["leader_hw_id"]
+        windows = {hw: DriftWindow() for hw in plan["target_drone_ids"]}
         warning_at = time.monotonic() + SETTLE_WARNING_SECONDS
         deadline = (warning_at + REJOIN_SECONDS + POLL_SEC * 2 if arrival
                     else time.monotonic() + self.params.PRECISION_MOVE_DEFAULT_TIMEOUT_SEC)
         gap_deadline = math.inf
         while time.monotonic() < deadline:
             try:
-                row = self._read(job, plan)
+                rows = fleet_snapshot(self.deps)
+                row = self._read(job, plan, rows=rows)
             except ObservationGap as gap:
-                start = None
+                for window in windows.values():
+                    window.samples.clear()
                 gap_deadline = await wait_for_observation(gap, min(deadline, gap_deadline))
                 continue
             gap_deadline = math.inf
             if not arrival:
                 return row
-            # This phase is entered only after verified pad entry, either in the
-            # original observation or via the leader's completed move to Hold.
-            steady = (speed(row) <= self.params.PRECISION_MOVE_SETTLE_SPEED_MPS
-                      and math.hypot(*position(row, plan["origin"])) <= plan["radius_m"])
-            stamp = row["global_position_timestamp_ms"]
-            if not steady or (start is not None and stamp < start):
-                start = None
-            if steady and start is None:
-                start = stamp
-            settled = start is not None and stamp - start >= SETTLE_SECONDS * 1000
-            if settled or time.monotonic() >= warning_at or "rejoin_until" in plan:
-                waiting = await self._waiting_followers(plan)
-                if settled and not waiting:
-                    return row
+            waiting = await self._waiting_followers(plan)
+            reasons = self._motion_reasons(plan, rows, windows)
+            for hw in waiting:
+                if reasons.get(hw) != "telemetry":
+                    reasons[hw] = "tracking"
+            for hw in plan["unguided"]:
+                if reasons.get(hw) in {"tracking", "outside_slot"}:
+                    reasons[hw] = "guidance_unavailable"
+            if not reasons:
+                job["land_reason"] = "land_now" if self._land_now.is_set() else "settled"
+                return row
+            if reasons != job.get("waiting_reasons"):
+                self._update(job, waiting_reasons=reasons)
+            settled = leader not in reasons
+            if ((settled and waiting) or time.monotonic() >= warning_at or "rejoin_until" in plan):
                 if "rejoin_until" not in plan:
                     plan["rejoin_until"] = time.monotonic() + REJOIN_SECONDS
                     deadline = plan["rejoin_until"] + POLL_SEC * 2
@@ -430,6 +503,7 @@ class SwarmReturnService:
                     self._update(job, waiting_hw_ids=waiting, waiting_for_settle=not settled)
                 remaining = plan["rejoin_until"] - time.monotonic()
                 if remaining <= 0 or self._land_now.is_set():
+                    job["land_reason"] = "land_now" if self._land_now.is_set() else "deadline"
                     return row
                 try:
                     await asyncio.wait_for(self._land_now.wait(), min(POLL_SEC, remaining))
@@ -438,6 +512,30 @@ class SwarmReturnService:
             else:
                 await asyncio.sleep(POLL_SEC)
         raise ValueError("Leader position unconfirmed")
+
+    def _motion_reasons(self, plan, rows, windows):
+        reasons = {}
+        leader = plan["leader_hw_id"]
+        targets = {s["hw_id"]: (s["north_m"], s["east_m"]) for s in plan["slots"]}
+        for hw, window in windows.items():
+            row = rows.get(hw, {})
+            reason = window.observe(row, SETTLE_SECONDS, self.params)
+            if hw == leader or plan["captured_available"]:
+                try:
+                    check_station_airborne(row, hw, plan["flight_ids"].get(hw), self.params)
+                    if math.dist(position(row, plan["origin"]), targets[hw]) > plan["radius_m"]:
+                        reason = "outside_slot"
+                except (ValueError, KeyError, TypeError):
+                    reason = "telemetry"
+                if reason in {"outside_slot", "telemetry"}:
+                    window.samples.clear()
+            if reason:
+                reasons[hw] = reason
+        if plan["captured_available"] and leader not in reasons and "telemetry" not in reasons.values():
+            if not self._paths_clear(plan, rows):
+                for hw in windows.keys() - {leader}:
+                    reasons[hw] = "separation"
+        return reasons
 
     async def _landing_reports(self, job, command):
         ids = command["target_drone_ids"]
@@ -569,6 +667,7 @@ class SwarmReturnService:
         followers = set(plan["target_drone_ids"]) - {plan["leader_hw_id"]}
         commands = await self.deps.get_command_tracker().get_control_relevant_commands(
             native_owner_ids=set(plan["sessions"].values()))
+        plan["unguided"] = unguided_followers(plan, commands)
         reports = {c["command_id"]: (c.get("swarm_runtime") or {}).get("nodes", {}) for c in commands}
         rows = fleet_snapshot(self.deps)
         waiting = []
@@ -583,6 +682,7 @@ class SwarmReturnService:
             if (not owner or report.get("phase") != "tracking"
                     or str(report.get("follow")) != plan["follows"][hw]
                     or report.get("revision") != plan["revision"]
+                    or report.get("applied_revision") not in {None, plan["revision"]}
                     or not 0 <= now_ms() - (report.get("received_at_ms") or 0) <= 5000
                     or observed_follower_owner(row, plan["follows"][hw], self.params) != owner):
                 waiting.append(hw)
@@ -593,13 +693,14 @@ class SwarmReturnService:
         move = leader_motion(plan, row, self.params, self._remaining(plan))
         if move:
             await self._issue(job, plan, move=move)
-        self._update(job, state="approaching", message="Settling over launch")
+        self._update(job, state="approaching", arrival_at_ms=now_ms(), message="Settling over launch")
         await self._settle(job, plan, arrival=True)
         self._read(job, plan)
         missing = set(plan["target_drone_ids"]) - plan["sessions"].keys()
         for hw in missing:
             job["aircraft_states"][hw] = "unconfirmed"
-        self._update(job, state="landing", active_hw_id=None, message="Landing in place")
+        self._update(job, state="landing", active_hw_id=None, message="Landing in place",
+                     land_requested_at_ms=now_ms(), waiting_reasons={}, waiting_hw_ids=[], waiting_for_settle=False)
         await self._issue(job, plan)
         if missing:
             raise ValueError("Landing unconfirmed · " + ", ".join(f"D{hw}" for hw in sorted(missing)))

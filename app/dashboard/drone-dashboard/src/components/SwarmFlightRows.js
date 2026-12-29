@@ -7,12 +7,18 @@ import { swarmDiagramRows } from '../utilities/swarmDiagramModel';
 import { FaUnlink, FaChevronDown, FaChevronRight } from 'react-icons/fa';
 import useBriefLossGrace from '../hooks/useBriefLossGrace';
 import { memberLabel } from '../utilities/swarmOperationModel';
+import { BatteryGauge } from '../features/fleet-overview/FleetStatusInstruments';
+import { getBatteryPresentation } from '../utilities/batteryPresentation';
+import { FaExclamationTriangle } from 'react-icons/fa';
 
 function FlightRow({ msl, label, parentName, expanded, toggle, revision, pending, member, status, link, selected, depth, relay, highlighted, onInspect }) {
   const description = useId();
   const menu = useAircraftMenu();
   const { value, retained } = useBriefLossGrace({ member, status }, member.available === false, member.hw_id);
   const { available, battery_remaining: battery, altitude_report: report } = value.member;
+  const power = getBatteryPresentation({ ...value.member, battery_remaining_percent: available ? battery : null });
+  const powerCurrent = !retained && available && power.ageMs != null && power.ageMs >= 0 && power.ageMs < 5000;
+  const powerText = `Battery ${power.detailText}${powerCurrent ? '' : ' · last reported'} · ${power.help}`;
   const source = report?.sources?.[msl ? 'absolute_msl' : 'relative_home'];
   const height = report?.sources
     ? source?.valid && source.fresh && !source.stale ? source.value_m : null
@@ -27,19 +33,22 @@ function FlightRow({ msl, label, parentName, expanded, toggle, revision, pending
       {expanded ? <FaChevronDown /> : <FaChevronRight />}
     </button>}
     <button {...menu.bind(member.hw_id)} className="swarm-flight-row" type="button" aria-label={label}
-      aria-describedby={description} aria-pressed={selected} onClick={() => onInspect(member.hw_id)}>
+      aria-describedby={description} title={leader ? undefined : `Follows ${parentName}`} aria-pressed={selected} onClick={() => onInspect(member.hw_id)}>
       <span className="swarm-flight-row__identity" style={{ '--indent': `${Math.min(depth, 3) * 12}px` }}>
         <strong>{leader && <span aria-hidden="true">★ </span>}{label}</strong>
-        <small>{leader ? 'Leader' : <span aria-label={`Follows ${parentName}`} title={`Follows ${parentName}`}>
+        <small>{leader ? 'Leader' : depth === 0 ? <span title={`Follows ${parentName}`}>
           {relay ? 'Relay · ' : ''}↳ {parentName}
-        </span>}</small>
+        </span> : relay ? 'Relay' : null}</small>
       </span>
       <span id={description} data-tone={retained ? 'neutral' : value.status.tone}>
+        {!leader && <span className="swarm-visually-hidden">Follows {parentName}. </span>}
+        <span className="swarm-visually-hidden">{powerText} </span>
         {linkIssue && <FaUnlink aria-label={`Link ${link.state}`} />}
         {compact ? <><FlightStateIndicator phase={phase} /><span className="swarm-visually-hidden">{phase}</span></> : retained ? `Last seen · ${phase}` : phase}
       </span>
       <AltitudeValue msl={msl} reading={available && value.member.global_position_valid !== false ? height : null} />
-      <span aria-label="Battery">{available && Number.isFinite(battery) ? `${Math.round(battery)}%` : '—'}</span>
+      <span className="swarm-flight-row__battery" title={powerText}><BatteryGauge battery={{ ...power, current: powerCurrent }} />
+        {power.tone === 'danger' && <small><FaExclamationTriangle aria-hidden="true" /> Battery {power.label}</small>}</span>
     </button>
     <SwarmAircraftSync name={label} id={member.hw_id} revision={revision} pending={pending} />
     <AircraftActions id={member.hw_id} />
@@ -48,11 +57,10 @@ function FlightRow({ msl, label, parentName, expanded, toggle, revision, pending
 
 function pendingLiveUpdate(node, revision) {
   if (!node?.has_session || node.stale || !node.report) return false;
-  // During entry the follower has no live controller receipt yet. The
-  // station heartbeat still decides whether the installed settings match.
-  if (node.report.applied_revision == null && (node.report.phase === 'acquiring'
-      || (node.retry_available && node.report.phase === 'stopped'))) return false;
-  return node.report.applied_revision !== revision;
+  // Loss of controller authority can clear the live revision without a
+  // settings change. Only a known mismatch overrides the station receipt.
+  const applied = node.report.applied_revision;
+  return applied != null && applied !== revision;
 }
 
 export default function SwarmFlightRows({ simulated, revision, nodes, members, statuses, links, inspected, branch, onInspect }) {

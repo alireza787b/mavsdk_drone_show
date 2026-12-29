@@ -82,6 +82,12 @@ The output directory contains a JSON summary, CSV samples, and plots:
 The plots are diagnostic evidence, not a flight-safety authorization. Review
 the JSON gates and command results first.
 
+This two-aircraft tracking rehearsal does not establish acceptance of Swarm
+Return layouts or an observation relay. Review those separately with the actual
+recipients and fresh evidence. Return launch marks are associated with each
+aircraft's flight identity. Missing or mismatched evidence cannot establish a
+launch mark for the current flight.
+
 ## Related guidance
 
 - [Smart Swarm](../features/smart-swarm.md)

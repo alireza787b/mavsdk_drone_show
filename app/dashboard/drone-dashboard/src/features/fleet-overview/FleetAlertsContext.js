@@ -29,10 +29,14 @@ export function fleetAlertsReducer(state, action) {
   if (state.observedAtMs !== null && observedAtMs < state.observedAtMs) return state;
   let nextEpisode = state.nextEpisode;
   const previous = new Map(state.active.map((episode) => [episode.condition, episode]));
+  const changedCritical = [];
   const observe = (condition, fields) => {
     const existing = previous.get(condition);
     const escalated = fields.tone === 'danger' && (existing?.tone !== 'danger'
       || (fields.issueKey === 'battery' && fields.reason !== existing?.reason));
+    if (fields.issueKey === 'battery' && existing?.tone === 'danger' && fields.tone !== 'danger') {
+      changedCritical.push({ ...existing, id: `fleet-alert-${nextEpisode++}`, observed: false, clearedAtMs: observedAtMs });
+    }
     const id = existing?.id || `fleet-alert-${nextEpisode++}`;
     return { ...existing, ...fields, condition, id,
       // Keep the episode stable through recovery. A delayed Clear all can only
@@ -96,6 +100,8 @@ export function fleetAlertsReducer(state, action) {
     // Only a matching native permit resolves a native denial.
     const hasClearingEvidence = episode.issueKey.startsWith(PX4_ARMING)
       ? item?.preflight?.can_arm === true && episode.issueKey === `${PX4_ARMING}${item.preflight.custom_mode}`
+      : episode.issueKey === 'battery'
+        ? item?.battery?.current && [1, 7].includes(item.battery.chargeState) && item.battery.faultBitmask === 0
       : episode.condition === GCS_CONDITION || episode.condition === CONFIG_CONDITION
         || (item && !truncated.has(item.id) && (item.current || LINK_CONDITIONS.has(episode.issueKey)));
     if (hasClearingEvidence) cleared.push({ ...episode, observed: false, clearedAtMs: observedAtMs });
@@ -128,7 +134,7 @@ export function fleetAlertsReducer(state, action) {
         seen: Boolean(sameGroup && prior.seen) };
     });
   return { active, heightReviews,
-    recent: [...cleared.reverse(), ...state.recent].slice(0, FLEET_ALERT_LIMITS.recent),
+    recent: [...cleared.reverse(), ...changedCritical.reverse(), ...state.recent].slice(0, FLEET_ALERT_LIMITS.recent),
     monitoring: true, sourceError: Boolean(sourceError), sourceRecovering: Boolean(sourceError && sourceRecovering), observedAtMs, nextEpisode,
     omittedAircraft: omittedIds.size,
     omittedConditions };

@@ -81,9 +81,10 @@ export function Px4ArmingDetails({ hwId, verdict: report, observation, takeoff, 
   const mode = retained ? null : verdict?.mode;
   const [unavailable, setUnavailable] = useState(null);
   const [detailRetry, setDetailRetry] = useState(0);
-  const requestKey = JSON.stringify([hwId, revision, recheck]);
-  const saved = details?.hwId === hwId ? details : null;
-  const isCurrent = Boolean(saved && saved.revision === revision && saved.recheck === recheck);
+  const bootId = observation?.node_boot_status?.boot_id ?? observation?.boot_id;
+  const requestKey = JSON.stringify([hwId, bootId, mode, revision, recheck]);
+  const saved = details?.hwId === hwId && details.bootId === bootId ? details : null;
+  const isCurrent = Boolean(saved && saved.revision === revision && saved.mode === mode && saved.recheck === recheck);
   const retryKey = useRef(null);
   const refreshRef = useRef(refresh);
   refreshRef.current = refresh;
@@ -110,15 +111,16 @@ export function Px4ArmingDetails({ hwId, verdict: report, observation, takeoff, 
       if (!active) return;
       if (data?.revision === revision && Array.isArray(data.mode_problems)) {
         setUnavailable(null);
-        setDetails({ hwId, mode, revision, recheck, mode_problems: data.mode_problems });
+        setDetails({ hwId, bootId, mode, revision, recheck, mode_problems: data.mode_problems });
       } else setUnavailable(requestKey);
     }).catch(() => { if (active) setUnavailable(requestKey); });
     return () => { active = false; controller.abort(); };
-  }, [hwId, revision, mode, isCurrent, requestKey, recheck, detailRetry]);
+  }, [hwId, bootId, revision, mode, isCurrent, requestKey, recheck, detailRetry]);
   const reasons = saved?.mode_problems;
   const refreshDetails = () => {
-    refresh();
+    const result = refresh();
     setRecheck(value => value + 1);
+    return result;
   };
   return <div className="px4-arming-details">
     <div className="px4-arming-details__header">

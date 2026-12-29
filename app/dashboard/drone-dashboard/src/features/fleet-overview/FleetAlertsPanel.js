@@ -47,7 +47,8 @@ function AlertsDialog({ state, bench, markSeen, onClose, now, recentObservation,
   const lastObserved = state.active.filter(episode => !recentObservation || !episode.observed);
   const entry = (episode, current = false) => <li key={episode.id} className={`fleet-alerts__entry tone-${episode.tone}`}>
     <div><strong>{episode.aircraftLabel}{episode.aircraftId && ` · H${episode.aircraftId}`}</strong>
-      <span>{episode.reason}</span>{current && !episode.seen && <small>New</small>}
+      <span>{episode.reason}</span>{episode.source && <small>Source: {episode.source}</small>}
+      {current && !episode.seen && <small>New</small>}
       <small>{episode.clearedAtMs ? 'Clear observed' : 'Last observed'} {ageLabel(episode.clearedAtMs ?? episode.lastObservedAtMs, now)}</small></div>
     <div className="fleet-alerts__entry-actions">
       {episode.aircraftId && <Link to={`/?aircraft=${encodeURIComponent(episode.aircraftId)}`} onClick={onClose} aria-label={`Open aircraft H${episode.aircraftId}`}>Open aircraft</Link>}

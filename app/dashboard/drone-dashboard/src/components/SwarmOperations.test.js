@@ -154,9 +154,7 @@ test('reviewed revision changes block dispatch', async () => {
   fetchGcsResource.mockResolvedValue({ data: { ...preview, revision: 'changed' } });
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Confirm Start Swarm' }));
   await screen.findAllByText('Formation changed. Review the targets again.');
-  fireEvent.click(screen.getByRole('checkbox', { name: /Use last preview/ }));
-  fireEvent.click(screen.getByRole('button', { name: 'Confirm Start Swarm' }));
-  await screen.findAllByText('Formation changed. Review the targets again.');
+  expect(screen.queryByRole('checkbox', { name: /Skip station refresh/ })).not.toBeInTheDocument();
   expect(submitCommandWithLifecycleFeedback).not.toHaveBeenCalled();
 });
 
@@ -599,7 +597,7 @@ test('a lost optional preview uses reviewed targets and sends Start exactly once
   openStart();
   const confirm = screen.getByRole('button', { name: 'Confirm Start Swarm' });
   fetchGcsResource.mockRejectedValueOnce({ code: 'ERR_NETWORK', request: {} });
-  expect(screen.getByRole('checkbox', { name: /Use last preview/ })).not.toBeChecked();
+  expect(screen.queryByRole('checkbox', { name: /Skip station refresh/ })).not.toBeInTheDocument();
   fireEvent.click(confirm);
   await screen.findByText('Using last preview');
   expect(submitCommandWithLifecycleFeedback).toHaveBeenCalledTimes(1);
@@ -620,7 +618,9 @@ test('a station refusal cannot become a cached Start', async () => {
 test('Takeoff can skip a dashboard refresh without skipping command preparation', async () => {
   await mounted();
   fireEvent.click(screen.getByRole('button', { name: 'Takeoff' }));
-  fireEvent.click(screen.getByRole('checkbox', { name: /Use last preview/ }));
+  fetchGcsResource.mockImplementation(path => path === '/api/v1/swarm/runtime/preview'
+    ? Promise.reject({ code: 'ERR_NETWORK', request: {} }) : Promise.resolve({ data: takeoffReadiness }));
+  fireEvent.click(await screen.findByRole('checkbox', { name: /Skip station refresh/ }, { timeout: 3500 }));
   fetchGcsResource.mockClear();
   fireEvent.click(screen.getByRole('button', { name: /^Arm & take off/ }));
   await waitFor(() => expect(submitCommandWithLifecycleFeedback).toHaveBeenCalledTimes(1));
@@ -628,4 +628,63 @@ test('Takeoff can skip a dashboard refresh without skipping command preparation'
   expect(submitCommandWithLifecycleFeedback.mock.calls[0][0]).toMatchObject({
     mission_type: 10, target_drone_ids: ['1', '2'], takeoff_mode: 'coordinated',
   });
+});
+
+
+test('nested aircraft retain an accessible parent without repeating it visually', async () => {
+  await mounted();
+  const row = screen.getByRole('button', { name: 'H2' });
+  expect(row).toHaveAttribute('title', 'Follows H1');
+  expect(row).toHaveAccessibleDescription(/Follows H1/);
+  expect(within(row).queryByText('↳ H1')).not.toBeInTheDocument();
+});
+
+test('retry evidence does not replace a fresh physical flight state', async () => {
+  const members = preview.clusters[0].members.map(member => ({
+    ...member, armed: true, landed_state: 2, landed_state_age_ms: 0,
+  }));
+  fetchGcsResource.mockResolvedValue({ data: { ...preview, clusters: [{ ...preview.clusters[0], members }],
+    runtime_nodes: { '2': { retry_available: true, command_id: 'old' } } } });
+  await mounted();
+  expect(screen.getByRole('button', { name: 'H2' })).toHaveAccessibleDescription(/Airborne/);
+  expect(screen.queryByText('Retry available')).not.toBeInTheDocument();
+});
+
+test('changing Takeoff recipients clears consent to skip the station refresh', async () => {
+  await mounted();
+  fireEvent.click(screen.getByRole('button', { name: 'Takeoff' }));
+  fetchGcsResource.mockImplementation(path => path === '/api/v1/swarm/runtime/preview'
+    ? Promise.reject({ code: 'ERR_NETWORK', request: {} }) : Promise.resolve({ data: takeoffReadiness }));
+  const skip = await screen.findByRole('checkbox', { name: /Skip station refresh/ }, { timeout: 3500 });
+  fireEvent.click(skip);
+  expect(skip).toBeChecked();
+  fireEvent.click(screen.getByRole('checkbox', { name: /Include H2/ }));
+  expect(skip).not.toBeChecked();
+  expect(submitCommandWithLifecycleFeedback).not.toHaveBeenCalled();
+});
+
+test('swarm row shows reported emergency and preserves zero charge', async () => {
+  const members = preview.clusters[0].members.map(member => member.hw_id === '2' ? {
+    ...member, battery_remaining: 0, battery_voltage: 13.2, battery_charge_state: 4, battery_age_ms: 1000,
+  } : member);
+  fetchGcsResource.mockResolvedValue({ data: { ...preview, clusters: [{ ...preview.clusters[0], members }] } });
+  await mounted();
+  const row = screen.getByRole('button', { name: 'H2' });
+  expect(within(row).getByText('Battery Emergency')).toBeVisible();
+  expect(row.querySelector('.fleet-battery-gauge')).toHaveAttribute('data-charge', '0');
+  expect(row).toHaveAccessibleDescription(/13.2V/);
+});
+
+test('station refresh choice appears only during transport loss and clears on recovery', async () => {
+  await mounted();
+  fireEvent.click(screen.getByRole('button', { name: 'Takeoff' }));
+  expect(screen.queryByRole('checkbox', { name: /Skip station refresh/ })).not.toBeInTheDocument();
+  fetchGcsResource.mockImplementation(path => path === '/api/v1/swarm/runtime/preview'
+    ? Promise.reject({ code: 'ERR_NETWORK', request: {} }) : Promise.resolve({ data: takeoffReadiness }));
+  const skip = await screen.findByRole('checkbox', { name: /Skip station refresh/ }, { timeout: 3500 });
+  fireEvent.click(skip);
+  expect(submitCommandWithLifecycleFeedback).not.toHaveBeenCalled();
+  fetchGcsResource.mockResolvedValue({ data: preview });
+  await waitFor(() => expect(screen.queryByRole('checkbox', { name: /Skip station refresh/ })).not.toBeInTheDocument(), { timeout: 3500 });
+  expect(submitCommandWithLifecycleFeedback).not.toHaveBeenCalled();
 });
