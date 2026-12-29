@@ -14,14 +14,14 @@ class ApiMavsdkAccess:
         self._operation = None
         self._launches = 0
 
-    async def run(self, operation):
+    async def run(self, operation, *, read_only=False):
         loop = asyncio.get_running_loop()
         with self._lock:
             if self._launches or self._operation is not None:
                 raise MavsdkServerBusy("MAVSDK is in use by another local operation")
             done = Future()
             task = loop.create_task(operation())
-            self._operation = (loop, task, done)
+            self._operation = (loop, task, done, read_only)
             task.add_done_callback(lambda _: self._completed(done))
         try:
             return await task
@@ -43,8 +43,8 @@ class ApiMavsdkAccess:
             operation = self._operation
         try:
             if operation is not None:
-                loop, task, done = operation
-                if recovery:
+                loop, task, done, read_only = operation
+                if read_only or recovery:
                     try:
                         loop.call_soon_threadsafe(task.cancel)
                     except RuntimeError:

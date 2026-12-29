@@ -34,6 +34,8 @@ that child before connecting. If an unrelated process holds either port, the
 operation reports the conflict and leaves that process running. Check the
 listener and the intended routing on the companion during maintenance, then
 retry. The existing ports and router configuration are still the defaults.
+Custom companion hosts need Linux 5.3 or later and access to their own
+process information in `/proc` and to pidfd system calls for mission cleanup.
 
 In **PX4 Parameters**, a port conflict appears under **Snapshot refresh failed**.
 Once the companion's intended connection is available, choose **Refresh** to
@@ -45,10 +47,12 @@ read a fresh snapshot. These examples show a read on one isolated PX4 SITL aircr
 
 A supervised action can borrow the verified Smart Swarm leader's SDK server
 when the scheduler grants access. Live armability can read from that leader.
-Parameter and ULog requests need their own idle local SDK connection. Direct
-Hold, Land and Return can interrupt an API helper before launching recovery.
-After such an interruption, check the operation result and any affected
-parameter values before deciding whether to retry.
+Parameter and ULog requests need their own idle local SDK connection. A
+scheduled mission can interrupt a parameter read, live armability observation,
+or ULog inventory or summary before starting. Refresh those reads once the
+connection is available. Direct Hold, Land and Return can interrupt other API
+operations before launching recovery. Check any affected parameter values and
+the operation receipt before deciding whether to retry an interrupted write.
 
 An explicit `mav_sys_id` is checked against a PX4 heartbeat received through
 the selected SDK server before vehicle use. Hardware ID remains the enrolled

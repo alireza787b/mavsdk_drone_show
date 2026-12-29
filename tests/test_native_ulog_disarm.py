@@ -39,7 +39,7 @@ def native_ulog(api_server, monkeypatch, tmp_path):
 
     drone.log_files.download_log_file = download
 
-    async def with_local(operation):
+    async def with_local(operation, *, read_only=False):
         return await operation(drone)
 
     scheduled = []

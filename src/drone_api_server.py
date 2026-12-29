@@ -1787,7 +1787,7 @@ class DroneAPIServer:
                     if started_server:
                         await self._close_live_probe_server(mavsdk_server)
             async with self._live_probe_lock:
-                result = await self._mavsdk_access.run(observe)
+                result = await self._mavsdk_access.run(observe, read_only=True)
             if include_px4_report:
                 observer = getattr(self.drone_config, 'px4_arming_observer', None)
                 mode = self.drone_config.custom_mode
@@ -1870,10 +1870,12 @@ class DroneAPIServer:
                 "probe_error": error_detail,
             }
 
-    async def _with_local_mavsdk_system(self, operation):
+    async def _with_local_mavsdk_system(self, operation, *, read_only=False):
         """Run an async operation against the local PX4 instance over MAVSDK."""
         async with self._px4_param_lock:
-            return await self._mavsdk_access.run(lambda: self._run_local_mavsdk_request(operation))
+            return await self._mavsdk_access.run(
+                lambda: self._run_local_mavsdk_request(operation), read_only=read_only,
+            )
 
     async def _run_local_mavsdk_request(self, operation):
         grpc_port, system_address = self._resolve_live_probe_connection()
@@ -1906,10 +1908,12 @@ class DroneAPIServer:
             if started_server:
                 await self._close_live_probe_server(mavsdk_server)
 
-    async def _with_local_ulog_system(self, operation):
+    async def _with_local_ulog_system(self, operation, *, read_only=False):
         """Run a ULog operation against the local PX4 instance over MAVSDK."""
         async with self._ulog_lock:
-            return await self._mavsdk_access.run(lambda: self._run_local_ulog_request(operation))
+            return await self._mavsdk_access.run(
+                lambda: self._run_local_ulog_request(operation), read_only=read_only,
+            )
 
     async def _run_local_ulog_request(self, operation):
         grpc_port, system_address = self._resolve_live_probe_connection()
@@ -3707,7 +3711,8 @@ class DroneAPIServer:
                     lambda drone: self._px4_param_service.build_snapshot(
                         drone,
                         component_id=request.component_id,
-                    )
+                    ),
+                    read_only=True,
                 )
                 self._px4_param_snapshot_cache = snapshot
                 return snapshot
@@ -3729,7 +3734,8 @@ class DroneAPIServer:
             """Read one PX4 parameter directly from the local vehicle."""
             try:
                 return await self._with_local_mavsdk_system(
-                    lambda drone: self._px4_param_service.get_param_value(drone, name)
+                    lambda drone: self._px4_param_service.get_param_value(drone, name),
+                    read_only=True,
                 )
             except HTTPException:
                 raise
@@ -3798,7 +3804,8 @@ class DroneAPIServer:
                     lambda drone: self._ulog_service.list_entries(
                         drone,
                         pos_id=safe_int(getattr(self.drone_config, "pos_id", None), None),
-                    )
+                    ),
+                    read_only=True,
                 )
             except HTTPException:
                 raise
@@ -3824,7 +3831,7 @@ class DroneAPIServer:
                         int(log_id),
                         OnboardUlogDownloadRequest(pos_id=safe_int(getattr(self.drone_config, "pos_id", None), None)),
                     )
-                return await self._with_local_ulog_system(summarize)
+                return await self._with_local_ulog_system(summarize, read_only=True)
             except UlogServiceError as exc:
                 raise self._ulog_failure_http_exception("summarize_ulog", exc) from exc
             except FileNotFoundError as exc:

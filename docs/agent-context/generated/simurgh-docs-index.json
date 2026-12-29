@@ -29,7 +29,7 @@
     {
       "audience": "developer",
       "canonical_url": "/api/v1/simurgh/context/mds.mavsdk_maintenance/markdown",
-      "content_hash": "d8a20b0ba09f41319fcd5d69fc392d4af55d8f815e7ef08b1cf5d9cd795ab993",
+      "content_hash": "a75eba17305c1ff9e027a9e799a88420e581a6b626adb53045e2fdfb92370f8b",
       "heading": "When the local SDK connection is in use",
       "id": "mds.mavsdk_maintenance:002-01-when-the-local-sdk-connection-is-in-use",
       "links": [],
@@ -43,7 +43,7 @@
         "maintenance",
         "sitl"
       ],
-      "text": "## When the local SDK connection is in use\n\nThe mission launcher or node API claims the configured gRPC and MAVLink ports\nbefore starting its own MAVSDK server. It verifies both listeners belong to\nthat child before connecting. If an unrelated process holds either port, the\noperation reports the conflict and leaves that process running. Check the\nlistener and the intended routing on the companion during maintenance, then\nretry. The existing ports and router configuration are still the defaults.\n\nIn **PX4 Parameters**, a port conflict appears under **Snapshot refresh failed**.\nOnce the companion's intended connection is available, choose **Refresh** to\nread a fresh snapshot. These examples show a read on one isolated PX4 SITL aircraft.\n\n![PX4 Parameters shows a refresh failure because TCP port 50040 is in use](../assets/px4-parameters/sdk-listener-in-use.png)\n\n![PX4 Parameters shows a current snapshot after the listener releases the port](../assets/px4-parameters/sdk-parameter-read-restored.png)\n\nA supervised action can borrow the verified Smart Swarm leader's SDK server\nwhen the scheduler grants access. Live armability can read from that leader.\nParameter and ULog requests need their own idle local SDK connection. Direct\nHold, Land and Return can interrupt an API helper before launching recovery.\nAfter such an interruption, check the operation result and any affected\nparameter values before deciding whether to retry.\n\nAn explicit `mav_sys_id` is checked against a PX4 heartbeat received through\nthe selected SDK server before vehicle use. Hardware ID remains the enrolled\ncompanion identifier.",
+      "text": "## When the local SDK connection is in use\n\nThe mission launcher or node API claims the configured gRPC and MAVLink ports\nbefore starting its own MAVSDK server. It verifies both listeners belong to\nthat child before connecting. If an unrelated process holds either port, the\noperation reports the conflict and leaves that process running. Check the\nlistener and the intended routing on the companion during maintenance, then\nretry. The existing ports and router configuration are still the defaults.\nCustom companion hosts need Linux 5.3 or later and access to their own\nprocess information in `/proc` and to pidfd system calls for mission cleanup.\n\nIn **PX4 Parameters**, a port conflict appears under **Snapshot refresh failed**.\nOnce the companion's intended connection is available, choose **Refresh** to\nread a fresh snapshot. These examples show a read on one isolated PX4 SITL aircraft.\n\n![PX4 Parameters shows a refresh failure because TCP port 50040 is in use](../assets/px4-parameters/sdk-listener-in-use.png)\n\n![PX4 Parameters shows a current snapshot after the listener releases the port](../assets/px4-parameters/sdk-parameter-read-restored.png)\n\nA supervised action can borrow the verified Smart Swarm leader's SDK server\nwhen the scheduler grants access. Live armability can read from that leader.\nParameter and ULog requests need their own idle local SDK connection. A\nscheduled mission can interrupt a parameter read, live armability observation,\nor ULog inventory or summary before starting. Refresh those reads once the\nconnection is available. Direct Hold, Land and Return can interrupt other API\noperations before launching recovery. Check any affected parameter values and\nthe operation receipt before deciding whether to retry an interrupted write.\n\nAn explicit `mav_sys_id` is checked against a PX4 heartbeat received through\nthe selected SDK server before vehicle use. Hardware ID remains the enrolled\ncompanion identifier.",
       "title": "MAVSDK runtime maintenance"
     },
     {
@@ -20191,7 +20191,7 @@
       "audience": "developer",
       "canonical_url": "/api/v1/simurgh/context/mds.mavsdk_maintenance/markdown",
       "chunk_count": 11,
-      "content_hash": "ea65c7789f493e99a7672991b1044af78570d9ebabd99a08e0585fd0633f299a",
+      "content_hash": "40952f22dc015564260ef7e06b207c59e911d28b8eb85421167b24bd039aea06",
       "id": "mds.mavsdk_maintenance",
       "mime_type": "text/markdown",
       "path": "docs/guides/mavsdk-updates.md",

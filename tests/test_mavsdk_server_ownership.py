@@ -80,7 +80,8 @@ def test_late_foreign_listener_is_not_proof_of_child_readiness(unused_tcp_port, 
         assert ownership._socket_ownership_ready(os.getpid(), endpoints)
 
 
-async def test_recovery_fences_api_until_existing_helper_is_reaped():
+@pytest.mark.parametrize(("recovery", "read_only"), [(True, False), (False, True)])
+async def test_mission_fences_interruptible_api_work_until_helper_is_reaped(recovery, read_only):
     import asyncio
     from concurrent.futures import ThreadPoolExecutor
     from threading import Event
@@ -98,13 +99,13 @@ async def test_recovery_fences_api_until_existing_helper_is_reaped():
 
     async def api_loop():
         with pytest.raises(ownership.MavsdkServerBusy, match="interrupted"):
-            await access.run(api_job)
+            await access.run(api_job, read_only=read_only)
 
     with ThreadPoolExecutor() as executor:
         future = asyncio.get_running_loop().run_in_executor(executor, asyncio.run, api_loop())
         try:
             assert await asyncio.to_thread(started.wait, 2)
-            async with access.mission_launch(recovery=True):
+            async with access.mission_launch(recovery=recovery):
                 assert cleaned.is_set()
                 with pytest.raises(ownership.MavsdkServerBusy, match="in use"):
                     await access.run(api_job)
@@ -115,6 +116,30 @@ async def test_recovery_fences_api_until_existing_helper_is_reaped():
                 async with access.mission_launch(recovery=True):
                     pass
                 await asyncio.wait_for(future, 2)
+
+
+async def test_normal_mission_does_not_interrupt_mutating_api_work():
+    import asyncio
+
+    access = ApiMavsdkAccess()
+    started = asyncio.Event()
+    release = asyncio.Event()
+
+    async def api_job():
+        started.set()
+        await release.wait()
+        return "mutation receipt"
+
+    task = asyncio.create_task(access.run(api_job))
+    try:
+        await started.wait()
+        with pytest.raises(ownership.MavsdkServerBusy, match="node API operation"):
+            async with access.mission_launch(timeout=0):
+                pytest.fail("A mission cannot claim the SDK during a mutation")
+        assert not task.done()
+    finally:
+        release.set()
+        assert await task == "mutation receipt"
 
 
 def test_scheduler_grant_names_exact_controller_and_sdk_child(monkeypatch):

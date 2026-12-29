@@ -1041,7 +1041,8 @@ class TestDroneState:
             },
         )()
 
-        async def fake_with_local_system(operation):
+        async def fake_with_local_system(operation, *, read_only):
+            assert read_only
             return await operation(fake_drone)
 
         monkeypatch.setattr(api_server, "_with_local_mavsdk_system", fake_with_local_system)
@@ -1066,7 +1067,8 @@ class TestDroneState:
     ):
         import src.drone_api_server as drone_api_server
 
-        async def fake_with_local_system(operation):
+        async def fake_with_local_system(operation, *, read_only):
+            assert read_only
             raise FileNotFoundError("mavsdk_server binary not found")
 
         monkeypatch.setattr(drone_api_server, "BASE_DIR", str(tmp_path))
@@ -1089,7 +1091,8 @@ class TestDroneState:
     ):
         import src.drone_api_server as drone_api_server
 
-        async def fake_with_local_system(operation):
+        async def fake_with_local_system(operation, *, read_only):
+            assert read_only
             raise FileNotFoundError("mavsdk_server binary not found")
 
         fallback_dir = tmp_path / "ulog"
@@ -1202,7 +1205,8 @@ class TestDroneState:
         monkeypatch,
         ulog_machine_headers,
     ):
-        async def fake_with_local_system(operation):
+        async def fake_with_local_system(operation, *, read_only):
+            assert read_only
             return await operation(object())
 
         monkeypatch.setattr(api_server, "_with_local_ulog_system", fake_with_local_system)
@@ -1241,7 +1245,8 @@ class TestDroneState:
     ):
         import src.drone_api_server as drone_api_server
 
-        async def fake_with_local_system(operation):
+        async def fake_with_local_system(operation, *, read_only):
+            assert read_only
             raise FileNotFoundError("mavsdk_server binary not found")
 
         monkeypatch.setattr(drone_api_server, "BASE_DIR", str(tmp_path))
@@ -1265,7 +1270,8 @@ class TestDroneState:
         monkeypatch,
         ulog_machine_headers,
     ):
-        async def timed_out_before_operation(_operation):
+        async def timed_out_before_operation(_operation, *, read_only):
+            assert read_only
             raise TimeoutError()
 
         monkeypatch.setattr(
@@ -1303,7 +1309,8 @@ class TestDroneState:
     ):
         from mds_logging.ulog_analysis import UlogSummaryTimeoutError
 
-        async def parser_timed_out(_operation):
+        async def parser_timed_out(_operation, *, read_only):
+            assert read_only
             raise UlogSummaryTimeoutError(
                 "ULog summary timed out after 90 second(s)"
             )
