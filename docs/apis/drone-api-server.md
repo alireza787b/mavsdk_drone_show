@@ -90,6 +90,20 @@ uses its own guards.
 
 ### Managed Return landing admission
 
+A follower approaching a reviewed landing slot can receive `return_slot` on
+its existing authenticated Smart Swarm report. The reply is bound to the
+aircraft, session runtime, report sequence, parent, applied revision and
+flight. The companion deducts the round trip from the validity window and
+checks the current local flight, command, position and Offboard ownership.
+It projects the geographic target into its own estimator frame using fresh
+global and local fixes at most 200 ms apart. Each local position step is
+checked against elapsed time, the horizontal speed limit and the position
+deadband. The existing controller retains vertical tracking, yaw, motion limits
+and source-loss behavior. Once alignment starts, an expired or withdrawn
+target or an implausible local jump causes horizontal braking until a fresh
+slot arrives. A matching `return_landing_id` ends correction for that Return.
+The controller continues braking through a delayed Land handoff.
+
 Follower Land in Managed Return keeps the original wire payload and idempotency
 hash. The node binds a separate local execution guard to the current supervised
 Smart Swarm controller. Its existing per-Start anonymous reentry context carries
@@ -101,7 +115,7 @@ A short pending transition uses the existing mode-observation deadline before
 the command lock. The transaction then rechecks ownership, installs the unchanged
 request and records the admitted mode in `swarm_return_step`. After releasing
 the old controller, Land checks fresh PX4 mode and the current command ID again.
-No additional network request, public setting or operator control is introduced.
+The native landing check uses local observations and requires no station round trip.
 
 ### Key Features
 
@@ -706,6 +720,16 @@ freshness follows the native MAVLink policy, separately from the faster position
 and heading sample ages. `follow_mode` may describe a saved assignment and is
 not proof that following is active. Consumers must not infer inactivity from
 missing fields on an older node.
+
+For active assignments the motion response includes `session_id`, `runtime_id`
+and `applied_revision` when available. `GET /api/v1/swarm/observation`
+serves the [optional observation relay](../features/smart-swarm.md#optional-leader-observation-relay).
+A leader signs its current native sample. An approved peer fetches only that
+fixed route from its enrolled leader and adds its own proof over the original
+bytes. One read may be in flight per grant. The relay never requests another
+relay. The caller verifies both proofs, the current approvals, process, runtime,
+session, frame, formation and native motion clocks. Changing a follower's
+assignment while a request is pending invalidates its reply.
 
 **Endpoint:** `GET /api/v1/swarm/config`
 

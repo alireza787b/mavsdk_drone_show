@@ -226,6 +226,21 @@ Never hardcode `/opt`, `/root`, hostnames, repo URLs, or branch names without ve
 9. Leave a clean handoff
    - summarize what changed, what was verified, what remains optional, and exact commit/tag state
 
+## Smart Swarm 6.9 acceptance criteria
+
+- Verify approved ground capture and Current formation independently in Return.
+  Check projected slots, heading changes, selected recipients and omitted followers.
+  A captured layout requires verified ground evidence and matching applied topology.
+- Exercise fixed-slot alignment, lost targets, cancellation, pilot takeover,
+  native Land and direct recovery. Preserve each aircraft's flight identity and
+  never treat an old receipt or missing telemetry as a new flight outcome.
+- Keep battery state, faults and sample age visible as observations. Warnings
+  do not change targets or command admission. Review the explicit delayed-preview
+  override and native checks on each applicable attempt.
+- Relay use requires explicit local route credentials and approval. Test direct,
+  station and peer paths independently, including loss and recovery. Relays are
+  read-only and cannot initiate tracking or extend rejoin.
+
 ## SITL Audit / Debug / Release Loop
 
 When working on SITL-backed features or regressions:
