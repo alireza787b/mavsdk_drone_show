@@ -355,17 +355,30 @@ test('disconnect is visible, requires confirmation, and Back keeps the connectio
 });
 
 test('a different station retains access and the receiving station can try a new Connect', async () => {
-  axios.get.mockResolvedValueOnce({ data: { ...connected, state: 'station_in_use' } });
+  axios.get.mockResolvedValueOnce({ data: { ...connected, state: 'station_in_use', camera_origin: approval.camera_origin } });
   axios.post.mockResolvedValueOnce({ data: approval });
   inspect();
   click('Camera');
   await screen.findByText(/Another station is connected/);
+  expect(screen.getByRole('link', { name: 'Review access in PixEagle' }))
+    .toHaveAttribute('href', approval.camera_origin + '/pixeagle/camera-pairing');
   expect(axios.post).not.toHaveBeenCalled();
   click('Connect');
   await screen.findByText('A592B4');
   expect(axios.post).toHaveBeenCalledTimes(1);
   expect(axios.post).toHaveBeenCalledWith(route, expect.objectContaining({ action: 'connect' }), expect.anything());
 });
+
+test.each([undefined, 'http://camera.example', 'https://camera.example/other'])(
+  'a station conflict without a trusted address (%s) keeps Connect available', async camera_origin => {
+    axios.get.mockResolvedValueOnce({ data: { ...connected, state: 'station_in_use', camera_origin } });
+    inspect();
+    click('Camera');
+    await screen.findByText(/Another station is connected/);
+    expect(screen.queryByRole('link', { name: 'Review access in PixEagle' })).toBeNull();
+    expect(button('Connect')).toBeEnabled();
+  },
+);
 
 test('retiring a lost camera needs its own review and keeps the unconfirmed removal visible', async () => {
   axios.get.mockResolvedValueOnce({ data: { ...off, state: 'disconnect' } });

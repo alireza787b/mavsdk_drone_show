@@ -318,6 +318,8 @@ def test_refused_station_transfer_requires_exact_unstaged_connect(tmp_path):
     assert store.work(scope) == stage
     store.accept(scope, stage["work_id"], receipt)
     assert store.inspect(scope)["state"] == "station_in_use"
+    assert store.inspect(scope)["camera_origin"] == "https://camera.test"
+    assert proposal["binding"]["pairing_id"] not in store.path.read_text()
     assert store.maintain(scope, enabled=True) is None
     assert "pixcam_" not in store.path.read_text()
     retry = _request_camera(store, scope, instance)

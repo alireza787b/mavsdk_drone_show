@@ -29,6 +29,14 @@ const messages = {
   unavailable: 'Camera status unavailable. Check the station and aircraft connection.',
 };
 
+function cameraPairingUrl(origin) {
+  try {
+    const url = new URL(origin);
+    if (url.protocol === 'https:' && url.origin === origin) return origin + '/pixeagle/camera-pairing';
+  } catch { /* No trusted camera address is available. */ }
+  return null;
+}
+
 function checkedStatus(data, hwId) {
   const valid = typeof data?.available === 'boolean' && Object.hasOwn(messages, data.state)
     && typeof data.review === 'string' && /^[a-f0-9]{64}$/.test(data.review)
@@ -36,15 +44,8 @@ function checkedStatus(data, hwId) {
     && (data.preference === null || data.preference?.hw_id === Number(hwId));
   if (!valid) return { state: 'unavailable' };
   if (data.available && data.state === 'approve') {
-    try {
-      const url = new URL(data.camera_origin);
-      if (url.protocol !== 'https:' || url.origin !== data.camera_origin
-          || typeof data.comparison !== 'string' || !/^[0-9A-F]{6}$/.test(data.comparison)) {
-        return { state: 'unavailable' };
-      }
-    } catch {
-      return { state: 'unavailable' };
-    }
+    if (!cameraPairingUrl(data.camera_origin) || typeof data.comparison !== 'string'
+        || !/^[0-9A-F]{6}$/.test(data.comparison)) return { state: 'unavailable' };
   }
   return data;
 }
@@ -68,7 +69,7 @@ function CameraApproval({ origin, code, hwId }) {
       <li>Return here and wait for <b>Camera connected</b>.</li>
     </ol>
     <a className="operator-button operator-button--primary" target="_blank" rel="noopener noreferrer"
-      href={origin + '/pixeagle/camera-pairing'}>Open PixEagle <FaExternalLinkAlt aria-hidden="true" /></a>
+      href={cameraPairingUrl(origin)}>Open PixEagle <FaExternalLinkAlt aria-hidden="true" /></a>
     <small>MDS station · {window.location.origin}</small>
     <small>PixEagle camera · {origin}</small>
   </div>;
@@ -110,6 +111,7 @@ function CameraDialog({ hwId, name, runtimeMode, onClose }) {
   }, [state, saving, removing]);
 
   const canConnect = !offline && ['off', 'expired', 'declined', 'review_port', 'station_in_use'].includes(state);
+  const recoveryUrl = !offline && state === 'station_in_use' && cameraPairingUrl(status.camera_origin);
   const canRenew = !offline && ['renew', 'connected', 'reapprove'].includes(state);
   const canRemove = status && !['disconnect', 'unavailable', 'retrying'].includes(state)
     && (status.preference?.enabled || state !== 'off');
@@ -178,6 +180,9 @@ function CameraDialog({ hwId, name, runtimeMode, onClose }) {
     </div> : <>
       {notice && <p role="alert">{notice}</p>}
       <div ref={statusText} role="status" tabIndex={-1}>{message || 'Checking camera status…'}</div>
+      {recoveryUrl && <p><a href={recoveryUrl} target="_blank" rel="noopener noreferrer">
+        Review access in PixEagle <FaExternalLinkAlt aria-hidden="true" />
+      </a></p>}
       {!offline && state === 'approve' && <CameraApproval key={status.comparison} code={status.comparison}
         hwId={hwId} origin={status.camera_origin} />}
       {!offline && state === 'connected' && <p>

@@ -169,6 +169,8 @@ class CameraStationStore:
                 public["state"] = "renew"
             if row.get("binding"):
                 public["camera_origin"] = row["binding"]["camera_origin"]
+            if row.get("recovery_origin"):
+                public["camera_origin"] = row["recovery_origin"]
             if row["state"] == "approve":
                 public["comparison"] = UUID(row["proposal"]["operation_id"]).hex[:6].upper()
             return public
@@ -409,7 +411,8 @@ class CameraStationStore:
                 # The exact proposal was refused before staging. There is no
                 # grant to revoke and the other station retains its approval.
                 records[scope.key] = {"scope": scope.authority(), "state": "station_in_use",
-                                      "refusal_id": proposal["operation_id"]}
+                                      "refusal_id": proposal["operation_id"],
+                                      "recovery_origin": row["binding"]["camera_origin"]}
                 return None
             if operation == "stage" and proposal["kind"] == "rotate" and result["state"] == "approval_required":
                 # The enrolled companion confirmed that the previous grant is gone.
