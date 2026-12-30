@@ -1,5 +1,6 @@
 """Shared helpers for GCS drone-show management routes."""
 
+import csv
 import hashlib
 import json
 import math
@@ -329,10 +330,10 @@ def build_show_info_payload(skybrush_dir: str) -> Dict[str, Any]:
     for csv_file in drone_csv_files:
         csv_path = os.path.join(skybrush_dir, csv_file)
 
-        with open(csv_path, "r", encoding="utf-8") as file_obj:
-            next(file_obj)
-            for line in file_obj:
-                parts = line.strip().split(",")
+        with open(csv_path, "r", encoding="utf-8-sig", newline="") as file_obj:
+            rows = csv.reader(file_obj)
+            next(rows, None)
+            for parts in rows:
                 if len(parts) < 4:
                     continue
                 duration_ms = float(parts[0])

@@ -47,11 +47,11 @@ def test_skybrush_stats_skip_non_finite_samples(tmp_path: Path) -> None:
     sky = tmp_path / "skybrush"
     sky.mkdir()
     (sky / "Drone 1.csv").write_text(
-        "t,px,py,pz\n"
-        "0,0,0,1\n"
+        "t [ms],x [m],y [m],z [m]\n"
+        '"0",0,0,"1"\n'
         "inf,0,0,inf\n"
         "1000,0,0,nan\n"
-        "2000,0,0,5\n"
+        '"2000",0,0,"5"\n'
         "inf,0,0,inf\n",
         encoding="utf-8",
     )
