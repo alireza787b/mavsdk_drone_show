@@ -4,8 +4,13 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import logging
+import math
 import time
 from typing import Optional
+
+
+class InvalidSynchronizedStartTime(ValueError):
+    """An explicit start time was supplied and cannot be used as a schedule."""
 
 
 @dataclass(frozen=True)
@@ -21,34 +26,22 @@ class SynchronizedStartDecision:
 def resolve_requested_start_time(
     requested_start_time: Optional[float],
     *,
-    logger: logging.Logger | None = None,
+    logger: Optional[logging.Logger] = None,
 ) -> Optional[float]:
-    """Normalize external start-time input before mission startup work begins."""
-    if requested_start_time in (None, "", 0, "0"):
-        if logger is not None:
-            logger.info(
-                "No synchronized start time provided. Immediate launch will anchor at the local startup gate."
-            )
+    """Normalize immediate starts and reject unusable explicit schedules."""
+    if requested_start_time is None or requested_start_time == "":
         return None
-
     try:
         normalized = float(requested_start_time)
-    except (TypeError, ValueError):
-        if logger is not None:
-            logger.warning(
-                "Invalid synchronized start time provided. Immediate launch will anchor at the local startup gate."
-            )
-        return None
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise InvalidSynchronizedStartTime("Invalid synchronized start time.") from exc
 
+    if isinstance(requested_start_time, bool) or not math.isfinite(normalized):
+        raise InvalidSynchronizedStartTime("A finite synchronized start time is required.")
     if normalized <= 0:
-        if logger is not None:
-            logger.info(
-                "Immediate synchronized launch requested. Start time will anchor at the local startup gate."
-            )
         return None
-
     if logger is not None:
-        logger.info("Synchronized start time provided: %s.", time.ctime(normalized))
+        logger.info("Synchronized start time provided: %s.", normalized)
     return normalized
 
 
@@ -62,11 +55,26 @@ def evaluate_synchronized_start(
 
     `synchronized_start_time` is expected to be an epoch-second timestamp.
     A value of `None`, `0`, or a negative number means "start immediately".
+    A non-finite or otherwise unusable explicit timestamp raises
+    :class:`InvalidSynchronizedStartTime` and must not be treated as launch now.
     """
-    resolved_now = float(time.time() if now is None else now)
-    tolerance = max(0.0, float(late_tolerance_sec))
+    try:
+        resolved_now = float(time.time() if now is None else now)
+    except (TypeError, ValueError, OverflowError):
+        resolved_now = float(time.time())
+    if not math.isfinite(resolved_now):
+        resolved_now = float(time.time())
 
-    if synchronized_start_time is None:
+    try:
+        tolerance = float(late_tolerance_sec)
+    except (TypeError, ValueError, OverflowError):
+        tolerance = 0.0
+    if not math.isfinite(tolerance):
+        tolerance = 0.0
+    tolerance = max(0.0, tolerance)
+
+    requested_start_time = resolve_requested_start_time(synchronized_start_time)
+    if requested_start_time is None:
         return SynchronizedStartDecision(
             effective_start_time=resolved_now,
             wait_seconds=0.0,
@@ -74,28 +82,6 @@ def evaluate_synchronized_start(
             should_wait=False,
             should_abort=False,
             reason="No start_time provided; using now.",
-        )
-
-    try:
-        requested_start_time = float(synchronized_start_time)
-    except (TypeError, ValueError):
-        return SynchronizedStartDecision(
-            effective_start_time=resolved_now,
-            wait_seconds=0.0,
-            late_by_seconds=0.0,
-            should_wait=False,
-            should_abort=False,
-            reason="Invalid start_time provided; using now.",
-        )
-
-    if requested_start_time <= 0:
-        return SynchronizedStartDecision(
-            effective_start_time=resolved_now,
-            wait_seconds=0.0,
-            late_by_seconds=0.0,
-            should_wait=False,
-            should_abort=False,
-            reason="Immediate execution requested.",
         )
 
     if requested_start_time > resolved_now:

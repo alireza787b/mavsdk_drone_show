@@ -133,7 +133,11 @@ from src.swarm_trajectory_csv import iter_global_trajectory, trajectory_padding_
 
 NATIVE_CONTEXT, SUPERVISED_INPUT = resolve_show_context()
 from src.px4_flight_modes import describe_px4_custom_mode
-from src.synchronized_start import evaluate_synchronized_start, resolve_requested_start_time
+from src.synchronized_start import (
+    InvalidSynchronizedStartTime,
+    evaluate_synchronized_start,
+    resolve_requested_start_time,
+)
 from src.trajectory_runtime_state import TrajectoryProgressRecorder
 
 from drone_show_src.utils import (
@@ -2005,7 +2009,11 @@ def main():
     init_drone_logging()
     logger = get_logger("swarm_trajectory")
 
-    synchronized_start_time = resolve_requested_start_time(args.start_time, logger=logger)
+    try:
+        synchronized_start_time = resolve_requested_start_time(args.start_time, logger=logger)
+    except InvalidSynchronizedStartTime as exc:
+        logger.error("%s", exc)
+        sys.exit(1)
 
     global global_synchronized_start_time
     global_synchronized_start_time = synchronized_start_time

@@ -1,6 +1,10 @@
 import pytest
 
-from src.synchronized_start import evaluate_synchronized_start, resolve_requested_start_time
+from src.synchronized_start import (
+    InvalidSynchronizedStartTime,
+    evaluate_synchronized_start,
+    resolve_requested_start_time,
+)
 
 
 def test_evaluate_synchronized_start_uses_now_when_missing():
@@ -46,3 +50,28 @@ def test_resolve_requested_start_time_defers_immediate_launch_until_start_gate()
 
 def test_resolve_requested_start_time_preserves_future_timestamp():
     assert resolve_requested_start_time(110.0) == pytest.approx(110.0)
+
+
+@pytest.mark.parametrize("value", ["", -1, -0.5, "-1", "0.0"])
+def test_resolve_requested_start_time_keeps_immediate_start(value):
+    assert resolve_requested_start_time(value) is None
+    assert evaluate_synchronized_start(value, now=100).effective_start_time == 100
+
+
+@pytest.mark.parametrize("bad", [float("nan"), float("inf"), float("-inf"), "soon", True, False])
+def test_invalid_explicit_schedule_cannot_launch(bad):
+    with pytest.raises(InvalidSynchronizedStartTime):
+        resolve_requested_start_time(bad)
+    with pytest.raises(InvalidSynchronizedStartTime):
+        evaluate_synchronized_start(bad, now=1_700_000_000.0)
+
+
+def test_evaluate_synchronized_start_nonfinite_tolerance_aborts_late_start():
+    decision = evaluate_synchronized_start(
+        1_700_000_000.0 - 0.1,
+        late_tolerance_sec=float("nan"),
+        now=1_700_000_000.0,
+    )
+    assert decision.should_wait is False
+    assert decision.should_abort is True
+    assert decision.late_by_seconds == pytest.approx(0.1)
