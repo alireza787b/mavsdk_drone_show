@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import math
 import os
 import shutil
 import tempfile
@@ -330,21 +331,15 @@ def build_show_info_payload(skybrush_dir: str) -> Dict[str, Any]:
 
         with open(csv_path, "r", encoding="utf-8") as file_obj:
             next(file_obj)
-            lines = file_obj.readlines()
-            if not lines:
-                continue
-
-            last_line = lines[-1].strip().split(",")
-            duration_ms = float(last_line[0])
-            if duration_ms > max_duration_ms:
-                max_duration_ms = duration_ms
-
-            for line in lines:
+            for line in file_obj:
                 parts = line.strip().split(",")
                 if len(parts) < 4:
                     continue
+                duration_ms = float(parts[0])
                 z_val = float(parts[3])
-                if z_val > max_altitude:
+                if math.isfinite(duration_ms) and duration_ms > max_duration_ms:
+                    max_duration_ms = duration_ms
+                if math.isfinite(z_val) and z_val > max_altitude:
                     max_altitude = z_val
 
     duration_minutes = max_duration_ms / 60000

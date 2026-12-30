@@ -79,6 +79,24 @@ class TestLatlonToNe:
         assert east < -80  # Should be roughly -87 meters west
         assert east > -95
 
+    def test_invalid_latitude_raises(self):
+        from src.coordinate_utils import latlon_to_ne
+
+        with pytest.raises(ValueError, match="latitude"):
+            latlon_to_ne(91.0, 0.0, 0.0, 0.0)
+
+    def test_invalid_longitude_raises(self):
+        from src.coordinate_utils import latlon_to_ne
+
+        with pytest.raises(ValueError, match="longitude"):
+            latlon_to_ne(0.0, 181.0, 0.0, 0.0)
+
+    def test_invalid_origin_latitude_raises(self):
+        from src.coordinate_utils import latlon_to_ne
+
+        with pytest.raises(ValueError, match="origin"):
+            latlon_to_ne(0.0, 0.0, -91.0, 10.0)
+
 
 class TestGetExpectedPositionFromTrajectory:
     """Test get_expected_position_from_trajectory function"""
@@ -182,6 +200,29 @@ class TestGetExpectedPositionFromTrajectory:
 
         assert north == 12.0
         assert east == -3.5
+
+
+
+def test_get_expected_position_rejects_nonfinite_first_waypoint(tmp_path):
+    """Fail closed when trajectory first px/py is nan/inf."""
+    import math
+    from src.coordinate_utils import get_expected_position_from_trajectory
+
+    traj_dir = tmp_path / "shapes" / "swarm" / "processed"
+    traj_dir.mkdir(parents=True)
+    csv_path = traj_dir / "Drone 1.csv"
+    csv_path.write_text("t,px,py,pz\n0,nan,1.0,0\n", encoding="utf-8")
+    north, east = get_expected_position_from_trajectory(1, base_dir=str(tmp_path))
+    assert north is None and east is None
+
+    csv_path.write_text("t,px,py,pz\n0,inf,2.0,0\n", encoding="utf-8")
+    north, east = get_expected_position_from_trajectory(1, base_dir=str(tmp_path))
+    assert north is None and east is None
+
+    csv_path.write_text("t,px,py,pz\n0,1.5,2.5,0\n", encoding="utf-8")
+    north, east = get_expected_position_from_trajectory(1, base_dir=str(tmp_path))
+    assert north == 1.5 and east == 2.5
+    assert math.isfinite(north) and math.isfinite(east)
 
 
 if __name__ == "__main__":
