@@ -441,6 +441,9 @@ export default function SwarmReturnControl({
   const advisories = currentReview ? review?.plan?.advisories || [] : [];
   const guidance = advisories.find(item => item.code === 'guidance_unavailable');
   const otherAdvisories = advisories.filter(item => item !== guidance);
+  const missingLaunch = !active && !checkingReceipt && !reviewOpen && members.find(member =>
+    String(member.follow) === '0' && targetIds.includes(member.hw_id) && member.available && member.armed
+    && px4LandedState(member.landed_state) === 'IN_AIR' && !member.flight_id);
   const trigger = <ActionButton phase={busy === 'checking' ? 'checking' : busy === 'starting' ? 'pending' : 'idle'} pendingLabel="Returning…"  className={`operator-button operator-button--${showPrimary && !secondary ? 'primary' : 'ghost'}`}
       disabled={Boolean(busy) || (!checkingReceipt && (disabled || !storageKey || active))}
       aria-label={checkingReceipt ? 'Check return receipt' : 'Swarm Return'}
@@ -449,6 +452,9 @@ export default function SwarmReturnControl({
     </ActionButton>;
   return <>
     {!active && (showPrimary ? trigger : toolbarTarget && createPortal(trigger, toolbarTarget))}
+    {missingLaunch && <p className="swarm-return-progress__notice" role="status">
+      <FaExclamationTriangle aria-hidden="true" /> {name(missingLaunch.hw_id)} · Launch point unconfirmed. Review Swarm Return.
+    </p>}
     {job?.state === 'rejoining' && <RejoinCountdown name={name} holdButton={holdButton} job={job} stale={stale} busy={busy} onLand={landNow} />}
     {job && !checkingReceipt && !nextFlight && job.return_id !== retiredReturn && <ReturnProgress name={name} job={job} groundedIds={groundedIds} stale={active && stale} busy={busy}
       inScope={job.cluster_id === clusterId && sameIds(job.target_drone_ids, targetIds)} onCancel={cancel} />}

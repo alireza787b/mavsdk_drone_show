@@ -258,7 +258,12 @@ class LaunchObserver:
             return
         if not self.ground:
             self.motion_ms = None
-        if not math.hypot(msg.vx, msg.vy, msg.vz) / 100 <= Params.PRECISION_MOVE_SETTLE_SPEED_MPS:
+        # Before arming, PX4 can report vertical estimator motion at rest.
+        # After arming, freeze the ground altitude before a possible climb.
+        horizontal = math.hypot(msg.vx, msg.vy) / 100
+        moving = horizontal > Params.PRECISION_MOVE_SETTLE_SPEED_MPS
+        speed = math.hypot(horizontal, msg.vz / 100) if self.armed else horizontal
+        if not speed <= Params.PRECISION_MOVE_SETTLE_SPEED_MPS:
             self.anchor = None
             # Motion can arrive before the first airborne report. Preserve the
             # pre-motion samples only for a native liftoff that predates travel.
@@ -266,14 +271,18 @@ class LaunchObserver:
                 last = self.ground[-1]
                 seconds = (boot - last['source_time_boot_ms']) / 1000
                 offset = _distance(last, fix)
-                horizontal = math.hypot(msg.vx, msg.vy) / 100
                 tolerance = Params.PRECISION_MOVE_DEFAULT_POSITION_TOLERANCE_M
                 if seconds > MAX_GAP or offset > tolerance + horizontal * seconds:
-                    self.arm_home = self.arm_fix = None
+                    # An aged ground sample cannot stand in for liftoff. A
+                    # stationary arming Home still needs native flight proof.
+                    if (moving or self.motion_ms is not None or not self.arm_home
+                            or _distance(self.arm_home, fix) > tolerance):
+                        self.arm_home = self.arm_fix = None
                     self.ground.clear()
-                elif msg.vz >= 0 or horizontal > Params.PRECISION_MOVE_SETTLE_SPEED_MPS or offset > tolerance:
+                elif msg.vz >= 0 or moving or offset > tolerance:
                     self.motion_ms = self.motion_ms or boot
-            elif self.arm_home and _distance(self.arm_home, fix) > Params.PRECISION_MOVE_DEFAULT_POSITION_TOLERANCE_M:
+            elif self.arm_home and (moving or _distance(self.arm_home, fix) >
+                                    Params.PRECISION_MOVE_DEFAULT_POSITION_TOLERANCE_M):
                 self.arm_home = self.arm_fix = None
             return
         if self.arm_home and _distance(self.arm_home, fix) > Params.PRECISION_MOVE_DEFAULT_POSITION_TOLERANCE_M:
@@ -283,7 +292,9 @@ class LaunchObserver:
             # Compare with recent stable ground, not the first fix after boot.
             if self.ground:
                 prior = self.ground[0]
-            drift = math.hypot(_distance(prior, fix), fix['altitude_msl_m'] - prior['altitude_msl_m'])
+            drift = _distance(prior, fix)
+            if self.armed:
+                drift = math.hypot(drift, fix['altitude_msl_m'] - prior['altitude_msl_m'])
             if drift > Params.PRECISION_MOVE_DEFAULT_POSITION_TOLERANCE_M:
                 self.anchor = None
                 self.ground.clear()

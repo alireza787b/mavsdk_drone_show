@@ -505,3 +505,67 @@ def test_delayed_lateral_climb_still_uses_arm_home(flight):
     flight.proof()
     assert flight.reference()['source'] == 'HOME_POSITION'
     assert flight.reference()['latitude'] == 35.0000001
+
+
+@pytest.mark.parametrize('bad_home', [False, True])
+def test_vertical_estimator_motion_on_ground_needs_this_arms_home(flight, bad_home):
+    flight.ground(home=False)
+    flight.heartbeat(armed=True)
+    flight.send('HOME_POSITION', latitude=350000001, longitude=510000000,
+                altitude=1212300, time_usec=99100000 if bad_home else 101300000)
+    # PX4 still reported ground for four seconds with 0.24 m/s vertical
+    # estimator motion and less than 4 cm of horizontal displacement.
+    for step in range(10):
+        flight.heartbeat(armed=True)
+        flight.send('GPS_RAW_INT', fix_type=6, eph=40, epv=50)
+        flight.send('EXTENDED_SYS_STATE', landed_state=1)
+        flight.position(lat=350000000 + step // 3, vx=2, vz=-24)
+        flight.clock[0] += 400
+    flight.liftoff()
+    flight.clock[0] += 200
+    flight.position(vz=-80)
+    flight.send('EXTENDED_SYS_STATE', landed_state=2)
+    assert flight.reference() is None
+    flight.proof(takeoff=105450000)
+    if bad_home:
+        assert flight.reference() is None
+    else:
+        record = flight.reference()
+        assert record['source'] == 'HOME_POSITION'
+        assert record['source_time_boot_ms'] == 101200
+        assert record['latitude'] == 35.0000001
+
+
+@pytest.mark.parametrize('travel', [False, True])
+def test_repeat_launch_with_vertical_drift_preserves_only_stationary_new_home(flight, travel):
+    flight.ground(home=False)
+    flight.liftoff()
+    flight.proof()
+    previous = flight.reference()
+    flight.heartbeat()
+    flight.send('EXTENDED_SYS_STATE', landed_state=1)
+    for step in range(5):
+        flight.clock[0] += 400
+        flight.heartbeat()
+        flight.send('GPS_RAW_INT', fix_type=6, eph=40, epv=50)
+        flight.send('EXTENDED_SYS_STATE', landed_state=1)
+        flight.send('GLOBAL_POSITION_INT', lat=350001000, lon=510000000, alt=1212345 + 50 * step,
+                    vx=1, vy=0, vz=-23, time_boot_ms=flight.clock[0])
+    arm = flight.clock[0] * 1000 + 100000
+    flight.heartbeat(armed=True)
+    flight.send('HOME_POSITION', latitude=350001001, longitude=510000000,
+                altitude=1212500, time_usec=arm)
+    for step in range(10):
+        flight.clock[0] += 400
+        flight.heartbeat(armed=True)
+        flight.send('GPS_RAW_INT', fix_type=6, eph=40, epv=50)
+        flight.send('EXTENDED_SYS_STATE', landed_state=1)
+        flight.position(lat=350001000 + (step * 8 if travel else 0), vx=20 if travel else 1, vz=-23)
+    flight.send('EXTENDED_SYS_STATE', landed_state=3)
+    flight.proof(arm=arm, takeoff=flight.clock[0] * 1000 - 4000)
+    if travel:
+        assert flight.reference() is None
+    else:
+        assert flight.reference()['flight_id'] != previous['flight_id']
+        assert flight.reference()['source'] == 'HOME_POSITION'
+        assert flight.reference()['latitude'] == 35.0001001

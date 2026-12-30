@@ -398,7 +398,11 @@ for obstacles and assigns no individual landing pads.
    leave an estimate unavailable.
    The leader's destination is the launch
    position recorded for this flight. Changing PX4 home or adding rally points
-   does not move it. If **Review advisories** appears, check the named aircraft
+   does not move it. A **Launch point unconfirmed** notice means the selected
+   airborne leader has no confirmed launch record in the current report.
+   Open Return to check again. If it stays unavailable, review the direct
+   recovery choices. MDS never substitutes the previous flight’s launch.
+   If **Review advisories** appears, check the named aircraft
    and landing space before confirming.
 3. Choose **Start Swarm Return**. Watch **Going home → Settling → Landing → Landed**.
    Open **Aircraft details** to check each outcome. The landed count requires

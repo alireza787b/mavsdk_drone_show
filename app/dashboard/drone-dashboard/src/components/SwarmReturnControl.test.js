@@ -518,3 +518,17 @@ test('landing timing changes require a matching new preview with the original re
   await waitFor(() => expect(postGcsResource).toHaveBeenLastCalledWith(route,
     { target_drone_ids: ids, plan_id: 'independent', idempotency_key: expect.any(String) }, expect.anything()));
 });
+
+test('missing launch evidence advises only for the selected airborne leader and never blocks review', () => {
+  const members = props.members.map(m => ({ ...m, follow: m.hw_id === '1' ? '0' : '1',
+    available: true, armed: true, landed_state: 2 }));
+  const view = render(<SwarmReturnControl {...props} members={members} />);
+  expect(screen.getByText(/Launch point unconfirmed/)).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Swarm Return' })).toBeEnabled();
+  view.rerender(<SwarmReturnControl {...props} members={members} targetIds={['2', '3']} />);
+  expect(screen.queryByText(/Launch point unconfirmed/)).toBeNull();
+  for (const update of [{ landed_state: 1 }, { armed: false }, { available: false }, { flight_id: 'current' }]) {
+    view.rerender(<SwarmReturnControl {...props} members={[{ ...members[0], ...update }, ...members.slice(1)]} />);
+    expect(screen.queryByText(/Launch point unconfirmed/)).toBeNull();
+  }
+});
