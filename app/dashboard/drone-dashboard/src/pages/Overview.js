@@ -41,6 +41,7 @@ export default function Overview({ runtimeMode = 'unknown', operatorId = '', cam
 function FleetOverview({ runtimeMode, operatorId, cameraAccount }) {
   const resources = useFleetResources(runtimeMode);
   const orderRef = useRef([]);
+  const mapCamera = useRef(null);
   const rawModel = useMemo(() => buildFleetViewModel(resources.drones, { nowMs: resources.nowMs, previousOrder: orderRef.current,
     displayPolicy: resources.displayPolicy }), [resources.drones, resources.nowMs, resources.displayPolicy]);
   const attention = useFleetAttention(rawModel, resources);
@@ -128,7 +129,10 @@ function FleetOverview({ runtimeMode, operatorId, cameraAccount }) {
   const handleAircraftMenu = (actionName, id) => {
     if (!model.byId.has(id)) return;
     if (actionName === 'inspect') inspect(id);
-    else navigate('/swarm-design', { state: { aircraftIntent: { id, action: actionName } } });
+    else {
+      if (document.fullscreenElement) document.exitFullscreen?.();
+      navigate('/swarm-design', { state: { aircraftIntent: { id, action: actionName } } });
+    }
   };
   const closeReview = () => { setIntent(null); setPending(readPendingActions(pendingKey)); };
   const request = (body, ids = selection.ids) => {
@@ -207,7 +211,8 @@ function FleetOverview({ runtimeMode, operatorId, cameraAccount }) {
       {resources.loading ? <p role="status">Loading aircraft…</p> : view === 'map' ? <Suspense fallback={<p role="status">Loading map…</p>}>
         <FleetMap aircraft={visible} selectedIds={selectedIds} onInspect={inspect} onShowUnmapped={() => { chooseView('list'); setFilter('unmapped'); }}
           formationById={formationById} focusedCluster={focusedCluster} highlightedIds={highlightedIds} spacing={spacing}
-          showSpacing={showSpacing} onToggleSpacing={() => setShowSpacing((value) => !value)} />
+          showSpacing={showSpacing} onToggleSpacing={() => setShowSpacing((value) => !value)}
+          cameraMemory={mapCamera} inspected={!more && !intent && !takeoff && !moveTargets ? inspected : null} nowMs={resources.nowMs} />
       </Suspense> : <section aria-label="Aircraft">{displayGroups.map((group) => <React.Fragment key={group.id}>
         {group.label && <h2 className={`fleet-cluster-heading${group.id === focusedCluster?.id ? ' is-focused' : ''}`}>{group.label}<small>{group.aircraft.length}</small></h2>}
         <div className={`fleet-board ${view === 'list' ? 'fleet-board--list' : ''}`}>{group.aircraft.map(renderTile)}</div>
@@ -231,7 +236,7 @@ function FleetOverview({ runtimeMode, operatorId, cameraAccount }) {
     </div>
     {choosingRecipients && <CommandAircraftPicker selectedIds={selection.ids} configuredIds={resources.configuredIds} aircraft={model.aircraft} groups={groups}
       onClose={() => setChoosingRecipients(false)} onApply={ids => { dispatch({ type: 'group', ids }); setChoosingRecipients(false); }} />}
-    {inspected && !more && !intent && !takeoff && !moveTargets && <AircraftInspector item={inspected}
+    {view !== 'map' && inspected && !more && !intent && !takeoff && !moveTargets && <AircraftInspector item={inspected}
       onCamera={cameraEnabled ? openCamera : undefined} onClose={() => inspect(null)} onAction={action} onMove={openMove} onMore={openMore}
       parentName={model.byId.get(formationById.get(inspected.id)?.follow)?.label} follow={formationById.get(inspected.id)?.follow} spacing={spacing?.get(inspected.id)} />}
     {intent && <ActionReview key={`${intent.storageKey}:${intent.command.idempotency_key || 'review'}`} intent={intent.command} storageKey={intent.storageKey} runtimeMode={runtimeMode} aircraft={model.aircraft}

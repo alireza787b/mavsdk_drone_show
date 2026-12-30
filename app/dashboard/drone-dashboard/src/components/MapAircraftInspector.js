@@ -19,7 +19,9 @@ export default function MapAircraftInspector({ drone, onClose, item, onLocate, o
   }, []);
   useEffect(() => {
     const escape = event => {
-      if (event.key === 'Escape' && !menu.active && !event.defaultPrevented) close.current();
+      if (event.key !== 'Escape' || menu.active || event.defaultPrevented) return;
+      event.preventDefault();
+      close.current();
     };
     document.addEventListener('keydown', escape);
     return () => document.removeEventListener('keydown', escape);

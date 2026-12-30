@@ -339,3 +339,11 @@ def test_generated_candidate_artifact_is_review_only_and_current():
     assert by_path["/api/v1/shows/skybrush/plots/{filename}"]["classification"]["eligible_read_only_mcp_candidate"] is False
     assert by_path["/api/v1/shows/custom/preview"]["classification"]["eligible_read_only_mcp_candidate"] is False
     assert by_path["/api/v1/shows/custom/source"]["classification"]["eligible_read_only_mcp_candidate"] is False
+
+
+def test_station_map_configuration_stays_out_of_agent_discovery():
+    generator = _load_generator()
+    for method in ("get", "put"):
+        candidate = generator.build_candidate(method, "/api/v1/system/gcs-config/maps", {})
+        assert candidate["classification"]["eligible_read_only_mcp_candidate"] is False
+        assert candidate["callable"] is False

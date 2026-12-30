@@ -1,5 +1,5 @@
 {
-  "chunk_count": 1056,
+  "chunk_count": 1057,
   "chunks": [
     {
       "audience": "developer",
@@ -6172,7 +6172,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.dashboard_operator/markdown",
-      "content_hash": "98b66515cc8001a0b674d36efa57d34bcc97e79f2ebe0a53da991cbe5ea5f2bc",
+      "content_hash": "2e04b9f84d3f8913858a05e1228b613df1c04e016ec7d14b22bd8dd082093e30",
       "heading": "Fleet Map",
       "id": "mds.dashboard_operator:005-01-fleet-map",
       "links": [],
@@ -6186,13 +6186,13 @@
         "operations",
         "selection"
       ],
-      "text": "## Fleet Map\n\nOverview Map fits the first available positions. **Fit aircraft** frames the\ncurrent positions again. **3D / Globe** opens Fleet Map in a separate tab. On\nopening, Fleet Map copies the latest Overview search, Show filter, grouping,\ncluster, spacing and recipient highlights for the same station, runtime and\noperator. The copy is display-only. Later changes stay in their own tab.\nIf the browser blocks storage, Fleet Map opens with all aircraft visible.\n\nFleet Map remembers the last view used. On first visit it opens **Map**\nwhen a Mapbox token is configured, or **Scene** for metre-scaled comparisons\nwithout a token. Each view keeps its camera. Select\na marker or a name in **Aircraft** to open details. Overlapping markers\noffer an aircraft chooser. The inspector follows the same hardware through\nslot changes. Review its direct parent, altitude, battery and update age.\nExpand **Details** for GNSS, network, identifiers and timestamps. **Software**\nand **Data & settings** report separate evidence. Escape closes the menu,\nthen the inspector. Inspecting, filtering and moving the camera leave **To**\nunchanged.\n\n**Locate** centers once. **Track** follows the aircraft until manual movement\nor lost position. Use **Fit** after panning away. A delayed marker briefly\nshows the last reported position. It stays out of fit. The roster keeps\naircraft with missing fixes inspectable. **Map** and **Top** retain horizontal\npositions when a common MSL height is unavailable. The other projections\nrequire MSL height. **Origin** marks the station's assigned coordinates when\navailable. The labeled reference plane and hollow footprints show relative\nheight in the scene. The plane does not measure ground clearance.\nClick **REL** beside the aircraft list to switch all its readings to **MSL**.\nClick again to switch back. A missing reading shows a dash. This changes\nonly the displayed numbers. The 3D reference and aircraft commands stay unchanged.",
+      "text": "## Fleet Map\n\nOverview Map and Fleet Map open with the first available positions in view.\nUse **Fit** to frame the current aircraft again. **3D / Globe** opens Fleet Map\nin a separate tab and copies the latest Overview search, Show filter, grouping,\ncluster, spacing and recipient highlights for the same station, runtime and\noperator. The copy is display-only. Later changes stay in their own tab.\nIf the browser blocks storage, Fleet Map opens with all aircraft visible.\n\nFleet Map opens in **Map** on the first visit and remembers your view. Switch\nto **Scene** for metre-scaled comparisons. Each view keeps its camera. On\nboth maps, open **Layers** to choose a basemap, see recent paths or compare\nformation spacing when a cluster is focused. **Map settings** opens the\nstation's configuration. MapTiler and Mapbox add style choices, rotation,\ntilt and optional **3D terrain**. Use the compass to reset north and tilt. Free map stays north-up.\nIf imagery is temporarily unavailable, aircraft positions remain visible and\n**Retry tiles** reopens the requested basemap.\n\nSelect a map marker or a name in Fleet Map's **Aircraft** roster to open the\ninspector. Use the arrow beside a long roster to see more aircraft. Overlapping\nmarkers offer an aircraft chooser. Right-click, long\npress or Shift+F10 opens the aircraft actions. The inspector follows the same\nhardware through slot changes. Review its direct parent, altitude, battery and\nupdate age. Expand **Details** for GNSS, network, identifiers and timestamps.\n**Software** and **Data & settings** report separate evidence. Escape closes\nan open menu or inspector. Inspecting, filtering and moving the camera leave\n**To** unchanged.",
       "title": "Overview operator guide"
     },
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.dashboard_operator/markdown",
-      "content_hash": "0bf6a1dd4f64912b3b6116eb2cdf2f75782ea3b20e8bfa2809a271b5d3fe9edd",
+      "content_hash": "73a819dd50acaa01dd2bee79d1f41383bb1a92c3c974f704387d4f5ea7d1debe",
       "heading": "Fleet Map",
       "id": "mds.dashboard_operator:005-02-fleet-map",
       "links": [],
@@ -6206,7 +6206,7 @@
         "operations",
         "selection"
       ],
-      "text": "In **Top**, north is up and east is right. **Front** looks north, with east\nto the right. **Side** looks west, with north to the right. **3D** restores\nthe last orbit. Drag or use the arrow keys to orbit and tilt in 3D. Hold\nShift to pan. A single drag pans in flat views. Two fingers pan and pinch.\nThe wheel and **+** / **−** change scale. **F** fits the displayed positions.",
+      "text": "**Locate** centers once. **Track** follows the aircraft until manual movement\nor lost position. Use **Fit** after panning away. In Fleet Map, a delayed marker briefly\nshows the last reported position. It stays out of fit. The roster keeps\naircraft with missing fixes inspectable. **Map** and **Top** retain horizontal\npositions when a common MSL height is unavailable. The other projections\nrequire MSL height. **Origin** marks the station's assigned coordinates when\navailable. The labeled reference plane and hollow footprints show relative\nheight in the scene. The plane does not measure ground clearance.\nClick **REL** beside the aircraft list to switch all its readings to **MSL**.\nClick again to switch back. A missing reading shows a dash. This changes\nonly the displayed numbers. The 3D reference and aircraft commands stay unchanged.\n\nIn **Top**, north is up and east is right. **Front** looks north, with east\nto the right. **Side** looks west, with north to the right. **3D** restores\nthe last orbit. Drag or use the arrow keys to orbit and tilt in 3D. Hold\nShift to pan. A single drag pans in flat views. Two fingers pan and pinch.\nThe wheel and **+** / **−** change scale. **F** fits the displayed positions.",
       "title": "Overview operator guide"
     },
     {
@@ -9928,6 +9928,25 @@
         "gcs"
       ],
       "text": "For receipt timing, correlate logs by command and aircraft ID. Companion logs\nrecord when the local result becomes ready, waits for the start callback, and\neach callback attempt's elapsed time and response status. GCS logs record when\nan authenticated callback entered its handler and the elapsed time through\ntracker recording. A repeated callback can be accepted without changing the\nrecorded outcome. Compare elapsed times within each host to avoid clock skew.",
+      "title": "GCS API server guide"
+    },
+    {
+      "audience": "developer",
+      "canonical_url": "/api/v1/simurgh/context/mds.gcs_api/markdown",
+      "content_hash": "ba95dfcc8593344ad1d4c282d6308732cfa5b7ffed926ccfedf7392602924454",
+      "heading": "Managed dashboard maps",
+      "id": "mds.gcs_api:162-01-managed-dashboard-maps",
+      "links": [],
+      "mime_type": "text/markdown",
+      "path": "docs/apis/gcs-api-server.md",
+      "resource_id": "mds.gcs_api",
+      "route_hint": null,
+      "summary": "GCS API surface and integration guide.",
+      "tags": [
+        "api",
+        "gcs"
+      ],
+      "text": "## Managed dashboard maps\n\nAuthenticated administrators use `GET /api/v1/system/gcs-config/maps` to read\nthe revision, provider, default layer, styles, key presence and write\navailability. Responses omit credential values. Send a reviewed `PUT`\nwith `revision`, `provider` (auto, leaflet, mapbox or maptiler), `default_layer`,\n`mapbox_style` and `maptiler_style`. For `mapbox_token` and `maptiler_key`,\nomit or send null to retain the saved value, send an empty string to remove\nit, or supply a public browser credential to replace it.\nReload after a revision conflict. The managed dashboard publishes public map\nsettings to browsers. [Setup and permissions](../guides/mapbox-setup.md)",
       "title": "GCS API server guide"
     },
     {
@@ -20896,7 +20915,7 @@
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.dashboard_operator/markdown",
       "chunk_count": 22,
-      "content_hash": "d1a0bfcae9dbcfc1e09afa1a84505848e487093435c4ca93af627b267d0178fb",
+      "content_hash": "047199b5891c07b82ce78b296f63c8e805ea2244e730401c40eed5adf6b1b561",
       "id": "mds.dashboard_operator",
       "mime_type": "text/markdown",
       "path": "docs/guides/dashboard-operator.md",
@@ -20912,8 +20931,8 @@
     {
       "audience": "developer",
       "canonical_url": "/api/v1/simurgh/context/mds.gcs_api/markdown",
-      "chunk_count": 183,
-      "content_hash": "d6f0dae946e66bcb1feae312782a7ed453f16ad93310d3bd8ea2519b4fd242d3",
+      "chunk_count": 184,
+      "content_hash": "860c815f4fce9c9cb602a836f4ed252ccd7c413473c76fcface6eef20d3c2e46",
       "id": "mds.gcs_api",
       "mime_type": "text/markdown",
       "path": "docs/apis/gcs-api-server.md",

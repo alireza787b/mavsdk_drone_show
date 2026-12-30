@@ -388,7 +388,7 @@ and touchdown are independent after Land. Clear the full width of the
 formation along the route and around the landing area. MDS commands no climb
 for obstacles and assigns no individual landing pads.
 
-1. Check **To**. Select the leader and one to three followers from one saved
+1. Check **To**. Select the leader and its intended followers from one saved
    cluster. Include every aircraft still following. A follower left out can
    keep following the leader but will receive no Land command.
 2. Compare the numbered estimates with the open launch circles. When available,

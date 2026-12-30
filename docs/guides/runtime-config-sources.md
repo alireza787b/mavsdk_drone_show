@@ -33,7 +33,7 @@ handled separately from normal desired state, see
 | GCS command lifecycle state | `MDS_GCS_COMMAND_STATE_DIR` | Host-local SQLite/WAL journal and callback key; persistent and never git-tracked |
 | GCS dashboard/API auth | `/etc/mds/gcs.env` + `/etc/mds/auth/*` | Config flags in env; user/token/session secrets in root-owned local files |
 | Supervisor-safe launcher home | `MDS_USER_HOME` process override | Optional fallback only when a minimal supervisor does not provide a trustworthy `HOME`; resolved paths stay shell-local and are not another persisted setting |
-| Installed dashboard | `MDS_DASHBOARD_ENV_FILE` in the GCS host environment | Station-owned API host, API ports, public Mapbox token and provider. Restart the dashboard and reload the browser after editing. [GCS setup](gcs-setup.md#application-configuration) |
+| Installed dashboard | `MDS_DASHBOARD_ENV_FILE` in the GCS host environment | Station-owned API host, ports, map provider, layers and public Mapbox or MapTiler keys. Save maps in **Runtime → Maps** and reload other browsers. [GCS setup](gcs-setup.md#application-configuration) |
 | Standalone React development | `app/dashboard/drone-dashboard/.env` | Build-time defaults for a developer running npm directly. |
 | Node runtime overrides | `/etc/mds/local.env` | `MDS_HW_ID`, `MDS_MODE`, GCS routing, repo/branch/auth/connectivity overrides for that node |
 | Precision Move aircraft policy | `/etc/mds/local.env` through Fleet Nodes / project aircraft preferences | Speed, limits, gains, tolerances, timeout and airborne threshold for the selected companion; running readback comes from its serving `Params`, while GCS policy is only the station default |

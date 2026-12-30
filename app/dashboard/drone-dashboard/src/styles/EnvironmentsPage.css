@@ -57,7 +57,8 @@
   gap: 0;
 }
 
-.environments-page__scope-tabs button {
+.environments-page__scope-tabs button,
+.environments-page__scope-tabs a {
   align-items: center;
   background: transparent;
   border: 0;
@@ -68,6 +69,7 @@
   gap: var(--spacing-sm);
   min-height: 44px;
   padding: 0 var(--spacing-md);
+  text-decoration: none;
 }
 
 .environments-page__scope-tabs button[aria-pressed='true'] {

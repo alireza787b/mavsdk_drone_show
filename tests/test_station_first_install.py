@@ -179,7 +179,7 @@ bash -eu -c '
     test "$MDS_ACTIVE_CONFIG_BACKEND" = sqlite
     test "$MDS_MODE" = sitl
     test "$MDS_GCS_COMMAND_STATE_DIR" = /srv/journal
-    test "$MDS_DASHBOARD_ENV_FILE" = "$(dirname "$1")/dashboard.env"
+    test "$MDS_DASHBOARD_ENV_FILE" = "$(dirname "$1")/dashboard/dashboard.env"
     test -r "$MDS_DASHBOARD_ENV_FILE"
     test "$MDS_DASHBOARD_PORT" = 8830
     test "$MDS_GCS_API_PORT" = 8850
@@ -289,7 +289,9 @@ def test_dashboard_bootstrap_migrates_effective_public_settings_once(tmp_path):
     prior = {p: p.read_bytes() for p in (env, override)}
     result = _dashboard_setup(tmp_path)
     assert result.returncode == 0, result.stderr
-    managed = tmp_path / "host/dashboard.env"
+    managed = tmp_path / "host/dashboard/dashboard.env"
+    assert managed.parent.stat().st_mode & 0o777 == 0o700
+    assert managed.parent.stat().st_uid == os.geteuid() == managed.stat().st_uid
     active = [line for line in managed.read_text().splitlines() if line and not line.startswith("#")]
     assert set(active) == {"REACT_APP_MDS_SERVER_URL=http://field-gcs:8400", "REACT_APP_MAP_PROVIDER=leaflet",
                            "REACT_APP_MAPBOX_ACCESS_TOKEN=pk.legacy"}
@@ -330,7 +332,7 @@ def test_dashboard_bootstrap_rejects_checkout_and_system_config_destinations(tmp
 
 def test_resume_adopts_a_predecessor_dashboard_and_validates_reopen(tmp_path):
     host = tmp_path / "host"
-    host.mkdir()
+    host.mkdir(mode=0o755)
     config = host / "gcs.env"
     previous = b"# Site-managed backend\nMDS_GCS_API_PORT=8211\nMDS_MODE=real\nMDS_AUTH_ENABLED=true\nMDS_AUTH_ALLOWED_CIDRS=127.0.0.0/8\n"
     config.write_bytes(previous)
@@ -355,7 +357,7 @@ run_phase env_config 8
 grep -q '^MDS_DASHBOARD_ENV_FILE=' "$GCS_CONFIG_FILE"
 run_env_config_phase() { echo "unexpected reconfiguration" >&2; return 2; }
 run_phase env_config 8
-echo 'REACT_APP_GCS_PORT=bad' > "$WORK/host/dashboard.env"
+echo 'REACT_APP_GCS_PORT=bad' > "$WORK/host/dashboard/dashboard.env"
 if run_phase env_config 8; then exit 1; fi
 """
     result = subprocess.run(["bash", "-c", script], text=True, capture_output=True,
@@ -363,7 +365,7 @@ if run_phase env_config 8; then exit 1; fi
                                  "INSTALLER": str(ROOT / "tools/mds_gcs_init.sh")})
     assert result.returncode == 0, result.stderr
     assert "unexpected reconfiguration" not in result.stderr
-    assert config.read_bytes() == previous + f"\nMDS_DASHBOARD_ENV_FILE={host / 'dashboard.env'}\n".encode()
+    assert config.read_bytes() == previous + f"\nMDS_DASHBOARD_ENV_FILE={host / 'dashboard/dashboard.env'}\n".encode()
     assert config.stat().st_mode & 0o777 == 0o640
 
 

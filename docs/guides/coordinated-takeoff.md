@@ -20,6 +20,15 @@ recovery unless fresh observations confirm disarm.
 and waits for every selected aircraft to confirm armed and on the ground
 before release. Review flags expire after at most five seconds without renewal.
 
+### What moves the aircraft
+
+MDS releases the selected aircraft to [PX4 Takeoff](https://docs.px4.io/main/en/flight_modes_mc/takeoff).
+Each aircraft climbs vertically under its own autopilot. Compare configured
+takeoff speed and ramp, actual climb and horizontal drift before concluding
+that release timing is the cause of a height difference. Strict coordinates
+release after all selected aircraft report ready. It cannot make individual
+arming requests atomic or guarantee identical motion.
+
 ### Choose the timing
 
 | Review choice | What to expect |

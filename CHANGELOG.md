@@ -12,10 +12,12 @@ and this project uses simple two-part versioning: `X.Y` (Major.Minor).
 ## [6.10] - 2026-12-30
 
 ### Added
+- Set station map defaults in Runtime. Use MapTiler or Mapbox for optional 3D terrain in Overview and Globe, with a free map fallback.
 - Choose independent, best-effort or strict takeoff timing. Set project defaults separately for takeoff and Swarm Return, and adjust them in each flight review.
 - Align eligible native Land requests on a shared target time. Aircraft report individual timing results and retain PX4 landing and disarm control.
 
 ### Changed
+- Keep Activity in place on mobile. Show movement progress during Return preparation and distinguish live ground reports from a completed Return receipt.
 - Aim closer to the center of the launch mark before braking inside the existing arrival tolerance.
 - Use the project's recovery duration in both the Return preview and countdown.
 - Derive the Return group from reviewed cluster members without a four-aircraft limit.

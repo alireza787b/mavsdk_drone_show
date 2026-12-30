@@ -1,133 +1,68 @@
-import React, { useEffect, useRef } from 'react';
-import { CircleMarker, Polyline, Tooltip, useMap } from 'react-leaflet';
-import L from 'leaflet';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import LeafletMapBase from '../../components/map/LeafletMapBase';
-import { useAircraftMenu } from '../../components/AircraftMenu';
+import { FaExternalLinkAlt } from 'react-icons/fa';
+import FleetMapSurface from '../../components/map/FleetMapSurface';
+import useFleetMapPaths from '../../components/map/useFleetMapPaths';
+import MapAircraftInspector from '../../components/MapAircraftInspector';
+import ViewFullscreen from '../../components/ViewFullscreen';
+import useFetch from '../../hooks/useFetch';
+import { GCS_ROUTE_KEYS } from '../../services/gcsApiService';
+import { canPlace } from '../../utilities/liveSceneCamera';
+import { currentHeading } from '../../utilities/swarmSpacing';
+import { getDroneReferenceNowMs } from '../../utilities/droneRuntimeStatus';
 import { renderedFleetAircraft } from './fleetDisplay';
 import { fleetFormationRole } from './fleetFormation';
 
-const coordinates = (item) => [item.position.latitude, item.position.longitude];
-const markerRadius = (selected) => selected ? 10 : 7;
-
-function FitAircraft({ aircraft, fitSignal }) {
-  const map = useMap();
-  const latest = useRef(aircraft);
-  latest.current = aircraft;
-  const lastFit = useRef(null);
-  const hasAircraft = aircraft.length > 0;
-  useEffect(() => {
-    if (!hasAircraft || lastFit.current === fitSignal) return;
-    const bounds = L.latLngBounds(latest.current.map(coordinates));
-    const coincident = bounds.getSouthWest().equals(bounds.getNorthEast());
-    map.invalidateSize();
-    map.fitBounds(bounds, { padding: [45, 45], maxZoom: coincident ? 17 : map.getMaxZoom(), animate: false });
-    lastFit.current = fitSignal;
-  }, [map, fitSignal, hasAircraft]);
-  return null;
+function mapPosition(item) {
+  const { latitude, longitude } = item.position;
+  return [latitude, longitude, item.altitude?.trustedForMap ? item.altitude.value : null];
 }
 
-function FleetMapMarker({ item, mapped, selectedIds, follow, focused, onInspect }) {
-  const map = useMap();
-  const menu = useAircraftMenu();
-  const marker = useRef(null);
-  const latest = useRef(null);
-  const selected = selectedIds.has(item.id);
-  const role = fleetFormationRole(item.id, follow);
-  const accessibleName = `Inspect ${item.label} · H${item.id}${role ? ` · ${role}` : ''}`;
-
-  function aircraftAtPoint(point) {
-    return mapped.filter((candidate) => candidate.id === item.id ||
-      map.latLngToContainerPoint(coordinates(candidate)).distanceTo(point) <= markerRadius(selectedIds.has(candidate.id)) + 2)
-      .map((candidate) => candidate.id);
-  }
-
-  latest.current = { menu, item, onInspect, aircraftAtPoint };
-  useEffect(() => {
-    const path = marker.current?.getElement();
-    if (!path) return undefined;
-    path.setAttribute('tabindex', '0');
-    path.setAttribute('role', 'button');
-    path.setAttribute('aria-keyshortcuts', 'Shift+F10');
-
-    const pointIds = (event) => latest.current.aircraftAtPoint(map.mouseEventToContainerPoint(event));
-    const contextMenu = (event) => latest.current.menu.open(pointIds(event), event);
-    let pressBindings;
-    const pointerDown = (event) => {
-      pressBindings = latest.current.menu.bind(pointIds(event));
-      pressBindings.onPointerDownCapture?.(event);
-    };
-    const keyDown = (event) => {
-      const { item: currentItem, menu: currentMenu, onInspect: inspect } = latest.current;
-      const ids = latest.current.aircraftAtPoint(map.latLngToContainerPoint(coordinates(currentItem)));
-      if (event.key === 'Enter' || event.key === ' ') {
-        event.preventDefault();
-        event.stopPropagation();
-        if (ids.length > 1) currentMenu.open(ids, event, true);
-        else inspect(currentItem.id);
-      } else currentMenu.bind(ids).onKeyDown?.(event);
-    };
-    const listeners = {
-      contextmenu: contextMenu,
-      keydown: keyDown,
-      pointerdown: pointerDown,
-      pointermove: (event) => pressBindings?.onPointerMoveCapture?.(event),
-      pointercancel: (event) => pressBindings?.onPointerCancelCapture?.(event),
-      pointerup: (event) => pressBindings?.onPointerUpCapture?.(event),
-      click: (event) => pressBindings?.onClickCapture?.(event),
-    };
-    Object.entries(listeners).forEach(([name, handler]) => path.addEventListener(name, handler, true));
-    return () => Object.entries(listeners).forEach(([name, handler]) => path.removeEventListener(name, handler, true));
-  }, [map]);
-
-  useEffect(() => { marker.current?.getElement()?.setAttribute('aria-label', accessibleName); }, [accessibleName]);
-
-  return <CircleMarker ref={marker} center={coordinates(item)} radius={markerRadius(selected)} bubblingMouseEvents={false}
-    pathOptions={{ color: selected ? 'var(--color-primary)' : 'var(--color-text-primary)',
-      weight: selected ? 3 : 2, dashArray: focused && !selected ? '3 2' : null,
-      fillColor: item.attention ? 'var(--color-warning)' : 'var(--color-bg-primary)', fillOpacity: 1 }}
-    eventHandlers={{ click: (event) => {
-      const ids = aircraftAtPoint(event.containerPoint);
-      if (ids.length > 1) menu.open(ids, event.originalEvent);
-      else onInspect(item.id);
-    } }}>
-    <Tooltip permanent direction="top">{role || `${item.label} · H${item.id}`}</Tooltip>
-  </CircleMarker>;
-}
-
-function MapSpacing({ spacing, mapped, formationById }) {
-  const byId = new Map(mapped.map((item) => [item.id, item]));
-  const guide = { color: 'var(--color-primary)', weight: 2, opacity: 0.6 };
-  return mapped.map((item) => {
-    const sample = spacing.get(item.id);
-    if (!sample || !Number.isFinite(sample.distanceM)) return null;
-    const expected = [sample.lat, sample.lon];
-    const leader = byId.get(String(formationById.get(item.id)?.follow));
-    return <React.Fragment key={item.id}>
-      {leader && <Polyline interactive={false} positions={[coordinates(leader), expected]} pathOptions={{ ...guide, dashArray: '2 5' }} />}
-      <Polyline interactive={false} positions={[coordinates(item), expected]} pathOptions={{ ...guide, dashArray: '6 4' }} />
-      <CircleMarker interactive={false} center={expected} radius={13} pathOptions={{ ...guide, fill: false }} />
-    </React.Fragment>;
-  });
-}
-
-/** Read-only map: marker inspection and camera gestures never select targets. */
-export default function FleetMap({ aircraft, selectedIds, onInspect, onShowUnmapped, formationById = new Map(),
-  focusedCluster, highlightedIds, spacing, showSpacing, onToggleSpacing }) {
+/** Read-only spatial view of the same fleet and command-recipient set. */
+export default function FleetMap({ aircraft, selectedIds, onInspect, onShowUnmapped, inspected, formationById = new Map(),
+  focusedCluster, highlightedIds, spacing, showSpacing, onToggleSpacing, cameraMemory, nowMs }) {
   const mapped = renderedFleetAircraft(aircraft, 'map');
-  const [fitSignal, setFitSignal] = React.useState(0);
-  const center = mapped.length ? coordinates(mapped[0]) : [0, 0];
-  return <section className="fleet-map" aria-label="Aircraft map">
-    <div className="fleet-map__tools"><button type="button" onClick={() => setFitSignal((value) => value + 1)} disabled={!mapped.length}>Fit aircraft</button>
-      <Link to="/globe-view" target="_blank" rel="noopener noreferrer" className="fleet-map__globe">3D / Globe (new tab)</Link>
-      {focusedCluster?.drones.length > 1 && <button type="button" aria-pressed={showSpacing}
-        title="Show expected follower positions and horizontal spacing from the saved formation" onClick={onToggleSpacing}>{showSpacing ? 'Hide spacing' : 'Show spacing'}</button>}
-      {mapped.length !== aircraft.length && <button type="button" onClick={onShowUnmapped}>{aircraft.length - mapped.length} without current position</button>}</div>
-    <LeafletMapBase center={center} zoom={mapped.length ? 17 : 2} showLayerControl={false} style={{ height: '100%' }}>
-      <FitAircraft aircraft={mapped} fitSignal={`${focusedCluster?.id || 'all'}:${fitSignal}`} />
-      {spacing && <MapSpacing spacing={spacing} mapped={mapped} formationById={formationById} />}
-      {mapped.map((item) => <FleetMapMarker key={item.id} item={item} mapped={mapped} selectedIds={selectedIds} focused={highlightedIds?.has(item.id)}
-        follow={formationById.get(item.id)?.follow} onInspect={onInspect} />)}
-    </LeafletMapBase>
+  const root = useRef(null);
+  const [locate, setLocate] = useState(null);
+  const [tracking, setTracking] = useState(null);
+  const [showPaths, setShowPaths] = useState(false);
+  const { data: originData, error: originError } = useFetch(GCS_ROUTE_KEYS.origin);
+  const origin = !originError && canPlace(originData, 'top') ? originData : null;
+  const canLocate = mapped.some(item => item.id === inspected?.id);
+  const inspectionId = inspected?.id;
+  useEffect(() => { setTracking(null); setLocate(null); }, [inspectionId]);
+  useEffect(() => { if (!canLocate) setTracking(null); }, [canLocate]);
+  const paths = useFleetMapPaths(mapped.map(item => ({ id: item.id, position: mapPosition(item) })));
+  const points = mapped.map(item => {
+    const follow = formationById.get(item.id)?.follow;
+    const role = fleetFormationRole(item.id, follow);
+    const raw = item.raw;
+    return { id: item.id, lat: item.position.latitude, lon: item.position.longitude, label: item.label,
+      accessibleName: `Inspect ${item.label} · H${item.id}${role ? ` · ${role}` : ''}`,
+      color: raw?.marker_color, attention: item.attention, selected: inspectionId === item.id,
+      heading: raw && currentHeading(raw, getDroneReferenceNowMs(raw, nowMs)),
+      recipient: selectedIds.has(item.id), focused: highlightedIds?.has(item.id), follow: follow == null ? null : String(follow) };
+  });
+  const follow = formationById.get(inspectionId)?.follow;
+  const inspectorDrone = inspected && { displayName: inspected.label, position: mapPosition(inspected), noMapFix: !inspected.position.current,
+    pos_id: inspected.raw.pos_id, ip: inspected.raw.ip, distance_to_home_m: inspected.raw.distance_to_home_m, follow };
+  return <section className="fleet-map" ref={root} aria-label="Aircraft map">
+    <div className="fleet-map-stage">
+      <FleetMapSurface {...{ points, locate, tracking, origin, spacing, showSpacing, onToggleSpacing, paths, showPaths, cameraMemory }}
+        fitScope={focusedCluster?.id || 'all'} fitLabel="Fit aircraft" onInspect={onInspect}
+        onTrack={setTracking} onTogglePaths={() => setShowPaths(value => !value)} canShowSpacing={focusedCluster?.drones.length > 1}>
+        <ViewFullscreen container={root} />
+        <Link to="/globe-view" target="_blank" rel="noopener noreferrer" title="3D / Globe (new tab)" aria-label="3D / Globe (new tab)">
+          <FaExternalLinkAlt aria-hidden="true" /><span>3D / Globe</span>
+        </Link>
+        {mapped.length !== aircraft.length && <button className="fleet-map-unmapped" type="button" onClick={onShowUnmapped}
+          title={`${aircraft.length - mapped.length} without current position`}>{aircraft.length - mapped.length} without position</button>}
+      </FleetMapSurface>
+      {inspected && <MapAircraftInspector key={inspected.id} drone={inspectorDrone} item={inspected} canLocate={canLocate}
+        onClose={() => onInspect(null)} onLocate={() => setLocate({ id: inspected.id })}
+        onTrack={() => setTracking(tracking ? null : inspected.id)} tracking={tracking === inspected.id}
+        spacing={spacing?.get(inspected.id)} parentName={follow != null && String(follow) !== '0'
+          ? aircraft.find(item => item.id === String(follow))?.label || `H${follow}` : null} />}
+    </div>
   </section>;
 }

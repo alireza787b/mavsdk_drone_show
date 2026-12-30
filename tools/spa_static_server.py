@@ -24,6 +24,7 @@ from functools import lru_cache
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import Callable
 from urllib.parse import unquote, urlsplit
 
 
@@ -49,7 +50,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 class SPARequestHandler(SimpleHTTPRequestHandler):
-    def __init__(self, *args, directory: str, runtime_config: bytes | None = None, **kwargs):
+    def __init__(self, *args, directory: str, runtime_config: bytes | Callable[[], bytes] | None = None, **kwargs):
         self._runtime_config = runtime_config
         self._cache_request_path = "/"
         self._translated_request_path = ""
@@ -62,12 +63,17 @@ class SPARequestHandler(SimpleHTTPRequestHandler):
             self._cache_request_path = CONFIG_PATH
             self._translated_request_path = ""
             self._vary_accept_encoding = False
+            try:
+                config = self._runtime_config() if callable(self._runtime_config) else self._runtime_config
+            except (OSError, ValueError, RuntimeError):
+                self.send_error(503, "Public dashboard settings are unavailable")
+                return None
             self.send_response(200)
             self.send_header("Content-Type", "application/javascript; charset=utf-8")
-            self.send_header("Content-Length", str(len(self._runtime_config)))
+            self.send_header("Content-Length", str(len(config)))
             self.send_header("X-Content-Type-Options", "nosniff")
             self.end_headers()
-            return io.BytesIO(self._runtime_config)
+            return io.BytesIO(config)
         if self._normalized_request_path(self.path) == "/":
             original_path = self.path
             self.path = "/index.html"
@@ -240,7 +246,8 @@ def main() -> int:
     if "MDS_DASHBOARD_ENV_FILE" in os.environ:
         try:
             require_runtime_support(directory)
-            runtime_config = bound_runtime_script(directory)
+            bound_runtime_script(directory)
+            runtime_config = partial(bound_runtime_script, directory)
         except (OSError, ValueError) as exc:
             raise SystemExit(f"Dashboard: {exc}") from exc
     handler = partial(SPARequestHandler, directory=str(directory), runtime_config=runtime_config)

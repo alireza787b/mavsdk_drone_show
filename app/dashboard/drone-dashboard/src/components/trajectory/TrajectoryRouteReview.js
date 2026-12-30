@@ -38,7 +38,7 @@ const RouteMapViewport = ({ bounds, packageKey, fitRequest }) => {
 export default function TrajectoryRouteReview({
   preview = {}, formationAssignments = EMPTY, fleet = EMPTY, packageIdentity = null, prefer3D = false,
 }) {
-  const { mapboxToken, isMapboxAvailable, provider } = useMapContext();
+  const { mapboxToken, mapboxStyle, isMapboxAvailable, provider } = useMapContext();
   const theme = useContext(ThemeContext)?.theme;
   const [palette, setPalette] = useState(getDronePaletteColors);
   useEffect(() => {
@@ -63,10 +63,10 @@ export default function TrajectoryRouteReview({
   const hidden = visibility.packageKey === packageKey ? visibility.hidden : defaultHidden;
   const visible = routes.filter((route) => !hidden.has(route.id));
   const visibleKey = visible.map((route) => route.id).join(',');
-  const supports3D = useMemo(() => !failed3D && isMapboxAvailable && canRenderRoutes3D(visible, mapboxToken),
+  const supports3D = useMemo(() => !failed3D && provider !== 'maptiler' && isMapboxAvailable && canRenderRoutes3D(visible, mapboxToken),
     // Labels and telemetry polls do not require another WebGL capability probe.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [failed3D, isMapboxAvailable, geometryKey, visibleKey, mapboxToken]);
+    [failed3D, provider, isMapboxAvailable, geometryKey, visibleKey, mapboxToken]);
   const activeView = view === 'auto' ? (prefer3D && supports3D && provider !== 'leaflet' ? '3d' : 'map')
     : view === '3d' && !supports3D ? 'map' : view;
   const bounds = routeGeographicBounds(visible, coordinateFrame);
@@ -110,7 +110,7 @@ export default function TrajectoryRouteReview({
           <span>{known.length ? 'Select an aircraft to show its path.' : outside.length ? 'Review Formation or inspect retained paths in Outside mission.' : 'Process the mission to see geographic paths.'}</span>
         </div> : activeView === 'overview' ? <RouteSketch series={visible} bounds={bounds} />
           : activeView === '3d' ? <TrajectoryMap3D routes={visible} bounds={bounds} packageKey={packageKey}
-            fitRequest={fitRequest} token={mapboxToken} onUnavailable={() => { setFailed3D(true); setView('map'); }} />
+            fitRequest={fitRequest} token={mapboxToken} style={mapboxStyle} onUnavailable={() => { setFailed3D(true); setView('map'); }} />
             : <LeafletMapBase
           center={[(bounds.minLat + bounds.maxLat) / 2, (bounds.minLng + bounds.maxLng) / 2]}
           zoom={12} showLayerControl={false} maxBounds={null} worldCopyJump={false}

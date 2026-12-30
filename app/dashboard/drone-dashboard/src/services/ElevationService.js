@@ -2,7 +2,7 @@
 // Smart elevation fallback: Backend OpenTopoData -> Mapbox Tilequery -> Static estimation
 
 import { getElevation } from '../utilities/utilities';
-import { MAPBOX_TOKEN } from '../config/mapConfig';
+import { MAP_PROVIDERS, readMapSettings } from '../config/mapConfig';
 
 // LRU cache for elevation results
 const CACHE_MAX = 500;
@@ -56,13 +56,14 @@ function estimateStaticElevation(lat, lng) {
  * Query Mapbox Tilequery API for elevation (secondary source)
  */
 async function queryMapboxTilequery(lat, lng, timeout = 5000) {
-  if (!MAPBOX_TOKEN) return null;
+  const { providerPreference, mapboxToken } = readMapSettings();
+  if (!mapboxToken || !['auto', MAP_PROVIDERS.MAPBOX].includes(providerPreference)) return null;
 
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), timeout);
 
   try {
-    const url = `https://api.mapbox.com/v4/mapbox.mapbox-terrain-v2/tilequery/${lng},${lat}.json?layers=contour&limit=50&access_token=${MAPBOX_TOKEN}`;
+    const url = `https://api.mapbox.com/v4/mapbox.mapbox-terrain-v2/tilequery/${lng},${lat}.json?layers=contour&limit=50&access_token=${encodeURIComponent(mapboxToken)}`;
     const response = await fetch(url, { signal: controller.signal });
     clearTimeout(timeoutId);
 

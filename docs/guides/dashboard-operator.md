@@ -154,26 +154,34 @@ Fleet operations still requires fresh evidence before an update.
 
 ## Fleet Map
 
-Overview Map fits the first available positions. **Fit aircraft** frames the
-current positions again. **3D / Globe** opens Fleet Map in a separate tab. On
-opening, Fleet Map copies the latest Overview search, Show filter, grouping,
+Overview Map and Fleet Map open with the first available positions in view.
+Use **Fit** to frame the current aircraft again. **3D / Globe** opens Fleet Map
+in a separate tab and copies the latest Overview search, Show filter, grouping,
 cluster, spacing and recipient highlights for the same station, runtime and
 operator. The copy is display-only. Later changes stay in their own tab.
 If the browser blocks storage, Fleet Map opens with all aircraft visible.
 
-Fleet Map remembers the last view used. On first visit it opens **Map**
-when a Mapbox token is configured, or **Scene** for metre-scaled comparisons
-without a token. Each view keeps its camera. Select
-a marker or a name in **Aircraft** to open details. Overlapping markers
-offer an aircraft chooser. The inspector follows the same hardware through
-slot changes. Review its direct parent, altitude, battery and update age.
-Expand **Details** for GNSS, network, identifiers and timestamps. **Software**
-and **Data & settings** report separate evidence. Escape closes the menu,
-then the inspector. Inspecting, filtering and moving the camera leave **To**
-unchanged.
+Fleet Map opens in **Map** on the first visit and remembers your view. Switch
+to **Scene** for metre-scaled comparisons. Each view keeps its camera. On
+both maps, open **Layers** to choose a basemap, see recent paths or compare
+formation spacing when a cluster is focused. **Map settings** opens the
+station's configuration. MapTiler and Mapbox add style choices, rotation,
+tilt and optional **3D terrain**. Use the compass to reset north and tilt. Free map stays north-up.
+If imagery is temporarily unavailable, aircraft positions remain visible and
+**Retry tiles** reopens the requested basemap.
+
+Select a map marker or a name in Fleet Map's **Aircraft** roster to open the
+inspector. Use the arrow beside a long roster to see more aircraft. Overlapping
+markers offer an aircraft chooser. Right-click, long
+press or Shift+F10 opens the aircraft actions. The inspector follows the same
+hardware through slot changes. Review its direct parent, altitude, battery and
+update age. Expand **Details** for GNSS, network, identifiers and timestamps.
+**Software** and **Data & settings** report separate evidence. Escape closes
+an open menu or inspector. Inspecting, filtering and moving the camera leave
+**To** unchanged.
 
 **Locate** centers once. **Track** follows the aircraft until manual movement
-or lost position. Use **Fit** after panning away. A delayed marker briefly
+or lost position. Use **Fit** after panning away. In Fleet Map, a delayed marker briefly
 shows the last reported position. It stays out of fit. The roster keeps
 aircraft with missing fixes inspectable. **Map** and **Top** retain horizontal
 positions when a common MSL height is unavailable. The other projections

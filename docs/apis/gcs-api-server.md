@@ -3262,3 +3262,15 @@ each callback attempt's elapsed time and response status. GCS logs record when
 an authenticated callback entered its handler and the elapsed time through
 tracker recording. A repeated callback can be accepted without changing the
 recorded outcome. Compare elapsed times within each host to avoid clock skew.
+
+## Managed dashboard maps
+
+Authenticated administrators use `GET /api/v1/system/gcs-config/maps` to read
+the revision, provider, default layer, styles, key presence and write
+availability. Responses omit credential values. Send a reviewed `PUT`
+with `revision`, `provider` (auto, leaflet, mapbox or maptiler), `default_layer`,
+`mapbox_style` and `maptiler_style`. For `mapbox_token` and `maptiler_key`,
+omit or send null to retain the saved value, send an empty string to remove
+it, or supply a public browser credential to replace it.
+Reload after a revision conflict. The managed dashboard publishes public map
+settings to browsers. [Setup and permissions](../guides/mapbox-setup.md)

@@ -56,6 +56,7 @@ import { routeGeographicBounds } from '../utilities/trajectoryRoutePreview';
 
 // Leaflet fallback components
 import { useMapContext } from '../contexts/MapContext';
+import { getMapboxStyleUrl } from '../config/mapConfig';
 import LeafletMapBase from '../components/map/LeafletMapBase';
 import MapFallbackBanner from '../components/map/MapFallbackBanner';
 import MapProviderToggle from '../components/map/MapProviderToggle';
@@ -158,9 +159,9 @@ const TrajectoryPlanning = ({
 }) => {
   const navigate = useNavigate();
   const scoped = scopedLeaderId !== null && scopedLeaderId !== undefined && scopedLeaderId !== '';
-  const { provider, isMapboxAvailable: ctxMapboxAvailable, mapboxToken } = useMapContext();
+  const { provider, isMapboxAvailable: ctxMapboxAvailable, mapboxToken, mapboxStyle } = useMapContext();
   const hasMapboxToken = Boolean(mapboxToken);
-  const useLeaflet = provider === 'leaflet' || !ctxMapboxAvailable || !mapboxAvailable || !hasMapboxToken;
+  const useLeaflet = provider !== 'mapbox' || !ctxMapboxAvailable || !mapboxAvailable || !hasMapboxToken;
   const trajectoryThemeColors = getPlotThemeColors();
 
   // Enhanced state management with state manager
@@ -1620,7 +1621,7 @@ const TrajectoryPlanning = ({
               onClick={handleMapClick}
               mapboxAccessToken={mapboxToken}
               className="trajectory-map-surface"
-              mapStyle={showTerrain ? "mapbox://styles/mapbox/satellite-streets-v12" : "mapbox://styles/mapbox/streets-v12"}
+              mapStyle={getMapboxStyleUrl(mapboxStyle)}
               terrain={showTerrain ? { source: 'mapbox-dem', exaggeration: 1.5 } : undefined}
               cursor={
                 isDragging ? 'grabbing' :

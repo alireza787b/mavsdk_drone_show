@@ -14,7 +14,10 @@ import pytest
 
 from tools import dashboard_build_artifact as artifact
 from tools import managed_dashboard as dashboard
-from tools.dashboard_public_settings import DRONE, GCS, TOKEN, URL, read_legacy_public_settings, read_public_settings
+from tools.dashboard_public_settings import (
+    DRONE, GCS, LAYER, MAPTILER_KEY, MAPTILER_STYLE, PROVIDER, STYLE, TOKEN, URL,
+    read_legacy_public_settings, read_public_settings,
+)
 from tools.spa_static_server import SPARequestHandler
 
 
@@ -183,7 +186,7 @@ def test_invalid_public_metadata_fails_without_exposing_values(tmp_path, line):
     assert line.split("=", 1)[1] not in str(exc.value)
 
 
-def test_runtime_response_restart_keeps_static_assets(tmp_path, monkeypatch):
+def test_runtime_response_reads_public_settings_without_restart_or_static_changes(tmp_path, monkeypatch):
     build = tmp_path / "build"
     js = write_build(build)
     checksum = sha256(js.read_bytes()).digest()
@@ -192,14 +195,16 @@ def test_runtime_response_restart_keeps_static_assets(tmp_path, monkeypatch):
     monkeypatch.setenv("MDS_GCS_API_PORT", "7600")
     monkeypatch.setenv("MDS_DRONE_API_PORT", "7700")
     path.write_text(f"{URL}=https://station.example:9443\nREACT_APP_MAP_TOKEN=pk.first\nSECRET=hush\n")
-    for url, port, token in [("https://station.example:9443", "9443", "pk.first"),
-                             ("https://station.example:9443", "8080", ""),
-                             ("", "7600", "")]:
-        config = dashboard.bound_runtime_script(build)
-        server = ThreadingHTTPServer(("127.0.0.1", 0), partial(SPARequestHandler, directory=build, runtime_config=config))
-        thread = threading.Thread(target=server.serve_forever)
-        thread.start()
-        try:
+    server = ThreadingHTTPServer(("127.0.0.1", 0), partial(SPARequestHandler, directory=build,
+        runtime_config=partial(dashboard.bound_runtime_script, build)))
+    thread = threading.Thread(target=server.serve_forever)
+    thread.start()
+    try:
+        for url, port, token, layer, style, maptiler_key in [
+            ("https://station.example:9443", "9443", "pk.first", "", "", ""),
+            ("https://station.example:9443", "8080", "", "osm", "streets-v12", "MapFixtureKey"),
+            ("", "7600", "", "", "", ""),
+        ]:
             conn = http.client.HTTPConnection(*server.server_address)
             conn.request("GET", "/mds-runtime-config.js?v=1", headers={"If-None-Match": "*"})
             result = conn.getresponse()
@@ -207,14 +212,17 @@ def test_runtime_response_restart_keeps_static_assets(tmp_path, monkeypatch):
             assert result.status == 200 and result.getheader("Cache-Control") == "no-store"
             assert result.getheader("Content-Type").startswith("application/javascript")
             public = json.loads(body.decode().removeprefix("window.__MDS_DASHBOARD_CONFIG__=").strip().removesuffix(";"))
-            assert public == {URL: url, GCS: port, DRONE: "7700", TOKEN: token, "REACT_APP_MAP_PROVIDER": ""}
+            assert public == {URL: url, GCS: port, DRONE: "7700", TOKEN: token, PROVIDER: "", LAYER: layer, STYLE: style,
+                              MAPTILER_KEY: maptiler_key, MAPTILER_STYLE: "hybrid" if maptiler_key else ""}
             assert b"hush" not in body
             conn.close()
-        finally:
-            server.shutdown()
-            server.server_close()
-            thread.join()
-        path.write_text(f"{URL}=https://station.example:9443\n{GCS}=8080\n{TOKEN}=\n" if token else f"{URL}=\n")
+            path.write_text(f"{URL}=https://station.example:9443\n{GCS}=8080\n{TOKEN}=\n{LAYER}=osm\n{STYLE}=streets-v12\n"
+                            f"{MAPTILER_KEY}=MapFixtureKey\n{MAPTILER_STYLE}=hybrid\n"
+                            if token else f"{URL}=\n")
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join()
     assert sha256(js.read_bytes()).digest() == checksum
     assert (build / "mds-runtime-config.js").read_text() == "// standalone"
 

@@ -31,6 +31,7 @@ import SearchBar from '../components/trajectory/SearchBar';
 
 // Leaflet fallback components
 import { useMapContext } from '../contexts/MapContext';
+import { getMapboxStyleUrl } from '../config/mapConfig';
 import LeafletMapBase from '../components/map/LeafletMapBase';
 import LeafletDrawControl from '../components/map/LeafletDrawControl';
 import LeafletCoveragePreview from '../components/map/LeafletCoveragePreview';
@@ -301,8 +302,8 @@ const LeafletFlyTo = ({ target }) => {
 };
 
 const QuickScoutPage = () => {
-  const { provider, isMapboxAvailable, mapboxToken } = useMapContext();
-  const useLeaflet = provider === 'leaflet' || !isMapboxAvailable || !mapboxLibAvailable;
+  const { provider, isMapboxAvailable, mapboxToken, mapboxStyle } = useMapContext();
+  const useLeaflet = provider !== 'mapbox' || !isMapboxAvailable || !mapboxLibAvailable;
   const mapThemeColors = getPlotThemeColors();
 
   // Mode
@@ -1557,7 +1558,7 @@ const QuickScoutPage = () => {
               ref={mapRef}
               initialViewState={viewport}
               mapboxAccessToken={mapboxToken}
-              mapStyle="mapbox://styles/mapbox/satellite-streets-v12"
+              mapStyle={getMapboxStyleUrl(mapboxStyle)}
               style={{ width: '100%', height: '100%' }}
               onMove={handleMapboxMove}
               onClick={(e) => {
