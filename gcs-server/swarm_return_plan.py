@@ -307,10 +307,11 @@ async def build_plan(deps, ids, *, reviewed=None, layout=None, landing_timing="i
         raise ObservationGap(leader, remaining)
     if not 0 <= observation_age_ms(row, "heartbeat_timestamp_ms") <= params.SMART_SWARM_HARD_STALE_TIMEOUT_SEC * 1000:
         raise ReturnProblem("telemetry_delayed", "flight data stale", leader)
+    # Jog ownership can arrive while the heartbeat still reports pre-move Hold.
+    if any(c["mission_type"] == Mission.PRECISION_MOVE.value and c["command_id"] == owner
+           and c.get("phase") != "terminal" and c.get("status") != "completed" for c in commands):
+        raise ReturnProblem("leader_moving", "Finishing movement.", leader)
     if mode_name(row) not in {"HOLD", "POSITION"}:
-        if any(c["mission_type"] == Mission.PRECISION_MOVE.value and c["command_id"] == owner
-               and c.get("phase") != "terminal" and c.get("status") != "completed" for c in commands):
-            raise ReturnProblem("leader_moving", "Finishing movement.", leader)
         raise ReturnProblem("mode_changed", "Check flight mode.", leader)
     if row.get("smart_swarm_active") is False:
         raise ReturnProblem("swarm_inactive", "Swarm is off.", leader)
