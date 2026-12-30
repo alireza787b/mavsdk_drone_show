@@ -26,6 +26,12 @@ NEW_NODE = "real:rehearsal-node-19"
 def _stage_software(source, destination):
     for name in ("functions", "gcs-server", "mds_logging", "src"):
         shutil.copytree(source / name, destination / name, ignore=shutil.ignore_patterns("__pycache__"))
+    # The current GCS and standalone dashboard share the public settings reader.
+    # Older release archives predate this dependency.
+    public_settings = source / "tools" / "dashboard_public_settings.py"
+    if public_settings.is_file():
+        (destination / "tools").mkdir()
+        shutil.copy2(public_settings, destination / "tools")
     return destination
 
 
