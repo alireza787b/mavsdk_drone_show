@@ -72,6 +72,7 @@ jest.mock('../contexts/MapContext', () => ({
   useMapContext: () => mockMapContextValue,
 }));
 
+jest.mock('../components/map/mapboxRuntime', () => ({ version: 'test' }));
 jest.mock('react-map-gl', () => {
   const React = require('react');
   const Map = React.forwardRef(({ children, onClick, onMove }, ref) => {

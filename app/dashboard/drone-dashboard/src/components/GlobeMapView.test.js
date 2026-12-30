@@ -17,6 +17,7 @@ const mockContainer = { clientWidth: 1200, clientHeight: 600 };
 const mockMapbox = { on: (name, fn) => mockEvents.set(name, fn), off: (name) => mockEvents.delete(name),
   fitBounds: jest.fn(), getCenter: () => ({ lat: 38, lng: 53 }), getZoom: () => 12, getBearing: () => 30, getPitch: () => 20,
   jumpTo: jest.fn(), zoomIn: jest.fn(), resize: jest.fn(), getMap: () => mockTerrainMap, getContainer: () => mockContainer };
+jest.mock('./map/mapboxRuntime', () => ({ version: 'test' }));
 jest.mock('react-map-gl', () => {
   const React = require('react');
   return {
@@ -181,5 +182,23 @@ test('responsive reflow fits a fleet until the operator changes the camera', () 
     view.unmount();
     mockContainer.clientWidth = 1200;
     global.ResizeObserver = previous;
+  }
+});
+
+test('terrain selected after style.load but before idle is applied when tiles finish', () => {
+  useMapContext.mockReturnValue({ provider: MAP_PROVIDERS.MAPTILER, isMapTilerAvailable: true, maptilerToken: 'test-maptiler-key' });
+  const busy = jest.spyOn(mockTerrainMap, 'isStyleLoaded').mockReturnValue(false);
+  try {
+    const view = render(<MemoryRouter><GlobeMapView drones={drones} /></MemoryRouter>);
+    fireEvent.click(screen.getByRole('button', { name: 'Layers' }));
+    fireEvent.click(screen.getByLabelText('3D terrain'));
+    const idle = mockTerrainMap.on.mock.calls.find(([event]) => event === 'idle')[1];
+    expect(mockTerrainMap.addSource).not.toHaveBeenCalled();
+    act(() => idle());
+    expect(mockTerrainMap.setTerrain).toHaveBeenCalledTimes(1);
+    view.unmount();
+    expect(mockTerrainMap.off).toHaveBeenCalledWith('idle', idle);
+  } finally {
+    busy.mockRestore();
   }
 });

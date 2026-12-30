@@ -1,8 +1,7 @@
 import React, { useEffect, useRef } from 'react';
-import mapboxgl from 'mapbox-gl';
+import mapboxgl from '../map/mapboxRuntime';
 import { Color, Matrix4 } from 'three';
 import { getMapboxStyleUrl } from '../../config/mapConfig';
-import 'mapbox-gl/dist/mapbox-gl.css';
 
 export const routeAltitudeMsl = (point) => point.alt_msl ?? point.altitude ?? point.alt;
 export const canRenderRoutes3D = (routes, token) => {

@@ -1,9 +1,9 @@
 import React from 'react';
 import { render } from '@testing-library/react';
-import mapboxgl from 'mapbox-gl';
+import mapboxgl from '../map/mapboxRuntime';
 import TrajectoryMap3D, { canRenderRoutes3D, createRouteLayer } from './TrajectoryMap3D';
 
-jest.mock('mapbox-gl', () => ({
+jest.mock('../map/mapboxRuntime', () => ({
   supported: jest.fn(() => true),
   MercatorCoordinate: { fromLngLat: jest.fn(([longitude, latitude], altitude) =>
     ({ x: longitude / 360, y: latitude / 180, z: altitude / 40000000 })) },

@@ -75,7 +75,7 @@ import '../styles/QuickScout.css';
 
 // Conditional Mapbox imports — only checks if npm package exists;
 // actual token/connectivity detection is handled by MapContext.
-let Map, Marker, Source, Layer;
+let mapboxRuntime, Map, Marker, Source, Layer;
 let mapboxLibAvailable = false;
 
 try {
@@ -84,7 +84,7 @@ try {
   Marker = rgl.Marker;
   Source = rgl.Source;
   Layer = rgl.Layer;
-  require('mapbox-gl/dist/mapbox-gl.css');
+  mapboxRuntime = require('../components/map/mapboxRuntime').default;
   mapboxLibAvailable = true;
 } catch (e) {
   console.warn('Mapbox not available:', e.message);
@@ -1557,6 +1557,7 @@ const QuickScoutPage = () => {
             <Map
               ref={mapRef}
               initialViewState={viewport}
+              mapLib={mapboxRuntime}
               mapboxAccessToken={mapboxToken}
               mapStyle={getMapboxStyleUrl(mapboxStyle)}
               style={{ width: '100%', height: '100%' }}

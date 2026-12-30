@@ -6,8 +6,7 @@ import { FleetAircraftMarker, FleetGuideMarker } from './FleetMapMarkers';
 function loadRenderer(maptiler) {
   try {
     if (maptiler) return require('./mapLibreRenderer');
-    require('mapbox-gl/dist/mapbox-gl.css');
-    return require('react-map-gl');
+    return { ...require('react-map-gl'), mapLib: require('./mapboxRuntime').default };
   } catch (_) {
     return null;
   }
@@ -15,10 +14,11 @@ function loadRenderer(maptiler) {
 
 const TERRAIN_SOURCE = 'mds-fleet-terrain';
 
-function useMapTerrain(map, enabled, maptiler, token, onTerrainFailure) {
+function useMapTerrain(map, enabled, maptiler, token, styleUrl, onTerrainFailure) {
   useEffect(() => {
     if (!map || !enabled) return undefined;
     function apply() {
+      map.off('idle', apply);
       try {
         if (!map.getSource(TERRAIN_SOURCE)) {
           map.addSource(TERRAIN_SOURCE, maptiler ? {
@@ -31,14 +31,17 @@ function useMapTerrain(map, enabled, maptiler, token, onTerrainFailure) {
     }
     map.on('style.load', apply);
     if (map.isStyleLoaded()) apply();
+    // style.load can precede this click while the initial source tiles are still loading.
+    else map.on('idle', apply);
     return () => {
       map.off('style.load', apply);
+      map.off('idle', apply);
       if (map.getStyle() && map.getSource(TERRAIN_SOURCE)) {
         if (map.getTerrain()?.source === TERRAIN_SOURCE) map.setTerrain(null);
         map.removeSource(TERRAIN_SOURCE);
       }
     };
-  }, [map, enabled, maptiler, token, onTerrainFailure]);
+  }, [map, enabled, maptiler, token, styleUrl, onTerrainFailure]);
 }
 
 export default function FleetVectorMap({ camera, provider, token, styleUrl, useTerrain, onFailure, onTerrainFailure, points,
@@ -53,7 +56,7 @@ export default function FleetVectorMap({ camera, provider, token, styleUrl, useT
   const tileFailures = useRef(0);
   const initial = useRef(vectorCamera(initialFleetCamera(camera.memory, camera.current)));
   useFleetMapCamera({ ...camera, map });
-  useMapTerrain(map?.getMap?.(), useTerrain, maptiler, token, onTerrainFailure);
+  useMapTerrain(map?.getMap?.(), useTerrain, maptiler, token, styleUrl, onTerrainFailure);
   useEffect(() => {
     if (previousStyle.current !== styleUrl) {
       previousStyle.current = styleUrl;
@@ -73,7 +76,7 @@ export default function FleetVectorMap({ camera, provider, token, styleUrl, useT
   // These are interactive telemetry overlays, not ground-level 3D objects.
   const markerProps = maptiler ? { opacityWhenCovered: '1' } : {};
   const providerProps = maptiler ? { mapLib: renderer.mapLib, attributionControl: { compact: false } }
-    : { mapboxAccessToken: token, projection: 'mercator' };
+    : { mapLib: renderer.mapLib, mapboxAccessToken: token, projection: 'mercator' };
   return <>
     <VectorMap {...providerProps} ref={setMap} initialViewState={initial.current} mapStyle={styleUrl}
       minZoom={1} maxZoom={MAP_MAX_ZOOM - 1} renderWorldCopies={false} onClick={event => {

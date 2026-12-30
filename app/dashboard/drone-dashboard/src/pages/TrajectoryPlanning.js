@@ -68,7 +68,7 @@ import { DocsLink, OperatorNotice, StatusBadge } from '../components/ui/Operator
 import '../styles/TrajectoryPlanning.css';
 
 // Conditional Mapbox imports with error handling
-let MapboxMap, MapboxSource, MapboxLayer, MapboxMarker;
+let mapboxRuntime, MapboxMap, MapboxSource, MapboxLayer, MapboxMarker;
 let mapboxAvailable = false;
 
 try {
@@ -78,7 +78,7 @@ try {
   MapboxLayer = mapboxComponents.Layer;
   MapboxMarker = mapboxComponents.Marker;
   
-  require('mapbox-gl/dist/mapbox-gl.css');
+  mapboxRuntime = require('../components/map/mapboxRuntime').default;
   mapboxAvailable = true;
 } catch {
   mapboxAvailable = false;
@@ -1619,6 +1619,7 @@ const TrajectoryPlanning = ({
               onLoad={() => { mapboxReadyRef.current = true; applyInitialMapboxView(); }}
               onMove={evt => { if (evt.originalEvent) markMapNavigated(); setViewState(evt.viewState); }}
               onClick={handleMapClick}
+              mapLib={mapboxRuntime}
               mapboxAccessToken={mapboxToken}
               className="trajectory-map-surface"
               mapStyle={getMapboxStyleUrl(mapboxStyle)}
