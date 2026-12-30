@@ -66,9 +66,9 @@ function recoveryProblem(error, targetIds, fallback, name) {
   };
 }
 
-function RecoveryActions({ problem, onRecover, disabled }) {
+function RecoveryActions({ problem, onRecover, disabled, waiting }) {
   return <>
-    <p role="alert">{problem.message}</p>
+    <p role={waiting ? 'status' : 'alert'}>{problem.message}</p>
     {onRecover && <div role="group" aria-label="Recovery actions">
       <button type="button" className="operator-button operator-button--ghost" disabled={disabled}
         onClick={() => onRecover('rtl')}>RTL</button>
@@ -158,6 +158,9 @@ function ReturnProgress({ name, job, stale, onCancel, busy, inScope, groundedIds
         {(terminalLabel || fallback) && exceptions.length > 0 && ` · Check ${exceptions.map(name).join(', ')}`}
         {!inScope && ` · ${ids.map(name).join(', ')}`}
       </span>
+      {finished && groundedIds && observedGround.length < ids.length && (
+        <small role="status">Live ground status · {observedGround.length}/{ids.length} confirmed</small>
+      )}
       {observedGround.length > 0 && !completed && (fallback || terminalLabel) && <span role="status">
         Grounded · {observedGround.length}/{ids.length} · {observedGround.map(name).join(', ')}
       </span>}
@@ -470,7 +473,7 @@ export default function SwarmReturnControl({
           <span>{!review.plan && review.targetIds.map(name).join(', ')}</span>
         </div>
         {!currentReview ? <p role="alert">Selection or formation changed. Review again.</p>
-          : review.problem ? <RecoveryActions problem={review.problem} onRecover={onRecovery && recover}
+          : review.problem ? <RecoveryActions problem={review.problem} waiting={review.waiting} onRecover={onRecovery && recover}
             disabled={disabled || active} />
             : review.plan ? <ReturnFootprint plan={review.plan} members={review.members} now={observedAt} onLayout={openReview}
               onTiming={review.plan.landing_timing ? value => openReview(review.plan.layout, undefined, value) : null} />

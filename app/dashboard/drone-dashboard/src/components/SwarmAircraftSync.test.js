@@ -40,7 +40,7 @@ test('saving a draft leaves station evidence intact, Apply invalidates the old r
   expect(badge('Synced')).toBeVisible();
   expect(screen.getByText('Station settings synced · 1/1')).toBeVisible();
   utils.rerender(view('B'));
-  expect(screen.getByText('Settings pending · 0/1')).toBeVisible();
+  expect(screen.getByText('Settings · 0/1 confirmed · Waiting for aircraft')).toBeVisible();
   fireEvent.click(badge('Pending'));
   expect(screen.getByText(/Draft changes are excluded/)).toBeVisible();
   resyncFleetConfigurationResponse.mockResolvedValue({ data: { results: [{ hw_id: '2', detail: 'Waiting for aircraft.' }] } });

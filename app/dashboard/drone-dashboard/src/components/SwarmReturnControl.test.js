@@ -473,7 +473,7 @@ test('finishing Jog refreshes the same review without sending Return', async () 
   } } } });
   render(<SwarmReturnControl {...props} onRecovery={jest.fn()} />);
   fireEvent.click(screen.getByRole('button', { name: 'Swarm Return' }));
-  expect(await screen.findByText(/Finishing movement/)).toBeVisible();
+  expect(await screen.findByText(/Finishing movement/)).toHaveAttribute('role', 'status');
   expect(screen.getByRole('button', { name: 'Land here' })).toBeEnabled();
   expect(await screen.findByRole('button', { name: 'Start Swarm Return' }, { timeout: 3500 })).toBeEnabled();
   expect(postGcsResource.mock.calls.map(([url]) => url)).toEqual([route + '/preview', route + '/preview']);
@@ -490,7 +490,10 @@ test('a late disarm heartbeat keeps the completed receipt until the next takeoff
   fireEvent.click(start);
   const progress = await screen.findByRole('region', { name: 'Swarm Return progress' });
   expect(progress).toHaveAttribute('data-landed', 'true');
-  view.rerender(<SwarmReturnControl {...props} members={members.map(m => ({ ...m, armed: false }))} />);
+  view.rerender(<SwarmReturnControl {...props} members={members} groundedIds={['1', '2']} />);
+  expect(screen.getByText('Live ground status · 2/3 confirmed')).toBeVisible();
+  view.rerender(<SwarmReturnControl {...props} groundedIds={ids} members={members.map(m => ({ ...m, armed: false }))} />);
+  expect(screen.queryByText(/Live ground status/)).toBeNull();
   expect(progress).toBeVisible();
   view.rerender(<SwarmReturnControl {...props} members={members.map(m => ({ ...m, landed_state: 3 }))} />);
   expect(progress).not.toBeInTheDocument();

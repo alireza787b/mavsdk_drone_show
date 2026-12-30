@@ -47,6 +47,15 @@ beforeEach(() => {
   provide([]);
 });
 
+test('Activity keeps the page in place and releases the scroll lock when closed', () => {
+  renderPanel();
+  const before = document.body.style.overflow;
+  openActivity();
+  expect(document.body.style.overflow).toBe('hidden');
+  fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+  expect(document.body.style.overflow).toBe(before);
+});
+
 test('an open receipt keeps its details and keyboard focus when its stage changes', () => {
   provide([snapshot()]);
   const view = renderPanel();

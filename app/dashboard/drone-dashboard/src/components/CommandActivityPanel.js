@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import PropTypes from 'prop-types';
 import { Link, useLocation } from 'react-router-dom';
 import { FiActivity, FiChevronDown, FiX } from 'react-icons/fi';
+import useDialogScrollLock from '../hooks/useDialogScrollLock';
 import useObservationClock from '../hooks/useObservationClock';
 
 import { useCommandActivity } from '../contexts/CommandActivityContext';
@@ -88,6 +89,7 @@ export default function CommandActivityPanel({ className = '', open, onToggle })
   const panelId = useId();
   const [localOpen, setLocalOpen] = useState(false);
   const expanded = open ?? localOpen;
+  useDialogScrollLock(expanded);
   const [history, setHistory] = useState(false);
   const [limit, setLimit] = useState(MAX_COMMANDS);
   const [selectedId, setSelectedId] = useState(null);
