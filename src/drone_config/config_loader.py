@@ -11,14 +11,14 @@ This module provides stateless methods for:
 - Loading trajectory-based drone positions
 """
 
-import csv
-import math
 import logging
 import os
+from pathlib import Path
 from typing import Dict, Optional, Any
 
 import requests
 
+from src.coordinate_utils import _candidate_base_dirs, read_trajectory_start
 from src.params import Params
 from src.settings.identity import resolve_hw_id
 
@@ -189,42 +189,29 @@ class ConfigLoader:
                 pos_id = int(entry['pos_id'])
 
                 # Get position from trajectory CSV (single source of truth)
-                base_dir = 'shapes_sitl' if Params.sim_mode else 'shapes'
-
-                # Navigate from src/drone_config/ to project root
-                project_root = os.path.dirname(os.path.dirname(os.path.dirname(__file__)))
-                trajectory_file = os.path.join(
-                    project_root,
-                    base_dir,
-                    'swarm',
-                    'processed',
-                    f"Drone {pos_id}.csv"
-                )
+                shapes_dir = 'shapes_sitl' if Params.sim_mode else 'shapes'
+                relative = Path(shapes_dir) / 'swarm' / 'processed' / f"Drone {pos_id}.csv"
+                trajectory_file = None
+                for root in _candidate_base_dirs():
+                    candidate = root / relative
+                    if candidate.exists():
+                        trajectory_file = candidate
+                        break
 
                 try:
-                    if os.path.exists(trajectory_file):
-                        with open(trajectory_file, 'r') as traj_f:
-                            traj_reader = csv.DictReader(traj_f)  # Trajectory stays CSV!
-                            first_waypoint = next(traj_reader, None)
-                            if first_waypoint:
-                                x = float(first_waypoint.get('px', 0))  # North
-                                y = float(first_waypoint.get('py', 0))  # East
-                                if not (math.isfinite(x) and math.isfinite(y)):
-                                    logger.warning(
-                                        "Non-finite first waypoint for pos_id=%s (px=%r, py=%r); using 0,0",
-                                        pos_id,
-                                        first_waypoint.get('px', 0),
-                                        first_waypoint.get('py', 0),
-                                    )
-                                    all_configs[pos_id] = {'x': 0.0, 'y': 0.0}
-                                else:
-                                    all_configs[pos_id] = {'x': x, 'y': y}
-                            else:
-                                logger.warning(f"Trajectory file empty for pos_id={pos_id}")
-                                all_configs[pos_id] = {'x': 0, 'y': 0}
-                    else:
-                        logger.warning(f"Trajectory file not found for pos_id={pos_id}: {trajectory_file}")
+                    if trajectory_file is None:
+                        logger.warning("Trajectory file not found for pos_id=%s: %s", pos_id, relative)
                         all_configs[pos_id] = {'x': 0, 'y': 0}
+                        continue
+                    north, east = read_trajectory_start(trajectory_file)
+                    if north is None or east is None:
+                        logger.warning(
+                            "Invalid first waypoint for pos_id=%s in %s; not treating it as (0, 0)",
+                            pos_id,
+                            trajectory_file,
+                        )
+                        continue
+                    all_configs[pos_id] = {'x': north, 'y': east}
                 except Exception as e:
                     logger.error(f"Error reading trajectory for pos_id={pos_id}: {e}")
                     all_configs[pos_id] = {'x': 0, 'y': 0}
