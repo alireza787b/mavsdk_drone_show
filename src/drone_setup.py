@@ -36,6 +36,7 @@ from src.control_release_protocol import (
     CONTROL_RELEASE_COMMAND_ENV, CONTROL_RELEASE_FD_ENV, CONTROL_RELEASE_OWNER_ENV,
     MAX_CONTROL_RELEASE_BYTES, ControlReleaseResult, decode_control_release,
 )
+from src.coordinated_takeoff_contract import GROUP_TAKEOFF_MODES
 from src.command_execution_contract import (
     DroneExecutionOutcome,
     format_superseded_execution_error,
@@ -1200,7 +1201,7 @@ class DroneSetup:
                     )
                     if mission_type == Mission.TAKE_OFF.value and getattr(self.drone_config, "takeoff_mode", None) == "independent":
                         child_env[INDEPENDENT_TAKEOFF_ENV] = "1"
-                    if mission_type == Mission.TAKE_OFF.value and getattr(self.drone_config, "takeoff_mode", None) == "coordinated":
+                    if mission_type == Mission.TAKE_OFF.value and getattr(self.drone_config, "takeoff_mode", None) in GROUP_TAKEOFF_MODES:
                         capability = self._get_command_report_capability(command_id)
                         if not command_id or not capability:
                             raise ValueError("Coordinated Takeoff requires command-bound callback authority")
@@ -1209,7 +1210,7 @@ class DroneSetup:
                             raise ValueError("Coordinated Takeoff requires a configured GCS callback")
                         takeoff_context = tempfile.TemporaryFile(mode="w+")
                         json.dump({"command_id": command_id, "hw_id": str(self.drone_config.hw_id),
-                            "url": url, "capability": capability}, takeoff_context)
+                            "url": url, "capability": capability, "takeoff_mode": self.drone_config.takeoff_mode}, takeoff_context)
                         takeoff_context.flush()
                         takeoff_context.seek(0)
                         child_env[TAKEOFF_CONTEXT_FD_ENV] = str(takeoff_context.fileno())

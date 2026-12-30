@@ -59,3 +59,19 @@ def test_arrival_tolerance_does_not_gate_advisory_landing_spacing():
     snapshot = resolve_gcs_settings(SimpleNamespace(), preset["entries"])
     assert snapshot.params.SWARM_RETURN_PAD_RADIUS_M == 2
     assert snapshot.params.SWARM_RETURN_MIN_HORIZONTAL_CLEARANCE_M == 3
+
+
+def test_timing_preferences_are_independent_portable_and_keep_legacy_defaults():
+    defaults = resolve_gcs_settings(SimpleNamespace(), {}).params
+    assert (defaults.TAKEOFF_TIMING, defaults.LANDING_TIMING) == ("coordinated", "independent")
+    assert defaults.SWARM_RETURN_RECOVERY_SEC == 20
+    entries = {"MDS_TAKEOFF_TIMING": "best_effort", "MDS_LANDING_TIMING": "independent",
+               "MDS_SWARM_RETURN_RECOVERY_SEC": "35"}
+    preset = validate_settings_preset({**empty_settings_preset("gcs"), "entries": entries})
+    params = resolve_gcs_settings(SimpleNamespace(), preset["entries"]).params
+    assert params.TAKEOFF_TIMING == "best_effort"
+    assert params.LANDING_TIMING == "independent"
+    assert params.SWARM_RETURN_RECOVERY_SEC == 35
+    for invalid in [{"MDS_LANDING_TIMING": "coordinated"}, {"MDS_SWARM_RETURN_RECOVERY_SEC": 0}]:
+        with pytest.raises(ValueError):
+            validate_settings_preset({**empty_settings_preset("gcs"), "entries": invalid})

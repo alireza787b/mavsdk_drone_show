@@ -1656,7 +1656,8 @@ async def control_loop(drone: System):
                 now = time.monotonic()
                 if not _swarm_reentry_allowed():
                     return False
-                if slot is not getattr(RUNTIME_SESSION, "return_slot", None):
+                if (slot is not getattr(RUNTIME_SESSION, "return_slot", None)
+                        or getattr(RUNTIME_SESSION, "return_landing_id", None)):
                     return False
                 if slot and not slot.current(OWN_STATE, now, FORMATION_CONFIG_VERSION, LEADER_HW_ID, Params):
                     RUNTIME_SESSION.return_slot = None
@@ -1815,6 +1816,14 @@ async def control_loop(drone: System):
                 await execute_failsafe(drone, reason='leader ended ordinary following')
                 RUNTIME_PHASE, RUNTIME_DETAIL = 'review_required', source_activity.reason
                 return
+            if getattr(RUNTIME_SESSION, "return_landing_id", None):
+                # Stop vertical tracking too while the parent's Land is in transit.
+                if offboard_active:
+                    RUNTIME_PHASE, RUNTIME_DETAIL = "acquiring", "Braking for Swarm Return Land"
+                    await send_decision(controller.suspend(dt_s=dt, reason=RUNTIME_DETAIL))
+                await wait_tick()
+                continue
+
             if not offboard_active:
                 if not await ensure_offboard_active_for_follower(
                     drone,

@@ -609,6 +609,7 @@ class DroneTelemetry(BaseModel):
     follow_mode: Any = Field(..., description="Current follow mode value")
     link_observation: OptionalSwarmLinkObservation = None
     smart_swarm_active: Optional[bool] = None
+    swarm_land_timing_supported: Optional[bool] = None
     smart_swarm_rejoin: Optional[Dict[str, Any]] = None
     launch_reference: Optional[Dict[str, Any]] = None
     attitude_timestamp_ms: int = 0
@@ -2426,6 +2427,8 @@ class RuntimeStatusResponse(BaseModel):
     git_ssh_key_file_readable: bool = Field(..., description="Whether the configured SSH private key path is readable")
     git_auth_health: RuntimeGitAuthHealthResponse = Field(..., description="Resolved runtime git auth health posture")
     repo_sync_status: RuntimeRepoSyncStatusResponse = Field(..., description="Resolved GCS repo sync/update posture")
+    takeoff_timing: Literal["coordinated", "independent", "best_effort"] = "coordinated"
+    landing_timing: Literal["independent", "best_effort"] = "independent"
     fleet_defaults: RuntimeFleetDefaultsResponse = Field(..., description="Git-tracked defaults for future node bootstraps")
     mavlink_runtime: RuntimeMavlinkRuntimeResponse = Field(..., description="Resolved local managed mavlink-anywhere runtime status")
     connectivity_runtime: RuntimeConnectivityRuntimeResponse = Field(..., description="Resolved local connectivity backend runtime status")
@@ -2703,6 +2706,8 @@ class CommandStatusResponse(BaseModel):
     mission_type: int = Field(..., description="Mission type code")
     mission_name: str = Field(..., description="Human-readable mission name")
     target_drones: List[str] = Field(..., description="Target drone hardware IDs")
+    completed_swarm_return_id: Optional[str] = Field(None,
+        description="Confirmed Swarm Return following a mix of completed and superseded controllers")
     superseded_by: Dict[str, str] = Field(default_factory=dict,
         description="Per-aircraft newer GCS command intent; does not establish delivery or native handover")
     params: Dict[str, Any] = Field(default_factory=dict, description="Command parameters")

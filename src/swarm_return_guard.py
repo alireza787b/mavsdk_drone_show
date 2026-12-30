@@ -11,6 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from pyproj import Geod
 
 from src.px4_flight_modes import canonical_px4_mode_name, describe_px4_custom_mode
+from src.swarm_return_timing import LandTimingHint
 
 _WGS84 = Geod(ellps="WGS84")
 
@@ -21,6 +22,7 @@ class ReturnGuard(BaseModel):
     expected_control_command_id: str = Field(min_length=1)
     expected_mode: Literal["HOLD", "POSITION", "OFFBOARD"]
     expires_at_ms: int = Field(gt=0)
+    land_timing: LandTimingHint | None = None
     latitude: float | None = Field(default=None, ge=-90, le=90)
     longitude: float | None = Field(default=None, ge=-180, le=180)
     radius_m: float | None = Field(default=None, gt=0)
@@ -32,6 +34,8 @@ class ReturnGuard(BaseModel):
 
     @model_validator(mode="after")
     def require_phase_evidence(self):
+        if self.land_timing is not None and self.formation_phase != "land":
+            raise ValueError("Landing timing requires a formation Land step")
         if self.formation_phase and (self.initial_hold or self.fallback):
             raise ValueError("Formation steps cannot also be hold or fallback steps")
         if self.formation_phase != "land" and any(

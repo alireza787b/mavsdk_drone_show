@@ -73,6 +73,7 @@ from src.live_armability_contract import LiveArmabilityTrustEnvelope
 from src.async_stream_utils import managed_async_stream
 from src.latest_state_publisher import LatestStatePublisher, SubscriberLimitExceeded
 from src.px4_flight_modes import decode_px4_custom_mode, PX4_MAIN_MODE_AUTO, PX4_TAKEOFF_CUSTOM_MODE
+from src.coordinated_takeoff_contract import GROUP_TAKEOFF_MODES
 from src.command_execution_contract import (
     DroneExecutionOutcome,
     format_pending_superseded_execution_error,
@@ -118,6 +119,7 @@ from src.swarm_observation import install_observation_route
 from src.constants import NetworkDefaults
 from src.coordinate_utils import latlon_to_ne, get_expected_position_from_trajectory
 from src.command_contract import DroneCommandRequest
+from src.swarm_return_timing import local_land_deadline
 from src.software_source import checkout_state, git_read, repository_identity
 from src.command_admission import (
     AirborneAdmissionStatus,
@@ -275,6 +277,7 @@ class DroneStateResponse(BaseModel):
     smart_swarm_start_admission: Optional[SmartSwarmStartAdmission] = None
     smart_swarm_reference_admission: Optional[SmartSwarmStartAdmission] = None
     smart_swarm_active: Optional[bool] = None
+    swarm_land_timing_supported: bool = True
     smart_swarm_rejoin: Optional[Dict[str, Any]] = None
     link_observation: OptionalSwarmLinkObservation = None
     launch_reference: Optional[Dict[str, Any]] = None
@@ -496,12 +499,14 @@ class _LaunchCommitAdmission:
     error_detail: Optional[str] = None
     readiness_valid_until_monotonic: Optional[float] = None
     preparation_epoch: Optional[int] = None
+    land_deadline_monotonic_ms: Optional[int] = None
 
 
 class LiveArmabilityResponse(LiveArmabilityTrustEnvelope):
     """Full node response extending the shared trust-bearing envelope."""
 
     coordinated_takeoff_supported: bool = True
+    best_effort_takeoff_supported: bool = True
     blockers: List[str] = Field(default_factory=list)
     armable: bool = False
     global_position_ok: bool = False
@@ -2204,7 +2209,7 @@ class DroneAPIServer:
             )
 
         command_data = command.model_dump(mode="json", exclude_none=True)
-        if command_data.get("takeoff_mode") == "coordinated" and not command_data.get("command_report_capability"):
+        if command_data.get("takeoff_mode") in GROUP_TAKEOFF_MODES and not command_data.get("command_report_capability"):
             return _LaunchCommitAdmission(command=command, launch_required=True, authorized=False,
                 error_code=CommandErrorCode.INVALID_FORMAT.value,
                 error_detail="Coordinated Takeoff requires command-bound callback authority")
@@ -2714,6 +2719,7 @@ class DroneAPIServer:
             return LaunchPreparationResponse(
                 status="prepared",
                 coordinated_takeoff_supported=True,
+                best_effort_takeoff_supported=command.takeoff_mode == "best_effort",
                 command_id=command_id,
                 target_hw_id=local_hw_id,
                 mission_type=command.mission_type,
@@ -2739,10 +2745,15 @@ class DroneAPIServer:
                 yield _LaunchCommitAdmission(command, launch_required=False, authorized=False, lookup_only=True)
                 return
             try:
-                admission = await self._evaluate_launch_commit_admission(command, launch_preparation_token)
                 guard = (command.swarm_return_guards or {}).get(str(self.drone_config.hw_id))
+                # Anchor the hint before local admission, mode settlement and lock
+                # contention. These consume the window without shifting its end.
+                deadline = local_land_deadline(guard.land_timing) if guard and guard.land_timing else None
+                admission = await self._evaluate_launch_commit_admission(command, launch_preparation_token)
                 if guard and admission.authorized and not admission.existing_record_seen and not admission.lookup_only:
                     from src.swarm_return_guard import settle_follower_land_guard
+                    if deadline is not None:
+                        admission = replace(admission, land_deadline_monotonic_ms=deadline)
                     await settle_follower_land_guard(
                         guard, str(self.drone_config.hw_id), self.drone_communicator.get_drone_state,
                         self._return_guard_processes,
@@ -3182,6 +3193,10 @@ class DroneAPIServer:
                         "command_id": command_id, "hw_id": str(hw_id),
                         "guard": return_guard.model_dump(),
                     } if return_guard else None)
+                    if return_guard and return_guard.land_timing is not None:
+                        self.drone_config.swarm_return_step["land_deadline_monotonic_ms"] = (
+                            admission.land_deadline_monotonic_ms
+                        )
                 if mission_type in {
                     Mission.NONE.value, Mission.HOLD.value, Mission.LAND.value,
                     Mission.RETURN_RTL.value, Mission.KILL_TERMINATE.value,

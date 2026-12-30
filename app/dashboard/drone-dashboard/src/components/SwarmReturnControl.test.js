@@ -1,3 +1,4 @@
+import { FlightTimingContext } from '../contexts/FlightTimingContext';
 import React from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import SwarmReturnControl from './SwarmReturnControl';
@@ -493,4 +494,24 @@ test('a late disarm heartbeat keeps the completed receipt until the next takeoff
   expect(progress).toBeVisible();
   view.rerender(<SwarmReturnControl {...props} members={members.map(m => ({ ...m, landed_state: 3 }))} />);
   expect(progress).not.toBeInTheDocument();
+});
+
+test('landing timing changes require a matching new preview with the original recipients', async () => {
+  postGcsResource.mockImplementation((path, payload) => Promise.resolve({ data: path.endsWith('/preview')
+    ? { ...plan, plan_id: payload.landing_timing, layout: 'captured', landing_timing: payload.landing_timing, recovery_sec: 35 }
+    : { ...operation, idempotency_key: payload.idempotency_key, plan_id: payload.plan_id } }));
+  render(<FlightTimingContext.Provider value={{ landing_timing: 'best_effort' }}>
+    <SwarmReturnControl {...props} />
+  </FlightTimingContext.Provider>);
+  const { dialog } = await review();
+  expect(dialog.getByText(/35 s then land/)).toBeVisible();
+  const select = dialog.getByRole('combobox', { name: 'Landing timing' });
+  expect(select).toHaveValue('best_effort');
+  fireEvent.change(select, { target: { value: 'independent' } });
+  expect(await dialog.findByRole('combobox', { name: 'Landing timing' })).toHaveValue('independent');
+  expect(postGcsResource).toHaveBeenLastCalledWith(route + '/preview',
+    { target_drone_ids: ids, layout: 'captured', landing_timing: 'independent' }, expect.anything());
+  fireEvent.click(dialog.getByRole('button', { name: 'Start Swarm Return' }));
+  await waitFor(() => expect(postGcsResource).toHaveBeenLastCalledWith(route,
+    { target_drone_ids: ids, plan_id: 'independent', idempotency_key: expect.any(String) }, expect.anything()));
 });

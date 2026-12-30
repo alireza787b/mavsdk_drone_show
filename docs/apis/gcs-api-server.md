@@ -326,7 +326,7 @@ never resume pending dispatches. See [operator semantics](../features/smart-swar
 
 ### Swarm Return
 
-- `POST /api/v1/swarm/runtime/swarm-return/preview` reviews ordered `target_drone_ids` for two to four aircraft in a saved cluster including its active leader. The response includes `plan_id`, `leader_hw_id`, `cluster_id`, `revision`, `destination` (`formation_at_leader_launch`), `leader_destination` (latitude, longitude and source `launch_reference`), `phases`, `omitted_follower_ids` and `advisories`. An unavailable maneuver returns 409 with a reason.
+- `POST /api/v1/swarm/runtime/swarm-return/preview` reviews ordered `target_drone_ids` for two or more aircraft in a saved cluster including its active leader. The response includes `plan_id`, `leader_hw_id`, `cluster_id`, `revision`, `destination` (`formation_at_leader_launch`), `leader_destination` (latitude, longitude and source `launch_reference`), `phases`, `omitted_follower_ids` and `advisories`. An unavailable maneuver returns 409 with a reason.
 - `POST /api/v1/swarm/runtime/swarm-return` starts the reviewed plan (202). Send the same ordered `target_drone_ids`, `plan_id` and an `idempotency_key`. The GCS checks the plan again before starting. An expired review, changed selection or incompatible reuse of a key returns 409.
 - `GET /api/v1/swarm/runtime/swarm-return` returns the latest operation or `null`. Use `?idempotency_key=…` for a specific receipt or append `/{return_id}` for status by operation ID. A missing requested receipt returns 404.
 - `POST /api/v1/swarm/runtime/swarm-return/{return_id}/cancel` cancels remaining steps without invoking fallback. Issued commands continue.
@@ -335,7 +335,22 @@ never resume pending dispatches. See [operator semantics](../features/smart-swar
 Preview accepts an optional `layout` of `captured` or `current`. The default is
 `captured` when one applied ground capture covers the selected formation.
 Otherwise it is `current`. An explicit unavailable capture returns 409. Start
-uses the reviewed `plan_id`. Changing the layout requires another preview.
+uses the reviewed `plan_id`. Changing the layout or timing requires another preview.
+
+Preview accepts `landing_timing` of `independent` (default) or `best_effort`.
+Receipts preserve this choice, `land_lead_ms` and `land_max_wait_ms`. Only a
+settled formation with compatible aircraft, current flight identities, fresh
+clock evidence and enough guard time can receive a shared `land_target_at_ms`.
+The station immediately submits one guarded Land command to the reviewed
+recipients. No aircraft waits for other acknowledgments. Land now and recovery expiry skip timing.
+
+`landing_timing_results` maps aircraft IDs to `status` of `independent`,
+`on_time` or `late`, with a `reason` when timing was skipped. For a timed
+command, the aircraft's terminal report supplies `target_at_ms`, `ready_at_ms`
+after SDK discovery and initial control verification, and `invoked_at_ms` for
+the native Land call. More than 200 ms after the target counts as `late`.
+A missing result means timing is unknown. Timing alone cannot establish
+PX4 acceptance, touchdown or disarm.
 
 Preview and operation receipts include `layout`, `captured_available`, known
 `flight_ids` by aircraft, and `slots` in recipient order. Each slot contains
@@ -365,7 +380,8 @@ drift and vertical velocity separately. `waiting_reasons` reports `settling`,
 or `separation` by aircraft. A `guidance_unavailable` advisory and wait reason
 identify selected followers whose sessions cannot confirm fixed targets.
 The warning adds no wait or recipients. If recovery is needed, `rejoining` uses one
-20-second deadline. `land_reason` records `settled`, `deadline` or `land_now`.
+deadline from `recovery_sec` (default 20 seconds). `land_reason` records
+`settled`, `deadline` or `land_now`.
 `land_requested_at_ms` records the station decision. The aircraft independently
 admit and execute native Land (101) in place. Check each outcome. Touchdown
 location and timing can differ.

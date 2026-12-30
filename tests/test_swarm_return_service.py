@@ -222,7 +222,7 @@ def make_service(tmp_path, monkeypatch, *, transfer=False):
     monkeypatch.setattr(module, "submit_tracked_command", dispatch)
     monkeypatch.setattr(module, "POLL_SEC", 0.005)
     monkeypatch.setattr(module, "SETTLE_SECONDS", .001)
-    monkeypatch.setattr(module, "REJOIN_SECONDS", .03)
+    params.SWARM_RETURN_RECOVERY_SEC = .03
     service = deps.swarm_return_service = SwarmReturnService(deps)
     return service, calls, rows, ids, freshen
 
@@ -712,7 +712,7 @@ async def test_interrupted_move_never_splits_group_into_individual_rtl(tmp_path,
 @pytest.mark.parametrize("event", ["timeout", "land", "recover", "hold", "takeover"])
 async def test_fixed_rejoin_window_and_override(tmp_path, monkeypatch, event):
     service, calls, rows, ids, freshen = make_service(tmp_path, monkeypatch)
-    monkeypatch.setattr(module, "REJOIN_SECONDS", .15)
+    service.params.SWARM_RETURN_RECOVERY_SEC = .15
     rows["3"]["flight_mode"] = "HOLD"
     job = await service.start(await request(service, ids))
     rid = job["return_id"]
@@ -1139,7 +1139,7 @@ async def test_return_marks_unconfirmed_followers_only(tmp_path, monkeypatch, mo
 async def test_unsettled_leader_uses_one_warning_deadline_after_verified_arrival(tmp_path, monkeypatch, event):
     service, calls, rows, ids, freshen = make_service(tmp_path, monkeypatch)
     monkeypatch.setattr(module, "SETTLE_WARNING_SECONDS", .02)
-    monkeypatch.setattr(module, "REJOIN_SECONDS", .12)
+    service.params.SWARM_RETURN_RECOVERY_SEC = .12
     rows["1"].update(position_lat=47.0, velocity_north=.18)
     job = await service.start(await request(service, ids))
     async with asyncio.timeout(2):
@@ -1179,7 +1179,8 @@ async def test_override_at_countdown_expiry_preempts_land(tmp_path, monkeypatch)
 
     async def final_check(plan):
         waiting = await check_followers(plan)
-        if "rejoin_until" in plan and time.monotonic() >= plan["rejoin_until"]:
+        if "rejoin_until" in plan:
+            await asyncio.sleep(max(0, plan["rejoin_until"] - time.monotonic()))
             expiry.set()
             await asyncio.Future()  # Hold supersedes the pending final status lookup.
         return waiting
@@ -1248,3 +1249,52 @@ async def test_return_progress_does_not_infer_follower_tracking_from_the_plan(tm
     assert observed["aircraft_states"] == {"1": "approaching", "2": "holding", "3": "unconfirmed"}
     assert job["aircraft_states"]["2"] == "following"
     assert not calls
+
+
+@pytest.mark.asyncio
+async def test_ground_contact_does_not_confirm_disarm_or_survive_missing_heartbeat(tmp_path, monkeypatch):
+    service, _, rows, ids, freshen = make_service(tmp_path, monkeypatch)
+    tracker = service.deps.get_command_tracker()
+    tracker.get_return_results = AsyncMock(return_value={})
+    job = dict(target_drone_ids=ids, aircraft_states=dict.fromkeys(ids, "land_requested"), landed_hw_ids=[])
+    command = dict(target_drone_ids=ids, command_id="land")
+    rows["1"].update(last_control_command_id="land", flight_mode="LAND", landed_state=1)
+    rows["2"].update(last_control_command_id="land", flight_mode="LAND")
+    freshen()
+    await service._landing_reports(job, command)
+    assert job["aircraft_states"] == {"1": "grounded", "2": "landing", "3": "land_requested"}
+    assert not job["landed_hw_ids"]
+    rows["1"]["heartbeat_timestamp_ms"] = 0
+    await service._landing_reports(job, command)
+    assert job["aircraft_states"]["1"] == "unconfirmed"
+    tracker.get_return_results.return_value = {"1": "landed"}
+    await service._landing_reports(job, command)
+    assert job["landed_hw_ids"] == ["1"]
+
+
+@pytest.mark.asyncio
+async def test_return_uses_all_reviewed_members_in_larger_group(tmp_path, monkeypatch):
+    service, calls, rows, _, freshen = make_service(tmp_path, monkeypatch)
+    ids = scout(service)
+    ids.append("5")
+    rows["5"] = dict(rows["1"], hw_id=5, position_lat=47.0 - 12 / 111170,
+                     launch_reference=dict(rows["1"]["launch_reference"], hw_id=5, system_id=5,
+                                           flight_id="flight5", latitude=47.0 - 15 / 111170))
+    assignments = service.deps.load_swarm()
+    assignments.append(dict(hw_id="5", follow="4", offset_x=-15, offset_y=0, frame="body"))
+    active = service.deps.get_command_tracker().get_control_relevant_commands.return_value[0]
+    reports = active["swarm_runtime"]["nodes"]
+    reports["5"] = reports["1"].copy()
+    active["params"]["smart_swarm"]["revision"] = revision = topology_revision(assignments)
+    for report in reports.values():
+        report.update(revision=revision)
+    freshen()
+    job = await service.start(await request(service, ids))
+    while not service.task.done():
+        freshen()
+        await asyncio.sleep(.002)
+    await service.task
+    final = service.get(job["return_id"])
+    assert final["state"] == "completed", final
+    assert calls[-1].target_drone_ids == ids
+    assert list(calls[-1].swarm_return_guards) == ids

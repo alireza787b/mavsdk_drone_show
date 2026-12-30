@@ -120,9 +120,10 @@ class SwarmSessionRuntime:
                             self.return_slot = None
                         self.logger.debug("Return target unavailable (%s)", type(exc).__name__)
                 elif sent > self._return_report_sent:
-                    if (self.return_alignment_id and result.get("engage") and not result.get("abort")
-                            and result.get("return_landing_id") == self.return_alignment_id):
-                        self.return_landing_id = self.return_alignment_id
+                    landing = result.get("return_landing_id")
+                    if (landing and result.get("engage") and not result.get("abort")
+                            and self.return_alignment_id in (None, landing)):
+                        self.return_landing_id = landing
                     self.return_slot = None
             self.observe_return(result, sent)
             if self.last_report_error:

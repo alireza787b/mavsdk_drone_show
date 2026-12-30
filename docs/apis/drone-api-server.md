@@ -102,9 +102,23 @@ deadband. The existing controller retains vertical tracking, yaw, motion limits
 and source-loss behavior. Once alignment starts, an expired or withdrawn
 target or an implausible local jump causes horizontal braking until a fresh
 slot arrives. A matching `return_landing_id` ends correction for that Return.
-The controller continues braking through a delayed Land handoff.
+A selected follower receiving the landing hint brakes on all axes through
+the handoff, including a follower without a fixed slot.
 
-Follower Land in Managed Return keeps the original wire payload and idempotency
+The aircraft state advertises `swarm_land_timing_supported`. For an opted-in
+settled Return the guarded Land can carry `land_timing` with `issued_at_ms`,
+`target_at_ms` and `max_wait_ms`. At receipt the node converts the target to a
+local monotonic deadline. Local admission and controller release consume that
+window. Duplicate receipts cannot renew it. After SDK discovery the aircraft can
+wait in Hold or Position for up to `max_wait_ms` (hard limit 3 seconds).
+The node rechecks the installed command, original flight, mode and expiry
+immediately before Land. After a wait the mode must still match the initial
+SDK observation on a fresh local PX4 heartbeat. This check uses the running
+companion stream. A transit or clock discrepancy over 200 ms, a target
+outside the allowed wait or a missed window skips the wait. The result reports
+the invocation in `final_vehicle_state.landing_timing`. Direct Land has no wait.
+
+Without the hint, Managed Return keeps the original wire payload and idempotency
 hash. The node binds a separate local execution guard to the current supervised
 Smart Swarm controller. Its existing per-Start anonymous reentry context carries
 a child-owned mode observation, bound to process, aircraft, follow identity and

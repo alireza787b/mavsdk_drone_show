@@ -9,6 +9,7 @@ from typing import Dict, Any, List, Optional, Tuple
 from pathlib import Path
 from functions.data_utils import safe_float, safe_get, safe_int
 from mds_logging import get_logger
+from src.coordinated_takeoff_contract import GROUP_TAKEOFF_MODES
 from src.command_contract import GroundTestSafetyAcknowledgement, PrecisionMoveRequest
 from src.software_approval import SoftwareApproval
 from src.command_installation import (
@@ -524,8 +525,8 @@ class DroneCommunicator:
 
             if mission == Mission.TAKE_OFF.value:
                 takeoff_mode = command_data.get("takeoff_mode")
-                if takeoff_mode not in (None, "coordinated", "independent"):
-                    raise ValueError("takeoff_mode must be coordinated or independent")
+                if takeoff_mode not in (None, *GROUP_TAKEOFF_MODES, "independent"):
+                    raise ValueError("takeoff_mode must be coordinated, best_effort or independent")
                 updates.append(("takeoff_mode", takeoff_mode))
                 assigned_altitude = float(
                     command_data.get("takeoff_altitude", self.params.default_takeoff_alt)

@@ -127,7 +127,11 @@ async def test_land_checks_fresh_px4_mode_after_release_instead_of_cached_heartb
             await runner.verify_return_step(step, releasing=True, drone=object())
 
 
-def test_api_keeps_wire_identity_and_installs_the_locally_admitted_mode(test_client, mock_drone_config, mock_drone_communicator):
+@pytest.mark.parametrize("transit_ms", [None, 40, 350])
+def test_api_keeps_wire_identity_and_installs_the_locally_admitted_mode(
+    test_client, api_server, mock_drone_config, mock_drone_communicator, monkeypatch, transit_ms,
+):
+    from src import swarm_return_timing
     from tests.test_drone_api_http import _set_fresh_airborne_state
     from src.drone_setup import DroneSetup
     import json
@@ -138,6 +142,24 @@ def test_api_keeps_wire_identity_and_installs_the_locally_admitted_mode(test_cli
     mock_drone_communicator.get_drone_state.return_value=state
     payload=dict(command_id='owned-land', target_hw_id=hw, mission_type=101, trigger_time=0,
         swarm_return_guards={hw:guard().model_dump()})
+    if transit_ms is not None:
+        now = time.time_ns() // 1_000_000
+        payload["swarm_return_guards"][hw]["land_timing"] = dict(
+            issued_at_ms=now, target_at_ms=now+3500, max_wait_ms=2000,
+        )
+        wall, mono = now + transit_ms, 10000
+        monkeypatch.setattr(swarm_return_timing, "time", SimpleNamespace(
+            time_ns=lambda: wall * 1_000_000, monotonic_ns=lambda: mono * 1_000_000,
+        ))
+        evaluate = api_server._evaluate_launch_commit_admission
+
+        async def delayed_admission(*args):
+            nonlocal wall, mono
+            wall += 500
+            mono += 500
+            return await evaluate(*args)
+
+        monkeypatch.setattr(api_server, "_evaluate_launch_commit_admission", delayed_admission)
     with native_follower_record(hw=hw, follow=follow) as record:
         mock_drone_config.drone_setup=SimpleNamespace(running_processes={'swarm':record})
         result=test_client.post('/api/v1/drone/commands', json=payload)
@@ -146,12 +168,25 @@ def test_api_keeps_wire_identity_and_installs_the_locally_admitted_mode(test_cli
         assert installed['swarm_return_guards'][hw]['expected_mode'] == 'OFFBOARD'
         step=mock_drone_config.swarm_return_step
         assert step['guard']['expected_mode'] == 'HOLD'
+        if transit_ms is not None:
+            assert step["guard"]["land_timing"] == payload["swarm_return_guards"][hw]["land_timing"]
+            # Slow local processing consumes the wait. Slow ingress skips timing.
+            expected = 13460 if transit_ms == 40 else None
+            assert step["land_deadline_monotonic_ms"] == expected
+            # A duplicate that now appears timely must not refresh either result.
+            wall = now + 5
+        else:
+            assert "land_deadline_monotonic_ms" not in step
+            assert "land_timing" not in installed["swarm_return_guards"][hw]
         setup=SimpleNamespace(drone_config=mock_drone_config)
         args=DroneSetup._conditional_return_args(setup,'land')
         assert json.loads(args[2])['swarm_return_step']==step
         retry=test_client.post('/api/v1/drone/commands',json=payload)
         assert retry.status_code == 200 and retry.json()['status'] == 'accepted'
         assert mock_drone_communicator.process_command.call_count == 1
+        assert mock_drone_config.swarm_return_step is step
+        if transit_ms is not None:
+            assert step["land_deadline_monotonic_ms"] == expected
 
 
 @pytest.mark.asyncio

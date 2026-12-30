@@ -17,6 +17,7 @@ import { FaBars, FaTimes, FaRegStickyNote } from 'react-icons/fa';
 import mdsMark from './assets/mds-mark.svg';
 
 // Import theme system
+import { FlightTimingContext } from './contexts/FlightTimingContext';
 import { ThemeProvider } from './contexts/ThemeContext';
 import { getBackendURL } from './config/apiConfig';
 import { CommandActivityProvider, useCommandActivity } from './contexts/CommandActivityContext';
@@ -216,6 +217,7 @@ const AppShell = () => {
   const activityScope = JSON.stringify([getBackendURL(), runtimeStatus.mode, auth.user?.id || auth.user?.username, auth.role]);
   return (
     <ObservationProvider key={activityScope}>
+    <FlightTimingContext.Provider value={runtimeStatus.raw}>
     <CommandActivityProvider scope={activityScope}>
     <UlogTransferProvider userRole={logRole} runtimeMode={runtimeStatus.mode} operatorId={auth.user?.id || auth.user?.username}>
     <Router
@@ -327,6 +329,7 @@ const AppShell = () => {
     </Router>
     </UlogTransferProvider>
     </CommandActivityProvider>
+    </FlightTimingContext.Provider>
     </ObservationProvider>
   );
 };

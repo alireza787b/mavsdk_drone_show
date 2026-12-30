@@ -188,7 +188,7 @@ def leader_motion(plan, row, params, remaining):
         raise ReturnProblem("motion_limit", "Leader launch point exceeds the precision move timeout")
     height = max(row["position_alt"] - plan["launch"]["altitude_msl_m"], row.get("relative_altitude_m") or 0)
     landing = estimate_command_tracking_timeout_ms(Mission.LAND, max_relative_altitude_m=height, params=params)
-    if timeout + SETTLE_WARNING_SECONDS + REJOIN_SECONDS + landing / 1000 > remaining:
+    if timeout + SETTLE_WARNING_SECONDS + plan.get("recovery_sec", REJOIN_SECONDS) + landing / 1000 > remaining:
         raise ReturnProblem("motion_limit", "Return time budget cannot cover the leader move and landing")
     return dict(frame="launch", translation_m={}, speed_m_s=plan["speed_m_s"],
                 position_tolerance_m=plan["radius_m"], timeout_sec=timeout)
@@ -272,7 +272,7 @@ def formation_advisories(plan, rows, params, nontracking, commands):
     return advisories
 
 
-async def build_plan(deps, ids, *, reviewed=None, layout=None):
+async def build_plan(deps, ids, *, reviewed=None, layout=None, landing_timing="independent"):
     params = deps.Params
     assignments = deps.load_swarm() or []
     revision = topology_revision(assignments)
@@ -350,9 +350,13 @@ async def build_plan(deps, ids, *, reviewed=None, layout=None):
     plan = dict(
         target_drone_ids=list(ids), leader_hw_id=leader, cluster_id=leader, revision=revision,
         destination="formation_at_leader_launch",
+        landing_timing=(reviewed or {}).get("landing_timing", landing_timing),
+        land_lead_ms=getattr(params, "SWARM_RETURN_LAND_LEAD_MS", 0),
+        land_max_wait_ms=getattr(params, "SWARM_RETURN_LAND_MAX_WAIT_MS", 0),
         leader_destination=dict(latitude=origin[0], longitude=origin[1], source="launch_reference"),
         phases=["returning", "landing"], radius_m=radius, clearance_m=clearance, speed_m_s=velocity,
         max_duration_sec=params.SWARM_RETURN_MAX_DURATION_SEC,
+        recovery_sec=getattr(params, "SWARM_RETURN_RECOVERY_SEC", REJOIN_SECONDS),
         origin=origin, launch=dict(launch), owner=owner, mode=mode_name(row), sessions=sessions,
         flight_ids={leader: launch["flight_id"]}, follows={hw: members[hw]["follow"] for hw in ids},
     )

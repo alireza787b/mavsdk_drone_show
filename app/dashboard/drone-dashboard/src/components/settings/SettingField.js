@@ -1,3 +1,4 @@
+import { timingLabel } from '../../contexts/FlightTimingContext';
 import React, { useId } from 'react';
 import { inheritedLabel, isNumericSetting, normalizeSettingValue } from '../../utilities/environmentSettings';
 
@@ -36,7 +37,7 @@ export default function SettingField({ entry, label = entry.title, value, onChan
           onChange={event => onChange(inherit && event.target.value === '' ? null : event.target.value)}>
           {inherit && <option value="">{inheritedLabel(entry)}</option>}
           {entry.allowed_values.map(choice => <option key={String(choice)} value={String(choice)}>
-            {String(choice)}{inherit && choice === entry.default ? ' (default)' : ''}
+            {entry.domain === 'flight_timing' ? timingLabel[choice] || choice : String(choice)}{inherit && choice === entry.default ? ' (default)' : ''}
           </option>)}
         </select>
       </label>

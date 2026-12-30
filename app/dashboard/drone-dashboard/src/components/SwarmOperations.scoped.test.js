@@ -218,7 +218,8 @@ test('Rejoin reviews only selected followers that require it and preserves the o
   const dialog = within(screen.getByRole('dialog', { name: 'Rejoin' }));
   expect(dialog.getByText('Rejoin · H2')).toBeVisible();
   expect(dialog.getByText('Unchanged · H3')).toBeVisible();
-  expect(dialog.getByText(/Already following · H1 · H3/)).toBeVisible();
+  expect(dialog.getByText(/Leader reference · H1/)).toBeVisible();
+  expect(dialog.queryByText(/Already following|Will rejoin/)).toBeNull();
   expect(dialog.queryByText('HEIGHT', { exact: true })).not.toBeInTheDocument();
   expect(dialog.queryByText('Spacing')).not.toBeInTheDocument();
   const confirm = dialog.getByRole('button', { name: 'Confirm Rejoin' });

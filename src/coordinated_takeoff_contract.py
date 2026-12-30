@@ -8,6 +8,9 @@ from typing import Literal, Optional
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, StrictStr, model_validator
 
 
+GROUP_TAKEOFF_MODES = ("coordinated", "best_effort")
+
+
 class TakeoffStageRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -20,6 +23,7 @@ class TakeoffStageRequest(BaseModel):
     landed_state: Literal["ON_GROUND", "TAKING_OFF", "IN_AIR", "UNKNOWN"]
     lease_remaining_ms: StrictInt = Field(ge=0)
     challenge: Optional[StrictStr] = Field(default=None, min_length=16, max_length=200)
+    timing_degraded: StrictBool = False
     reason: Optional[StrictStr] = Field(default=None, max_length=500)
 
     @model_validator(mode="after")

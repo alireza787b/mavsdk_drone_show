@@ -413,9 +413,16 @@ guide terminal alignment. There is no initial group Hold.
 
 **Settling** requires two seconds of advancing leader samples inside the arrival
 radius at low speed. After verified arrival, five seconds without settling starts
-a visible 20-second countdown. Missing followers at settlement use the same
+one visible recovery countdown (default 20 seconds). Missing followers at settlement use the same
 deadline. Recovery can finish early. **Land now** ends the wait. **Hold all**
 cancels future steps and requests Hold for the cluster.
+
+**Landing timing** can be independent or best effort. A settled group with
+compatible aircraft can aim for the same native mode entry. The GCS sends
+one target time. Each aircraft limits its wait and rechecks ownership at
+release. Clock uncertainty, late readiness or insufficient time can lead to
+independent timing. Inspect each aircraft's result. The optional target does
+not apply to direct Land, recovery expiry or Land now.
 
 **Landing** uses [PX4 Land](https://docs.px4.io/main/en/flight_modes_mc/land)
 at current positions. At zero this includes an eligible follower in autonomous

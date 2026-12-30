@@ -29,6 +29,7 @@ from pydantic import (
     StrictInt,
     StrictStr,
     field_validator,
+    model_serializer,
     model_validator,
 )
 
@@ -139,9 +140,18 @@ class LaunchPreparationResponse(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
+    @model_serializer(mode="wrap")
+    def _compatible_response(self, handler):
+        # Older GCS versions reject unknown preparation fields.
+        result = handler(self)
+        if not self.best_effort_takeoff_supported:
+            result.pop("best_effort_takeoff_supported", None)
+        return result
+
     schema_version: Literal[1] = LAUNCH_PREPARATION_SCHEMA_VERSION
     status: Literal["prepared", "rejected"]
     coordinated_takeoff_supported: StrictBool = False
+    best_effort_takeoff_supported: StrictBool = False
     command_id: StrictStr = Field(..., min_length=1, max_length=200)
     target_hw_id: StrictStr = Field(..., min_length=1, max_length=64)
     mission_type: StrictInt

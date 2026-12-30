@@ -25,7 +25,6 @@ from src.command_contract import (
 from src.drone_api_routes import DRONE_LOCAL_POSITION_ROUTE, DRONE_NAVIGATION_HOME_ROUTE, DRONE_STATE_ROUTE
 from src.params import Params
 from src.swarm_return_guard import ReturnGuard, check_airborne, horizontal_offset, mode_name, require_control
-from smart_swarm_src.velocity_command_shaper import NedVelocityCommandShaper
 
 
 LOCAL_API_TIMEOUT_SEC = 1.0
@@ -320,6 +319,9 @@ async def _release_launch_move(drone, step, velocity_cls, yaw):
 
 async def precision_move(context: ActionExecutionContext, invocation: ActionInvocation) -> None:
     """Execute a local relative move and then hand control to PX4 Hold."""
+    # Keep NumPy off the startup path of recovery actions using the same guards.
+    from smart_swarm_src.velocity_command_shaper import NedVelocityCommandShaper
+
     request = _resolve_request(invocation)
     logger = context.logger
     drone = context.drone
@@ -424,6 +426,7 @@ async def precision_move(context: ActionExecutionContext, invocation: ActionInvo
         offboard_started = True
 
         entered = False
+        center_until = None
         while time.monotonic() < deadline:
             if step:
                 state = await asyncio.to_thread(_local_get_json, DRONE_STATE_ROUTE)
@@ -458,13 +461,21 @@ async def precision_move(context: ActionExecutionContext, invocation: ActionInvo
             yaw_error_deg = abs(_signed_heading_error_deg(target.yaw_deg, snapshot.yaw_deg))
 
             managed = step and step["guard"].get("formation_phase") == "leader_home"
-            inside_pad = managed and math.hypot(north_error_m, east_error_m) <= position_tolerance_m
-            # Brake on pad entry with the same acceleration and jerk limits.
-            # Resume the approach if momentum carries us outside the pad.
-            velocity_vector = (0.0, 0.0, 0.0) if inside_pad else _build_velocity_vector(
+            horizontal_error = math.hypot(north_error_m, east_error_m)
+            inside_pad = managed and horizontal_error <= position_tolerance_m
+            # The acceptance radius is not the aiming point. Continue the
+            # damped approach briefly, without requiring the inner aim to
+            # be reached or restarting the budget after a noisy pad exit.
+            if inside_pad and center_until is None:
+                center_until = time.monotonic() + settle_time_sec
+            brake = inside_pad and (
+                horizontal_error <= Params.PRECISION_MOVE_DEFAULT_POSITION_TOLERANCE_M
+                or time.monotonic() >= center_until
+            )
+            velocity_vector = (0.0, 0.0, 0.0) if brake else _build_velocity_vector(
                 north_error_m,
                 east_error_m,
-                down_error_m,
+                0.0 if inside_pad else down_error_m,
                 max_speed_m_s,
                 (snapshot.north_velocity_m_s, snapshot.east_velocity_m_s, snapshot.down_velocity_m_s),
             )
@@ -482,7 +493,7 @@ async def precision_move(context: ActionExecutionContext, invocation: ActionInvo
             # Formation Return holds altitude and yaw throughout travel. The GCS
             # owns its single dwell, including when already inside the launch pad.
             if managed:
-                if inside_pad and command_speed <= Params.PRECISION_MOVE_SETTLE_SPEED_MPS:
+                if brake and command_speed <= Params.PRECISION_MOVE_SETTLE_SPEED_MPS:
                     break
                 await asyncio.sleep(control_period_sec)
                 continue

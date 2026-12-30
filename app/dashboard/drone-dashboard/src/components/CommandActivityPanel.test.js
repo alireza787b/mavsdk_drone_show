@@ -108,7 +108,7 @@ test('partial outcomes and bounded per-aircraft reasons remain visible', () => {
   expect(disclosure()).toHaveTextContent('1 affected');
   fireEvent.click(disclosure());
   expect(screen.getByText('Drone 2 · Execution: Flight controller rejected launch')).toBeVisible();
-  expect(screen.getByText('Targets: 1, 2')).toBeVisible();
+  expect(screen.getByText('Targets: H1, H2')).toBeVisible();
 });
 
 test.each(['timeout', 'unavailable'])('tracking issue %s stays highlighted when collapsed', (trackingIssue) => {
@@ -206,7 +206,7 @@ test('an inspected command keeps its disclosure and focus across progress update
   view.rerender(<MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}><CommandActivityPanel /></MemoryRouter>);
   expect(disclosure()).toBe(summary);
   expect(summary).toHaveFocus();
-  expect(screen.getByText('command-1')).toBeVisible();
+  expect(screen.getByText('command-1')).not.toBeVisible();
   expect(screen.getByText('Progress updated')).toBeVisible();
 });
 
@@ -215,7 +215,8 @@ test('newer request attribution names only its exact target without implying del
   provide([snapshot({ target_drones: ['1', '3'], superseded_by: { '3': 'new-land-intent', '4': 'unrelated-intent' } })]);
   renderPanel(); openActivity();
   fireEvent.click(disclosure());
-  expect(screen.getByText(/^D3 · Newer request/)).toHaveTextContent('new-land-intent · delivery unconfirmed by this record');
+  expect(screen.getByText(/^H3 · Newer request/)).toHaveTextContent('delivery unconfirmed by this record');
+  expect(screen.getByText('new-land-intent')).not.toBeVisible();
   expect(screen.queryByText('unrelated-intent')).not.toBeInTheDocument();
   expect(sendDroneCommand).not.toHaveBeenCalled();
 });
@@ -252,10 +253,11 @@ test('activity keeps one receipt open and restores focus without acknowledging o
   expect(screen.getByText('Request rejected')).toBeVisible();
   expect(screen.queryByRole('link')).not.toBeInTheDocument();
   fireEvent.click(disclosure());
-  expect(screen.getByText('command-1')).toBeVisible();
+  expect(screen.getByText('command-1')).not.toBeVisible();
   fireEvent.click(disclosure(1));
   expect(disclosure()).toHaveAttribute('aria-expanded', 'false');
   expect(screen.queryByText('command-1')).not.toBeInTheDocument();
+  fireEvent.click(screen.getByText('Command details'));
   expect(screen.getByText('other')).toBeVisible();
   expect(screen.getAllByRole('link')).toHaveLength(1);
   fireEvent.click(screen.getByRole('button', { name: 'Close' }));
@@ -312,7 +314,7 @@ test.each([
   fireEvent.click(screen.getByText(/History · 2/));
   expect(disclosure(1)).toHaveTextContent(label);
   fireEvent.click(disclosure(1));
-  expect(screen.queryAllByText(/delivery unconfirmed/)).toHaveLength(label === 'Replaced' ? 2 : 0);
+  expect(screen.queryAllByText(/delivery unconfirmed/)).toHaveLength(label === 'Replaced' ? 1 : 0);
   expect(screen.queryAllByText('Land completed for all 2 aircraft.')).toHaveLength(label === 'Replaced' ? 0 : 1);
 });
 
@@ -369,4 +371,26 @@ test.each([
   expect(disclosure()).toHaveTextContent('Release unconfirmed · H2');
   fireEvent.click(disclosure());
   expect(screen.queryAllByText('Hold Position completed for all 2 aircraft.')).toHaveLength(targets.length === 2 ? 1 : 0);
+});
+
+
+test('confirmed Swarm Return explains the earlier mixed controller result once in History', () => {
+  const prior = snapshot({ mission_name: 'Smart Swarm', mission_type: 2, phase: 'terminal', outcome: 'partial',
+    target_drones: ['1', '2', '3'], superseded_by: { 1: 'return-id', 2: 'return-id', 3: 'return-id' },
+    completed_swarm_return_id: 'return-id', error_summary: '2/3 executions failed',
+    executions: { details: { 1: { success: false, outcome: 'superseded' },
+      2: { success: false, outcome: 'superseded' }, 3: { success: true, outcome: 'completed' } } } });
+  useCommandActivity.mockReturnValue({ commandMonitors: [], commandHistory: [prior], newResults: [] });
+  renderPanel(); openActivity();
+  fireEvent.click(screen.getByText('History · 1'));
+  expect(disclosure()).toHaveTextContent('Swarm Return complete');
+  expect(disclosure()).not.toHaveTextContent('affected');
+  fireEvent.click(disclosure());
+  expect(screen.getByText('All 3 aircraft released control for Swarm Return.')).toBeVisible();
+  expect(screen.queryByText(/delivery unconfirmed/)).not.toBeInTheDocument();
+  expect(screen.getByText('return-id')).not.toBeVisible();
+  expect(screen.getByText('2/3 executions failed')).not.toBeVisible();
+  fireEvent.click(screen.getByText('Command details'));
+  expect(screen.getByText('return-id')).toBeVisible();
+  expect(screen.getByText('2/3 executions failed')).toBeVisible();
 });

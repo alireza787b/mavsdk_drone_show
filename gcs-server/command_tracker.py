@@ -73,6 +73,7 @@ from typing import Any, Dict, List, Optional
 
 # Import shared enums from src
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'src'))
+from src.control_release_protocol import ControlReleaseResult
 from src.command_execution_contract import (
     DroneExecutionOutcome,
     is_legacy_superseded_execution_error,
@@ -2389,7 +2390,11 @@ class CommandTracker(CoordinatedTakeoffTrackerMixin):
                                                            for key, report in command.late_executions.items()}}},
             }, submitted
 
-    async def get_return_results(self, entries):
+    @staticmethod
+    def _landed_disarmed(vehicle):
+        return vehicle.get('armed') is False and vehicle.get('landed_state') == 'ON_GROUND'
+
+    async def get_return_results(self, entries, *, timing_results=None):
         """Read the latest native outcome for each aircraft in a return queue."""
         async with self._lock:
             results = {}
@@ -2402,7 +2407,10 @@ class CommandTracker(CoordinatedTakeoffTrackerMixin):
                 if report is not None:
                     result = report.action_result or {}
                     vehicle = result.get('final_vehicle_state') or {}
-                    grounded = vehicle.get('armed') is False and vehicle.get('landed_state') == 'ON_GROUND'
+                    timing = vehicle.get('landing_timing')
+                    if timing_results is not None and isinstance(timing, dict):
+                        timing_results[hw_id] = dict(timing)
+                    grounded = self._landed_disarmed(vehicle)
                     results[hw_id] = 'landed' if report.success and grounded else 'completed' if report.success else 'unconfirmed'
                 elif self._is_terminal(command):
                     results[hw_id] = 'unconfirmed'
@@ -2719,6 +2727,43 @@ class CommandTracker(CoordinatedTakeoffTrackerMixin):
                 return f'Swarm not started — {reason[:180]} · Drone {hw}'
         return None
 
+    def _completed_swarm_return_id(self, command: TrackedCommand) -> Optional[str]:
+        """Explain a mixed Start receipt without changing either terminal record."""
+        if (command.mission_type != Mission.SMART_SWARM.value or command.outcome != CommandOutcome.PARTIAL
+                or command.completion_discrepancies or command.late_executions or not command.target_drones):
+            return None
+        replacements = command.params.get('_superseded_by', {})
+        successor_id = replacements.get(command.target_drones[0])
+        successor = self._commands.get(successor_id)
+        if (not successor or successor.mission_type != Mission.LAND.value
+                or successor.outcome != CommandOutcome.COMPLETED
+                or successor.completion_discrepancies or successor.late_executions):
+            return None
+        guards = successor.params.get('swarm_return_guards') or {}
+        for hw in command.target_drones:
+            execution = command.executions.get(hw)
+            landing = successor.executions.get(hw)
+            result = landing.action_result if landing and landing.action_result else {}
+            vehicle = result.get('final_vehicle_state') or {}
+            if (replacements.get(hw) != successor_id or hw not in successor.target_drones
+                    or guards.get(hw, {}).get('formation_phase') != 'land'
+                    or not landing or not landing.success or result.get('success') is not True
+                    or not self._landed_disarmed(vehicle) or vehicle.get('fresh') is not True
+                    or not execution
+                    or execution.teardown_forced is not False
+                    or (execution.success, execution.outcome) not in {
+                        (True, DroneExecutionOutcome.COMPLETED.value),
+                        (False, DroneExecutionOutcome.SUPERSEDED.value),
+                    }):
+                return None
+            try:
+                release = ControlReleaseResult.model_validate(execution.control_release)
+            except ValueError:
+                return None
+            if release.command_id != command.command_id or release.hw_id != hw or not release.released:
+                return None
+        return successor_id
+
     def _command_to_dict(self, command: TrackedCommand) -> Dict[str, Any]:
         """Convert TrackedCommand to dictionary.
 
@@ -2743,6 +2788,7 @@ class CommandTracker(CoordinatedTakeoffTrackerMixin):
             'mission_name': command.mission_name,
             'target_drones': list(command.target_drones),  # Copy list too
             'superseded_by': dict(command.params.get('_superseded_by', {})),
+            'completed_swarm_return_id': self._completed_swarm_return_id(command),
             'params': {key: value for key, value in command.params.items() if key != '_coordinated_takeoff'},
             'coordinated_takeoff': takeoff_snapshot(command),
             'swarm_runtime': runtime_summary(command.params, command.target_drones,
