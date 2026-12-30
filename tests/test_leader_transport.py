@@ -232,3 +232,34 @@ def test_quality_window_counts_initial_and_trailing_silence():
     # Faster arrivals, but a worse trailing silence over the complete window.
     result = compare_paths(old, new, window=(0, 3))
     assert not result['qualified']
+
+
+@pytest.mark.asyncio
+async def test_stream_cancellation_survives_simultaneous_frame_delivery():
+    target = (1, "1", "leader")
+    closed = asyncio.Event()
+
+    class Stream:
+        delivered = False
+
+        async def receive(self):
+            if self.delivered:
+                await asyncio.Event().wait()
+            self.delivered = True
+            asyncio.get_running_loop().call_soon(watcher.cancel)
+            return message({"hw_id": 1, "sequence": 1})
+
+        async def close(self):
+            closed.set()
+
+    async def connect(_):
+        return Stream()
+
+    supervisor = LeaderStateSupervisor(lambda: target, asyncio.Event(), lambda *_: True,
+                                       policy(sample_idle_timeout=5), client=Client(connect))
+    watcher = asyncio.create_task(supervisor._watch(target, asyncio.Event()))
+    try:
+        done, _ = await asyncio.wait([watcher], timeout=1)
+        assert watcher in done and watcher.cancelled() and closed.is_set()
+    finally:
+        await stop(watcher)

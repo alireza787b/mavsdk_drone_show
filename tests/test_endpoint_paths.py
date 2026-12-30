@@ -169,3 +169,24 @@ async def test_generic_identity_probe_still_reserves_time_for_alternate():
                                      current=lambda _: True, recheck_after=2)
     assert address == backup and [item[0] for item in attempts] == [primary, backup]
     assert attempts[0][1] <= .05
+
+
+async def test_stop_during_read_completion_cannot_leave_the_poll_loop_running():
+    paths = EndpointPaths(policy())
+
+    async def read(address, remaining):
+        asyncio.get_running_loop().call_soon(poll.cancel)
+        return 'last sample'
+
+    async def poll_once():
+        await verified_read(paths, read, deadline=time.monotonic() + 1,
+                            current=lambda _: True, recheck_after=2)
+        await asyncio.Event().wait()
+
+    poll = asyncio.create_task(poll_once())
+    try:
+        done, _ = await asyncio.wait([poll], timeout=1)
+        assert poll in done and poll.cancelled()
+    finally:
+        poll.cancel()
+        await asyncio.gather(poll, return_exceptions=True)

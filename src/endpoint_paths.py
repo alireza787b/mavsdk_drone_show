@@ -133,7 +133,9 @@ async def verified_read(paths: EndpointPaths, read, *, deadline: float, current,
         # One-shot reads and identity preflight must reserve time for both.
         budget = remaining if admit is not None else remaining / (len(choices) - index)
         try:
-            result = await asyncio.wait_for(read(address, budget), budget)
+            # Keep cancellation in the caller when a read and a target change finish together.
+            async with asyncio.timeout(budget):
+                result = await read(address, budget)
             if admit is not None and time.monotonic() >= deadline:
                 raise TimeoutError('Sample arrived after its read deadline')
         except (EndpointUnavailable, TimeoutError) as exc:
