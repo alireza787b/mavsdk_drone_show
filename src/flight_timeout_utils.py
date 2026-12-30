@@ -19,9 +19,14 @@ from src.params import Params
 
 def _coerce_non_negative_altitude(relative_altitude_m) -> float | None:
     try:
-        return max(0.0, float(relative_altitude_m))
-    except (TypeError, ValueError):
+        altitude_m = float(relative_altitude_m)
+    except (TypeError, ValueError, OverflowError):
         return None
+
+    if not math.isfinite(altitude_m):
+        return None
+
+    return max(0.0, altitude_m)
 
 
 def _non_negative_param(params, name: str, default: float) -> float:

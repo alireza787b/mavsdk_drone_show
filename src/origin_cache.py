@@ -27,6 +27,7 @@ Version: 3.8 (Phase 2)
 """
 
 import json
+import math
 import os
 from datetime import datetime
 from pathlib import Path
@@ -39,6 +40,18 @@ CACHE_DIR = Path.home() / '.mavsdk_drone_show'
 CACHE_FILE = CACHE_DIR / 'origin_cache.json'
 
 logger = get_logger("origin_cache")
+
+
+def _normalized_origin(origin_data: Dict) -> Optional[Dict]:
+    if not isinstance(origin_data, dict):
+        return None
+    try:
+        lat, lon, alt = (float(origin_data[k]) for k in ('lat', 'lon', 'alt'))
+    except (KeyError, TypeError, ValueError, OverflowError):
+        return None
+    if not (-90 <= lat <= 90 and -180 <= lon <= 180 and math.isfinite(alt)):
+        return None
+    return dict(origin_data, lat=lat, lon=lon, alt=alt)
 
 
 def save_origin_to_cache(origin_data: Dict) -> bool:
@@ -64,6 +77,11 @@ def save_origin_to_cache(origin_data: Dict) -> bool:
         True
     """
     try:
+        origin_data = _normalized_origin(origin_data)
+        if origin_data is None:
+            logger.warning("Refusing to cache origin with invalid lat/lon/alt")
+            return False
+
         # Ensure cache directory exists
         CACHE_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -103,10 +121,9 @@ def load_origin_from_cache() -> Optional[Dict]:
         with open(CACHE_FILE, 'r') as f:
             origin_data = json.load(f)
 
-        # Validate required fields
-        required_fields = ['lat', 'lon', 'alt']
-        if not all(field in origin_data for field in required_fields):
-            logger.warning("Cache file missing required fields, ignoring")
+        origin_data = _normalized_origin(origin_data)
+        if origin_data is None:
+            logger.warning("Cache file has invalid lat/lon/alt, ignoring")
             return None
 
         logger.debug(f"Loaded origin from cache: lat={origin_data['lat']:.6f}, "

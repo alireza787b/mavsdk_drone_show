@@ -217,3 +217,34 @@ def test_estimate_command_tracking_timeout_for_custom_show_uses_active_csv_durat
     )
 
     assert timeout_ms == 32_500 + (120 * 1000)
+
+def test_estimate_command_tracking_timeout_for_precision_move_rejects_non_finite_request():
+    timeout_ms = estimate_command_tracking_timeout_ms(
+        Mission.PRECISION_MOVE,
+        command_data={"precision_move": {"timeout_sec": "inf"}},
+        params=_MockParams,
+    )
+    # Falls back to COMMAND_TRACKING_PRECISION_MOVE_TIMEOUT_SEC=45 + buffer 30
+    assert timeout_ms == (45 + 30) * 1000
+
+
+def test_estimate_command_tracking_timeout_for_precision_move_rejects_non_positive_request():
+    timeout_ms = estimate_command_tracking_timeout_ms(
+        Mission.PRECISION_MOVE,
+        command_data={"precision_move": {"timeout_sec": -5}},
+        params=_MockParams,
+    )
+    assert timeout_ms == (45 + 30) * 1000
+
+def test_nonfinite_swarm_multiplier_uses_default(tmp_path):
+    class Params(_MockParams):
+        SWARM_TRAJECTORY_TIMEOUT_MULTIPLIER = float("inf")
+
+    (tmp_path / "Drone 1.csv").write_text("t,alt\n0,10\n100,25\n", encoding="utf-8")
+    timeout_ms = estimate_command_tracking_timeout_ms(
+        Mission.SWARM_TRAJECTORY,
+        processed_dir=tmp_path,
+        command_data={"return_behavior": "return_home"},
+        params=Params,
+    )
+    assert timeout_ms == int((100 * 1.2 + 120 + 300) * 1000)

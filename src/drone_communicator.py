@@ -313,10 +313,10 @@ class DroneCommunicator:
     def _normalize_update_time_ms(value: Any) -> int:
         try:
             numeric_value = float(value)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             return 0
 
-        if numeric_value <= 0:
+        if not math.isfinite(numeric_value) or numeric_value <= 0:
             return 0
 
         if numeric_value < 1_000_000_000_000:
@@ -334,10 +334,14 @@ class DroneCommunicator:
         configured_timeout = getattr(self.params, 'LOCAL_MAVLINK_STALE_TIMEOUT_SEC', None)
         try:
             configured_timeout_value = float(configured_timeout)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             configured_timeout_value = None
 
-        if configured_timeout_value is None or configured_timeout_value <= 0:
+        if (
+            configured_timeout_value is None
+            or not math.isfinite(configured_timeout_value)
+            or configured_timeout_value <= 0
+        ):
             configured_timeout = (
                 _coerce_positive_int(getattr(self.params, 'LOCAL_MAVLINK_TIMEOUT_SEC', 5), 5)
                 * _coerce_positive_int(getattr(self.params, 'LOCAL_MAVLINK_RECONNECT_AFTER_TIMEOUTS', 3), 3)

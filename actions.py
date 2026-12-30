@@ -30,6 +30,7 @@ This script executes various drone actions using MAVSDK:
 ---------------------------------------------------------------
 """
 
+import math
 import argparse
 import asyncio
 import os
@@ -610,10 +611,16 @@ def _get_local_relative_altitude_snapshot(timeout: float = 1.0):
     try:
         current_altitude = float(drone_state.get("position_alt"))
         home_altitude = float(home_position.get("altitude"))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
 
-    return current_altitude - home_altitude
+    if not math.isfinite(current_altitude) or not math.isfinite(home_altitude):
+        return None
+
+    relative_altitude = current_altitude - home_altitude
+    if not math.isfinite(relative_altitude):
+        return None
+    return relative_altitude
 
 
 async def _get_current_relative_altitude(drone, timeout: float = 3.0):

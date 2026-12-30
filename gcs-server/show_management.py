@@ -1,7 +1,9 @@
 """Shared helpers for GCS drone-show management routes."""
 
+import csv
 import hashlib
 import json
+import math
 import os
 import shutil
 import tempfile
@@ -328,23 +330,17 @@ def build_show_info_payload(skybrush_dir: str) -> Dict[str, Any]:
     for csv_file in drone_csv_files:
         csv_path = os.path.join(skybrush_dir, csv_file)
 
-        with open(csv_path, "r", encoding="utf-8") as file_obj:
-            next(file_obj)
-            lines = file_obj.readlines()
-            if not lines:
-                continue
-
-            last_line = lines[-1].strip().split(",")
-            duration_ms = float(last_line[0])
-            if duration_ms > max_duration_ms:
-                max_duration_ms = duration_ms
-
-            for line in lines:
-                parts = line.strip().split(",")
+        with open(csv_path, "r", encoding="utf-8-sig", newline="") as file_obj:
+            rows = csv.reader(file_obj)
+            next(rows, None)
+            for parts in rows:
                 if len(parts) < 4:
                     continue
+                duration_ms = float(parts[0])
                 z_val = float(parts[3])
-                if z_val > max_altitude:
+                if math.isfinite(duration_ms) and duration_ms > max_duration_ms:
+                    max_duration_ms = duration_ms
+                if math.isfinite(z_val) and z_val > max_altitude:
                     max_altitude = z_val
 
     duration_minutes = max_duration_ms / 60000
