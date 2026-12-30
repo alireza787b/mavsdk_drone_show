@@ -196,7 +196,7 @@ function setRejoinEvidence() {
   runtimeNodes = {
     '1': { has_session: true, command_id: 'original', stale: true, report: report('active', now - 20000) },
     '2': { has_session: true, command_id: 'original', stale: true, review_required: true,
-      report: report('review_required', now - 20000) },
+      report: { ...report('review_required', now - 20000), detail: 'Automatic recovery window ended' } },
     '3': { has_session: true, command_id: 'other', report: report('tracking', now) },
   };
 }
@@ -217,6 +217,7 @@ test('Rejoin reviews only selected followers that require it and preserves the o
   fireEvent.click(screen.getByRole('button', { name: 'Rejoin' }));
   const dialog = within(screen.getByRole('dialog', { name: 'Rejoin' }));
   expect(dialog.getByText('Rejoin · H2')).toBeVisible();
+  expect(dialog.getByText('Automatic recovery window ended')).toBeVisible();
   expect(dialog.getByText('Unchanged · H3')).toBeVisible();
   expect(dialog.getByText(/Leader reference · H1/)).toBeVisible();
   expect(dialog.queryByText(/Already following|Will rejoin/)).toBeNull();

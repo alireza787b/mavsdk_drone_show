@@ -394,3 +394,19 @@ test('confirmed Swarm Return explains the earlier mixed controller result once i
   expect(screen.getByText('return-id')).toBeVisible();
   expect(screen.getByText('2/3 executions failed')).toBeVisible();
 });
+
+
+test('a released swarm in History does not claim touchdown while Land is still executing', () => {
+  const prior = snapshot({ mission_name: 'Smart Swarm', mission_type: 2, phase: 'terminal', outcome: 'partial',
+    superseded_by: { 1: 'return-id', 2: 'return-id' }, active_swarm_return_id: 'return-id',
+    error_summary: '1/2 executions failed' });
+  const land = snapshot({ command_id: 'return-id', mission_name: 'Land', mission_type: 101 });
+  useCommandActivity.mockReturnValue({ commandMonitors: [land], commandHistory: [prior], newResults: [] });
+  renderPanel();
+  expect(screen.getByRole('button', { name: /^Activity/ })).toHaveTextContent('Land · Running');
+  expect(screen.queryByText(/needs review/)).not.toBeInTheDocument();
+  openActivity();
+  fireEvent.click(screen.getByText('History · 1'));
+  expect(disclosure()).toHaveTextContent('Handed over to Swarm Return');
+  expect(disclosure()).not.toHaveTextContent(/complete|affected|Partial/);
+});

@@ -862,6 +862,11 @@ export default function SwarmOperations({ aircraftIntent, onAircraftIntentConsum
             <small title={`Not commanded: ${swarmNamesSummary(members.filter(m => !confirmation.targets.includes(m.hw_id)).map(m => memberLabel(m, members))) || 'None'}`}>
               {confirmation.targets.length}/{members.length} aircraft</small>
           </div>
+          {confirmation.rejoin && confirmation.targets.map(id => {
+            const node = preview?.runtime_nodes?.[id];
+            const reason = node?.review_required && node.report?.detail;
+            return reason && <small key={id}>{confirmation.targets.length > 1 && `${aircraftNames([id])[0]} · `}{reason}</small>;
+          })}
           {confirmation.rejoin && confirmation.references?.length > 0 &&
             <small><FaLink aria-hidden="true" /> Leader reference · {aircraftNames(confirmation.references).join(' · ')}</small>}
           {confirmation.unchangedSelection?.length > 0 && <small>Unchanged · {aircraftNames(confirmation.unchangedSelection).join(' · ')}</small>}

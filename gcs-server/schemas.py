@@ -2706,6 +2706,8 @@ class CommandStatusResponse(BaseModel):
     mission_type: int = Field(..., description="Mission type code")
     mission_name: str = Field(..., description="Human-readable mission name")
     target_drones: List[str] = Field(..., description="Target drone hardware IDs")
+    active_swarm_return_id: Optional[str] = Field(None,
+        description="Linked Swarm Return accepted by all targets and executing after confirmed controller release")
     completed_swarm_return_id: Optional[str] = Field(None,
         description="Confirmed Swarm Return following a mix of completed and superseded controllers")
     superseded_by: Dict[str, str] = Field(default_factory=dict,

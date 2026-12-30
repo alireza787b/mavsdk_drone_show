@@ -72,3 +72,17 @@ test('only confirmed controller handoff moves an earlier partial result out of R
   view.rerender([mixed]);
   expect(view.result.current.newResults).toEqual([mixed]);
 });
+
+
+test('an active handoff stays quiet and a later unresolved result is still announced', () => {
+  const view = read('station');
+  act(() => view.result.current.track(origin));
+  window.history.replaceState(null, '', '/');
+  const mixed = { ...completed, commandLabel: 'Smart Swarm', outcome: 'partial' };
+  view.rerender([{ ...mixed, activeSwarmReturnId: 'land' }]);
+  expect(view.result.current.newResults).toEqual([]);
+  expect(toast.warning).not.toHaveBeenCalled();
+  view.rerender([mixed]);
+  expect(view.result.current.newResults).toEqual([mixed]);
+  expect(toast.warning).toHaveBeenCalledTimes(1);
+});

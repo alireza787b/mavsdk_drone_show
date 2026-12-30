@@ -799,14 +799,34 @@ class TestCommandTracker:
         prior = await tracker.get_status(start)
         assert prior["outcome"] == "partial"
         assert prior["completed_swarm_return_id"] is None
+        assert prior["active_swarm_return_id"] is None
         for hw in selected:
             await tracker.record_ack(land, hw_id=hw, category='accepted')
+        assert (await tracker.get_status(start))["active_swarm_return_id"] is None
+        for hw in selected:
+            await tracker.record_execution_start(land, hw_id=hw)
+        running = await tracker.get_status(start)
+        clean = fault in {None, "land_failed", "armed", "stale"}
+        assert running["active_swarm_return_id"] == (land if clean else None)
+        assert running["completed_swarm_return_id"] is None
+        if fault is None:
+            successor = tracker.raw._commands[land]
+            deadline = successor.timeout_at
+            successor.timeout_at = 1
+            assert (await tracker.get_status(start))["active_swarm_return_id"] is None
+            successor.timeout_at = deadline
+        for hw in selected:
             result = dict(schema_version=1, success=True, code="ACTION_COMPLETED", phase="completed",
                 operator_message="Landed", retryable=False, evidence={"action": "land"},
                 final_vehicle_state=dict(armed=fault == "armed", landed_state="ON_GROUND", fresh=fault != "stale"))
             await tracker.record_execution(land, hw_id=hw, success=fault != "land_failed",
                 action_result=None if fault == "land_failed" else result)
+            if hw == "1":
+                progress = await tracker.get_status(start)
+                assert progress["active_swarm_return_id"] == (land if fault is None else None)
+                assert progress["completed_swarm_return_id"] is None
         status = await tracker.get_status(start)
+        assert status["active_swarm_return_id"] is None
         assert status["completed_swarm_return_id"] == (land if fault is None else None)
         assert status["outcome"] == prior["outcome"]
         assert status["executions"] == prior["executions"]

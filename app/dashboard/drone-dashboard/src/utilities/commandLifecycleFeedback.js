@@ -531,6 +531,8 @@ function buildLifecycleSnapshot({
     remaining: Number(baseProgress?.remaining ?? executions.remaining ?? Math.max(0, acks.accepted - executions.succeeded)),
   };
   const isTerminal = phase === TERMINAL_PHASE;
+  const mixedSwarm = missionType === COMMAND_METADATA_BY_KEY.SMART_SWARM.value
+    && isTerminal && outcome === 'partial' && !trackingIssue && !lateEvidence;
   const updatedAtMs = Number(
     status?.updated_at
       || status?.completed_at
@@ -551,9 +553,8 @@ function buildLifecycleSnapshot({
     coordinatedTakeoff: status?.coordinated_takeoff || status?.params?.coordinated_takeoff || null,
     ackDetails: status?.acks?.details || {},
     supersededBy: status?.superseded_by || {},
-    completedSwarmReturnId: missionType === COMMAND_METADATA_BY_KEY.SMART_SWARM.value
-      && isTerminal && outcome === 'partial' && !trackingIssue && !lateEvidence
-      ? status?.completed_swarm_return_id || null : null,
+    completedSwarmReturnId: mixedSwarm ? status?.completed_swarm_return_id || null : null,
+    activeSwarmReturnId: mixedSwarm ? status?.active_swarm_return_id || null : null,
     targetLabel: commandData?.uiMeta?.targetLabel || (targetDrones.length > 0
       ? `${targetDrones.length} selected drone${targetDrones.length === 1 ? '' : 's'}`
       : 'All configured drones'),

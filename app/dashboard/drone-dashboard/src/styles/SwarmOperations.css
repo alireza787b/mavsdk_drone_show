@@ -461,6 +461,15 @@
   .swarm-roster__head > :nth-child(2) { display: none; }
 }
 
+@media (max-width: 360px) {
+  .swarm-flight-row__star { display: none; }
+  .swarm-ops .swarm-flight-row, .swarm-roster__head {
+    grid-template-columns: minmax(0, 1fr) 3.65rem 3rem;
+    column-gap: .2rem;
+  }
+  .swarm-roster__head > :nth-child(4), .swarm-roster__settings { font-size: .68rem; }
+}
+
 .return-footprint { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 .return-footprint__layout { display: flex; flex-wrap: wrap; align-items: center; gap: var(--spacing-sm); }
 .return-footprint__layout select { max-width: 100%; min-height: 2.75rem; font: inherit; color: inherit; background: var(--color-bg-secondary); }

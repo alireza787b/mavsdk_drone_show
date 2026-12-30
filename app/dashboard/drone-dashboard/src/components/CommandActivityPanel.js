@@ -51,7 +51,7 @@ function stageLabel(monitor) {
 }
 
 function monitorTone(monitor) {
-  if (monitor.completedSwarmReturnId) return 'neutral';
+  if (monitor.completedSwarmReturnId || monitor.activeSwarmReturnId) return 'neutral';
   if (monitor.outcome === 'failed' || monitor.progress?.stage === 'failed') return 'danger';
   if (monitor.trackingIssue || ['partial', 'timeout'].includes(monitor.outcome)
     || ['partial', 'timeout'].includes(monitor.progress?.stage)) return 'warning';
@@ -182,7 +182,8 @@ export default function CommandActivityPanel({ className = '', open, onToggle })
           {monitors.map((monitor) => {
             const ids = targetIds(monitor);
             const next = completedSuccessor(monitor, ids, byId);
-            const handoff = monitor.completedSwarmReturnId;
+            const handoff = monitor.completedSwarmReturnId ? 'Swarm Return complete'
+              : monitor.activeSwarmReturnId ? 'Handed over to Swarm Return' : null;
             const requests = new Map();
             for (const id of ids) {
               const request = monitor.supersededBy?.[id];
@@ -199,8 +200,8 @@ export default function CommandActivityPanel({ className = '', open, onToggle })
               <h3><button type="button" className="command-activity__summary" aria-expanded={selected}
                 onClick={() => setSelectedId(selected ? null : monitor.commandId)}>
                 <span className="command-activity__name">{monitor.commandLabel}</span>
-                <span className="command-activity__stage">{handoff ? 'Swarm Return complete' : earlierFailure ? monitor.releaseIssue || 'Earlier failure'
-                  : next ? `Followed by ${next.commandLabel}` : displayStage(monitor)}</span>
+                <span className="command-activity__stage">{handoff || (earlierFailure ? monitor.releaseIssue || 'Earlier failure'
+                  : next ? `Followed by ${next.commandLabel}` : displayStage(monitor))}</span>
                 <FiChevronDown aria-hidden="true" />
                 <span className="command-activity__meta">{updated && <>{updated} · </>}{targetCountLabel(monitor)}
                   {!next && !handoff && issueCount > 0 && ` · ${issueCount} affected`}</span>

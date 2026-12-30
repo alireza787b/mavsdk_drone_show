@@ -2727,8 +2727,8 @@ class CommandTracker(CoordinatedTakeoffTrackerMixin):
                 return f'Swarm not started — {reason[:180]} · Drone {hw}'
         return None
 
-    def _completed_swarm_return_id(self, command: TrackedCommand) -> Optional[str]:
-        """Explain a mixed Start receipt without changing either terminal record."""
+    def _swarm_return_handoff(self, command: TrackedCommand) -> Optional[TrackedCommand]:
+        """Explain a mixed Start receipt without changing the original terminal record."""
         if (command.mission_type != Mission.SMART_SWARM.value or command.outcome != CommandOutcome.PARTIAL
                 or command.completion_discrepancies or command.late_executions or not command.target_drones):
             return None
@@ -2736,19 +2736,21 @@ class CommandTracker(CoordinatedTakeoffTrackerMixin):
         successor_id = replacements.get(command.target_drones[0])
         successor = self._commands.get(successor_id)
         if (not successor or successor.mission_type != Mission.LAND.value
-                or successor.outcome != CommandOutcome.COMPLETED
-                or successor.completion_discrepancies or successor.late_executions):
+                or successor.completion_discrepancies or successor.late_executions
+                or successor.executions_failed or successor.acks_accepted != successor.acks_expected):
+            return None
+        active = successor.phase == CommandPhase.IN_PROGRESS
+        if active:
+            if not successor.timeout_at or successor.timeout_at <= int(time.time() * 1000):
+                return None
+        elif successor.outcome != CommandOutcome.COMPLETED:
             return None
         guards = successor.params.get('swarm_return_guards') or {}
         for hw in command.target_drones:
             execution = command.executions.get(hw)
             landing = successor.executions.get(hw)
-            result = landing.action_result if landing and landing.action_result else {}
-            vehicle = result.get('final_vehicle_state') or {}
             if (replacements.get(hw) != successor_id or hw not in successor.target_drones
                     or guards.get(hw, {}).get('formation_phase') != 'land'
-                    or not landing or not landing.success or result.get('success') is not True
-                    or not self._landed_disarmed(vehicle) or vehicle.get('fresh') is not True
                     or not execution
                     or execution.teardown_forced is not False
                     or (execution.success, execution.outcome) not in {
@@ -2762,7 +2764,15 @@ class CommandTracker(CoordinatedTakeoffTrackerMixin):
                 return None
             if release.command_id != command.command_id or release.hw_id != hw or not release.released:
                 return None
-        return successor_id
+            if active and not landing:
+                # A confirmed release and accepted Land do not prove touchdown.
+                continue
+            result = landing.action_result if landing and landing.action_result else {}
+            vehicle = result.get('final_vehicle_state') or {}
+            if (not landing or not landing.success or result.get('success') is not True
+                    or not self._landed_disarmed(vehicle) or vehicle.get('fresh') is not True):
+                return None
+        return successor
 
     def _command_to_dict(self, command: TrackedCommand) -> Dict[str, Any]:
         """Convert TrackedCommand to dictionary.
@@ -2781,6 +2791,7 @@ class CommandTracker(CoordinatedTakeoffTrackerMixin):
         late_executions_snapshot = dict(command.late_executions)
 
         from smart_swarm_service import runtime_summary
+        handoff = self._swarm_return_handoff(command)
         return {
             'command_id': command.command_id,
             'idempotency_key': command.idempotency_key,
@@ -2788,7 +2799,8 @@ class CommandTracker(CoordinatedTakeoffTrackerMixin):
             'mission_name': command.mission_name,
             'target_drones': list(command.target_drones),  # Copy list too
             'superseded_by': dict(command.params.get('_superseded_by', {})),
-            'completed_swarm_return_id': self._completed_swarm_return_id(command),
+            'completed_swarm_return_id': handoff.command_id if handoff and self._is_terminal(handoff) else None,
+            'active_swarm_return_id': handoff.command_id if handoff and not self._is_terminal(handoff) else None,
             'params': {key: value for key, value in command.params.items() if key != '_coordinated_takeoff'},
             'coordinated_takeoff': takeoff_snapshot(command),
             'swarm_runtime': runtime_summary(command.params, command.target_drones,

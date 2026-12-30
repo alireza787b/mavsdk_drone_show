@@ -2644,7 +2644,7 @@
     {
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.smart_swarm_operator_workflow/markdown",
-      "content_hash": "a13908d7c2dbc7eedf0535d1e263c8b758f3a24ee9a162559aaad0f4dd6a2c48",
+      "content_hash": "c2c5ca188a390a30e4be012732b6c13214ec7fd1e7dfdca9a6996b27fdee621f",
       "heading": "Timing defaults",
       "id": "mds.smart_swarm_operator_workflow:020-01-timing-defaults",
       "links": [],
@@ -2659,7 +2659,7 @@
         "formation",
         "capture"
       ],
-      "text": "### Timing defaults\n\nIn the project GCS settings preset, choose `MDS_LANDING_TIMING` as\n`independent` (installation default) or `best_effort`. Apply the preset\nand restart the station while grounded. The review can override that choice\nfor a single return. The recovery window uses `MDS_SWARM_RETURN_RECOVERY_SEC`.\n**Land now**, countdown expiry and direct **Land here** bypass the timing wait.\n\nUnder **Aircraft details**, **Land requested** means dispatch has begun.\n**Landing** requires aircraft mode evidence. **Grounded · armed** still\nrequires disarm confirmation. Check **Landed** for each aircraft and inspect\nunconfirmed outcomes before moving or powering down equipment. An earlier\nSwarm handoff clears from Activity review only after a verified successor\nconfirms the outcome.",
+      "text": "### Timing defaults\n\nIn the project GCS settings preset, choose `MDS_LANDING_TIMING` as\n`independent` (installation default) or `best_effort`. Apply the preset\nand restart the station while grounded. The review can override that choice\nfor a single return. The recovery window uses `MDS_SWARM_RETURN_RECOVERY_SEC`.\n**Land now**, countdown expiry and direct **Land here** bypass the timing wait.\n\nUnder **Aircraft details**, **Land requested** means dispatch has begun.\n**Landing** requires aircraft mode evidence. **Grounded · armed** still\nrequires disarm confirmation. Check **Landed** for each aircraft and inspect\nunconfirmed outcomes before moving or powering down equipment. Activity can show **Handed over to Swarm Return** while the accepted\nLand command is executing. Only fresh ground and disarm evidence confirms\ncompletion. Unresolved and failed handoffs stay in review.",
       "title": "Smart Swarm operator workflow"
     },
     {
@@ -20764,7 +20764,7 @@
       "audience": "operator",
       "canonical_url": "/api/v1/simurgh/context/mds.smart_swarm_operator_workflow/markdown",
       "chunk_count": 27,
-      "content_hash": "efa3543f2382e78117ee335c5c21618266657e389563578d426bd660a4b1bb79",
+      "content_hash": "1aa707490f96f0a3fad1467d8e77c619797deebee11c2d4c9cd1cfd0b0442532",
       "id": "mds.smart_swarm_operator_workflow",
       "mime_type": "text/markdown",
       "path": "docs/guides/smart-swarm-field-workflow.md",

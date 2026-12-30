@@ -476,9 +476,9 @@ for a single return. The recovery window uses `MDS_SWARM_RETURN_RECOVERY_SEC`.
 Under **Aircraft details**, **Land requested** means dispatch has begun.
 **Landing** requires aircraft mode evidence. **Grounded · armed** still
 requires disarm confirmation. Check **Landed** for each aircraft and inspect
-unconfirmed outcomes before moving or powering down equipment. An earlier
-Swarm handoff clears from Activity review only after a verified successor
-confirms the outcome.
+unconfirmed outcomes before moving or powering down equipment. Activity can show **Handed over to Swarm Return** while the accepted
+Land command is executing. Only fresh ground and disarm evidence confirms
+completion. Unresolved and failed handoffs stay in review.
 
 ### Return independently
 
