@@ -9,6 +9,10 @@ import time
 from typing import Optional
 
 
+class InvalidSynchronizedStartTime(ValueError):
+    """An explicit start time was supplied and cannot be used as a schedule."""
+
+
 @dataclass(frozen=True)
 class SynchronizedStartDecision:
     effective_start_time: float
@@ -19,41 +23,57 @@ class SynchronizedStartDecision:
     reason: str
 
 
+def _is_immediate_start(requested_start_time: object) -> bool:
+    """None, empty, zero, and a negative number mean start immediately.
+
+    A non-finite value is an explicit malformed schedule, not an immediate start.
+    """
+    if requested_start_time in (None, "", 0, "0"):
+        return True
+    if isinstance(requested_start_time, bool):
+        return False
+    if isinstance(requested_start_time, (int, float)) and math.isfinite(requested_start_time):
+        return requested_start_time <= 0
+    return False
+
+
 def resolve_requested_start_time(
     requested_start_time: Optional[float],
     *,
     logger: logging.Logger | None = None,
 ) -> Optional[float]:
-    """Normalize external start-time input before mission startup work begins."""
-    if requested_start_time in (None, "", 0, "0"):
+    """Normalize external start-time input before mission startup work begins.
+
+    Immediate-start inputs return ``None``. A malformed explicit timestamp raises
+    :class:`InvalidSynchronizedStartTime` so the caller cannot treat it as launch now.
+    """
+    if _is_immediate_start(requested_start_time):
         if logger is not None:
-            logger.info(
-                "No synchronized start time provided. Immediate launch will anchor at the local startup gate."
-            )
+            if requested_start_time in (None, "", 0, "0"):
+                logger.info(
+                    "No synchronized start time provided. Immediate launch will anchor at the local startup gate."
+                )
+            else:
+                logger.info(
+                    "Immediate synchronized launch requested. Start time will anchor at the local startup gate."
+                )
         return None
 
     try:
         normalized = float(requested_start_time)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError) as exc:
         if logger is not None:
-            logger.warning(
-                "Invalid synchronized start time provided. Immediate launch will anchor at the local startup gate."
-            )
-        return None
+            logger.error("Invalid synchronized start time provided. Refusing to launch.")
+        raise InvalidSynchronizedStartTime(
+            "Invalid synchronized start time provided. Refusing to launch."
+        ) from exc
 
     if not math.isfinite(normalized):
         if logger is not None:
-            logger.warning(
-                "Non-finite synchronized start time provided. Immediate launch will anchor at the local startup gate."
-            )
-        return None
-
-    if normalized <= 0:
-        if logger is not None:
-            logger.info(
-                "Immediate synchronized launch requested. Start time will anchor at the local startup gate."
-            )
-        return None
+            logger.error("Non-finite synchronized start time provided. Refusing to launch.")
+        raise InvalidSynchronizedStartTime(
+            "Non-finite synchronized start time provided. Refusing to launch."
+        )
 
     if logger is not None:
         logger.info("Synchronized start time provided: %s.", time.ctime(normalized))
@@ -70,6 +90,8 @@ def evaluate_synchronized_start(
 
     `synchronized_start_time` is expected to be an epoch-second timestamp.
     A value of `None`, `0`, or a negative number means "start immediately".
+    A non-finite or otherwise unusable explicit timestamp raises
+    :class:`InvalidSynchronizedStartTime` and must not be treated as launch now.
     """
     try:
         resolved_now = float(time.time() if now is None else now)
@@ -98,24 +120,14 @@ def evaluate_synchronized_start(
 
     try:
         requested_start_time = float(synchronized_start_time)
-    except (TypeError, ValueError):
-        return SynchronizedStartDecision(
-            effective_start_time=resolved_now,
-            wait_seconds=0.0,
-            late_by_seconds=0.0,
-            should_wait=False,
-            should_abort=False,
-            reason="Invalid start_time provided; using now.",
-        )
+    except (TypeError, ValueError) as exc:
+        raise InvalidSynchronizedStartTime(
+            "Invalid start_time provided. Refusing to launch."
+        ) from exc
 
     if not math.isfinite(requested_start_time):
-        return SynchronizedStartDecision(
-            effective_start_time=resolved_now,
-            wait_seconds=0.0,
-            late_by_seconds=0.0,
-            should_wait=False,
-            should_abort=False,
-            reason="Non-finite start_time provided; using now.",
+        raise InvalidSynchronizedStartTime(
+            "Non-finite start_time provided. Refusing to launch."
         )
 
     if requested_start_time <= 0:

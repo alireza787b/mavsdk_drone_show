@@ -119,7 +119,11 @@ from src.drone_api_routes import DRONE_LOCAL_POSITION_ROUTE, DRONE_STATE_ROUTE
 from src.mission_startup import arm_with_preflight_gate
 from src.params import Params
 from src.px4_flight_modes import describe_px4_custom_mode
-from src.synchronized_start import evaluate_synchronized_start, resolve_requested_start_time
+from src.synchronized_start import (
+    InvalidSynchronizedStartTime,
+    evaluate_synchronized_start,
+    resolve_requested_start_time,
+)
 
 from drone_show_src.utils import (
     read_hw_id,
@@ -2308,7 +2312,11 @@ def main():
     init_drone_logging()
     logger = get_logger("swarm_trajectory")
 
-    synchronized_start_time = resolve_requested_start_time(args.start_time, logger=logger)
+    try:
+        synchronized_start_time = resolve_requested_start_time(args.start_time, logger=logger)
+    except InvalidSynchronizedStartTime as exc:
+        logger.error("%s", exc)
+        sys.exit(1)
 
     global global_synchronized_start_time
     global_synchronized_start_time = synchronized_start_time
