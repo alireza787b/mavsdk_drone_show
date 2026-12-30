@@ -13,6 +13,40 @@ logger = get_logger("swarm_runtime_state")
 
 _ENV_PATH = "MDS_SWARM_RUNTIME_ASSIGNMENT_PATH"
 _DEFAULT_FILENAME = "smart_swarm_assignment.json"
+_OFFSET_FIELDS = ("offset_x", "offset_y", "offset_z")
+
+
+class InvalidSwarmOffset(ValueError):
+    """One follower offset is unusable and must not replace a valid assignment."""
+
+    def __init__(self, field: str, raw: Any):
+        self.field = field
+        self.raw = raw
+        super().__init__(f"Invalid Smart Swarm offset {field}={raw!r}")
+
+
+def finite_swarm_offsets(source: Optional[Dict[str, Any]]) -> Dict[str, float]:
+    """Return x/y/z offsets, or raise naming the bad field.
+
+    A missing component is a deliberate zero. A non-numeric or non-finite
+    component is rejected so it cannot collapse the follower onto the leader.
+    """
+    payload = source or {}
+    offsets: Dict[str, float] = {}
+    for field in _OFFSET_FIELDS:
+        axis = field.removeprefix("offset_")
+        if field not in payload or payload.get(field) in (None, ""):
+            offsets[axis] = 0.0
+            continue
+        raw = payload.get(field)
+        try:
+            value = float(raw)
+        except (TypeError, ValueError) as exc:
+            raise InvalidSwarmOffset(field, raw) from exc
+        if not math.isfinite(value):
+            raise InvalidSwarmOffset(field, raw)
+        offsets[axis] = value
+    return offsets
 
 
 def get_runtime_assignment_path() -> Path:
@@ -37,24 +71,13 @@ def build_runtime_swarm_assignment(
     source = assignment or {}
     follow_value = force_follow if force_follow is not None else source.get("follow", 0)
 
-    def _finite_offset(key: str) -> float:
-        raw = source.get(key, 0.0)
-        try:
-            value = float(raw or 0.0)
-        except (TypeError, ValueError):
-            logger.debug("Non-numeric swarm offset %s=%r; using 0.0", key, raw)
-            return 0.0
-        if not math.isfinite(value):
-            logger.debug("Non-finite swarm offset %s=%r; using 0.0", key, raw)
-            return 0.0
-        return value
-
+    offsets = finite_swarm_offsets(source)
     payload = {
         "hw_id": int(hw_id),
         "follow": int(follow_value or 0),
-        "offset_x": _finite_offset("offset_x"),
-        "offset_y": _finite_offset("offset_y"),
-        "offset_z": _finite_offset("offset_z"),
+        "offset_x": offsets["x"],
+        "offset_y": offsets["y"],
+        "offset_z": offsets["z"],
         "frame": str(source.get("frame", "body") or "body").lower(),
     }
     if session_id or active is not None:

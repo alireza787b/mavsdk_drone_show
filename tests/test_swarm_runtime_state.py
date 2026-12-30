@@ -1,4 +1,7 @@
+import pytest
+
 from src.swarm_runtime_state import (
+    InvalidSwarmOffset,
     build_runtime_swarm_assignment,
     read_runtime_swarm_assignment,
     write_runtime_swarm_assignment,
@@ -72,22 +75,50 @@ def test_build_runtime_swarm_assignment_force_follow_overrides_source():
 
 
 def test_build_runtime_swarm_assignment_rejects_nonfinite_offsets():
-    assignment = build_runtime_swarm_assignment(
+    with pytest.raises(InvalidSwarmOffset) as exc_info:
+        build_runtime_swarm_assignment(
+            9,
+            {
+                "follow": 1,
+                "offset_x": float("inf"),
+                "offset_y": "nan",
+                "offset_z": "-inf",
+                "frame": "ned",
+            },
+        )
+
+    assert exc_info.value.field == "offset_x"
+
+
+def test_invalid_offset_does_not_replace_previous_assignment(monkeypatch, tmp_path):
+    path = tmp_path / "smart_swarm_assignment.json"
+    monkeypatch.setenv("MDS_SWARM_RUNTIME_ASSIGNMENT_PATH", str(path))
+    previous = build_runtime_swarm_assignment(
         9,
-        {
-            "follow": 1,
-            "offset_x": float("inf"),
-            "offset_y": "nan",
-            "offset_z": "-inf",
-            "frame": "ned",
-        },
+        {"follow": 1, "offset_x": 8.0, "offset_y": 6.0, "offset_z": 1.5, "frame": "ned"},
+    )
+    write_runtime_swarm_assignment(previous)
+
+    with pytest.raises(InvalidSwarmOffset) as exc_info:
+        build_runtime_swarm_assignment(
+            9,
+            {"follow": 1, "offset_x": 8.0, "offset_y": "nan", "offset_z": 1.5, "frame": "ned"},
+        )
+
+    assert exc_info.value.field == "offset_y"
+    assert read_runtime_swarm_assignment() == previous
+
+
+def test_build_runtime_swarm_assignment_accepts_deliberate_zero_offsets():
+    assignment = build_runtime_swarm_assignment(
+        4,
+        {"follow": 2, "offset_x": 0, "offset_y": 0.0, "offset_z": "0", "frame": "body"},
     )
 
     assert assignment["offset_x"] == 0.0
     assert assignment["offset_y"] == 0.0
     assert assignment["offset_z"] == 0.0
-    assert assignment["frame"] == "ned"
-    assert assignment["hw_id"] == 9
+    assert assignment["follow"] == 2
 
 
 def test_build_runtime_swarm_assignment_keeps_finite_mixed_offsets():

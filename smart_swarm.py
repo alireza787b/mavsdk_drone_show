@@ -50,7 +50,13 @@ from src.gcs_auth_client import gcs_auth_headers
 from src.action_safety import (
     observe_authoritative_vehicle_state,
 )
-from src.swarm_runtime_state import build_runtime_swarm_assignment, write_runtime_swarm_assignment, clear_runtime_swarm_assignment
+from src.swarm_runtime_state import (
+    InvalidSwarmOffset,
+    build_runtime_swarm_assignment,
+    write_runtime_swarm_assignment,
+    clear_runtime_swarm_assignment,
+    finite_swarm_offsets,
+)
 from src.smart_swarm_contract import normalize_topology, topology_revision
 from smart_swarm_src.control_authority import ControlAuthority
 from smart_swarm_src.session_runtime import SwarmSessionRuntime
@@ -236,6 +242,13 @@ def publish_runtime_assignment(entry=None, *, force_follow=None, active=True):
         payload.update(phase=RUNTIME_PHASE, detail=RUNTIME_DETAIL)
         write_runtime_swarm_assignment(payload)
         logger.debug("Published runtime swarm assignment: %s", payload)
+    except InvalidSwarmOffset as exc:
+        logger.warning(
+            "Rejected swarm assignment for hw_id=%s; invalid %s=%r. Previous assignment kept.",
+            HW_ID,
+            exc.field,
+            exc.raw,
+        )
     except Exception as exc:
         logger.warning("Failed to publish runtime swarm assignment: %s", exc)
 
@@ -1081,14 +1094,20 @@ async def update_swarm_config_periodically(drone):
                 if new_cfg is None:
                     logger.error(f"[Periodic Update] No swarm entry for HW_ID={HW_ID}")
                 else:
+                    try:
+                        new_offsets = finite_swarm_offsets(new_cfg)
+                    except InvalidSwarmOffset as exc:
+                        logger.warning(
+                            "[Periodic Update] Rejecting assignment for HW_ID=%s; invalid %s=%r. Keeping the previous assignment.",
+                            HW_ID,
+                            exc.field,
+                            exc.raw,
+                        )
+                        await asyncio.sleep(Params.SMART_SWARM_CONFIG_REFRESH_INTERVAL_SEC)
+                        continue
                     publish_runtime_assignment(new_cfg)
                     config_changed = False
                     # Determine new role/offsets/frame
-                    new_offsets     = {
-                        'x':   new_cfg['offset_x'],
-                        'y':   new_cfg['offset_y'],
-                        'z':   new_cfg['offset_z']
-                    }
                     new_frame       = new_cfg['frame']
                     new_leader      = new_cfg['follow']
                     new_is_leader   = (new_leader == 0)
