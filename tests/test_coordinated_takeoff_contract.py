@@ -13,7 +13,7 @@ def report(**changes):
 
 
 def test_takeoff_mode_is_explicit_typed_and_mission_specific():
-    for mode in ('coordinated', 'independent'):
+    for mode in ('coordinated', 'best_effort', 'independent'):
         command = SubmitCommandRequest(mission_type=10, target_drone_ids=['1', '2'], takeoff_mode=mode)
         assert command.takeoff_mode == mode
     with pytest.raises(ValidationError):
@@ -27,7 +27,8 @@ def test_mode_is_bound_into_existing_preparation_identity():
                 command_report_capability='x' * 43)
     a = LaunchPreparationBinding.from_command(DroneCommandRequest(**base, takeoff_mode='coordinated'))
     b = LaunchPreparationBinding.from_command(DroneCommandRequest(**base, takeoff_mode='independent'))
-    assert a.immutable_payload_sha256 != b.immutable_payload_sha256
+    c = LaunchPreparationBinding.from_command(DroneCommandRequest(**base, takeoff_mode='best_effort'))
+    assert len({a.immutable_payload_sha256, b.immutable_payload_sha256, c.immutable_payload_sha256}) == 3
 
 
 def test_conditional_hold_cannot_become_a_general_launch_or_recovery_override():
@@ -42,7 +43,7 @@ def test_conditional_hold_cannot_become_a_general_launch_or_recovery_override():
 
 @pytest.mark.parametrize('change', [
     dict(armed=False), dict(armed='true'), dict(landed_state='IN_AIR'),
-    dict(lease_remaining_ms=0), dict(sequence=-1), dict(sequence=True),
+    dict(lease_remaining_ms=0), dict(sequence=-1), dict(sequence=True), dict(timing_degraded="true"),
     dict(hw_id=' 1'), dict(unknown='ignored'), dict(challenge='short'),
 ])
 def test_armed_barrier_cannot_accept_invalid_or_coerced_evidence(change):

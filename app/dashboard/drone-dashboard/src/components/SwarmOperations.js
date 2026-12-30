@@ -51,6 +51,7 @@ const FOLLOWING_PHASES = new Set(['active', 'tracking']);
 const AIRBORNE_PHASES = new Set([...FOLLOWING_PHASES, 'acquiring', 'settling', 'tracking_degraded', 'holding', 'recovering']);
 const RETURN_NODE_LABELS = {
   following: 'Following', holding: 'Holding', returning: 'Returning', approaching: 'Approaching', landing: 'Landing',
+  land_requested: 'Land requested', grounded: 'Grounded · armed',
   takeover: 'Control changed', unconfirmed: 'Return unconfirmed',
   rtl_requested: 'PX4 Return requested', rtl_confirmed: 'In PX4 Return',
   rtl_unconfirmed: 'PX4 Return unconfirmed', rtl_rejected: 'PX4 Return rejected',
@@ -253,6 +254,7 @@ export default function SwarmOperations({ aircraftIntent, onAircraftIntentConsum
     try { sessionStorage.setItem(storageKey, id); } catch (_) { /* storage is optional */ }
   };
   // A disappeared explicit cluster is intentionally NOT replaced by another.
+  const resolvingCluster = (!preview && !previewError) || (clusters.length > 0 && selection.key !== storageKey);
   const cluster = selection.key === storageKey
     ? clusters.find((item) => item.cluster_id === selection.id) : null;
   // Keep the saved relationship/selection visible across a failed preview,
@@ -723,14 +725,14 @@ export default function SwarmOperations({ aircraftIntent, onAircraftIntentConsum
   return (
     <section className="swarm-ops operator-console" aria-label="Swarm operations">
       <header className="swarm-ops__header">
-        <div>{clusters.length === 1 && cluster && <strong>Cluster {cluster.cluster_id}</strong>}{(clusters.length > 1 || !cluster) && <label>
+        <div>{resolvingCluster && <span role="status">Loading formation…</span>}{clusters.length === 1 && cluster && <strong>Cluster {cluster.cluster_id}</strong>}{!resolvingCluster && (clusters.length > 1 || !cluster) && <label>
           <select aria-label="Swarm formation" value={cluster?.cluster_id || ''} disabled={busy || returnReviewOpen || Boolean(takeoff.progress) || returning}
             onChange={(e) => chooseCluster(e.target.value)}>
             {!cluster && <option value="">Select formation</option>}
             {clusters.map((c) => <option key={c.cluster_id} value={c.cluster_id}>Cluster {c.cluster_id} · {c.members.length} drones</option>)}
           </select>
         </label>}</div>
-        {(!groupLanding || displayStatus.warning) &&
+        {cluster && (!groupLanding || displayStatus.warning) &&
           <StatusBadge tone={displayStatus.warning ? 'warning' : 'neutral'}>{displayStatus.status}</StatusBadge>}
         <SwarmOtherActions>
           <a href="/globe-view">Globe</a>
@@ -748,10 +750,10 @@ export default function SwarmOperations({ aircraftIntent, onAircraftIntentConsum
         </SwarmOtherActions>
       </header>
       <div className="swarm-ops__targets">
-        <CommandAircraftControl ids={commandScope.ids} aircraft={pickerAircraft} totalCount={ids.length}
+        {cluster && commandScope.initialized && <CommandAircraftControl ids={commandScope.ids} aircraft={pickerAircraft} totalCount={ids.length}
           review={{ unresolvedIds: commandScope.missing, hiddenIds: [] }}
           disabled={!commandScope.initialized || Boolean(confirmation) || returnReviewOpen || busy || Boolean(takeoff.progress) || returning}
-          onOpen={() => setChoosingRecipients(true)} />
+          onOpen={() => setChoosingRecipients(true)} />}
       </div>
       <div className="swarm-ops__actions">
         {primary === 'takeoff' && <ActionButton pendingLabel="Checking…" type="button" className="operator-button operator-button--primary"
@@ -760,7 +762,7 @@ export default function SwarmOperations({ aircraftIntent, onAircraftIntentConsum
         {(primary === 'start' || (primary === 'return' && !returning && toolbarRejoining)) && startAction}
         {primary === 'progress' && <strong role="status">{progress === 'Joining' ? 'Joining formation' : progress}</strong>}
         {primary === 'following' && <strong role="status">Following</strong>}
-        {primary === 'select' && <button type="button" className="operator-button operator-button--primary"
+        {cluster && primary === 'select' && <button type="button" className="operator-button operator-button--primary"
           disabled={!commandScope.initialized} onClick={() => setChoosingRecipients(true)}>Select aircraft</button>}
         {primary === 'return' && !returning && !toolbarRejoining && selectedFollowers.length > 0 &&
           <RejoinStatus followers={selectedFollowers} rows={flightRows} members={members} />}
@@ -809,7 +811,7 @@ export default function SwarmOperations({ aircraftIntent, onAircraftIntentConsum
         {!waitingForFollowers && <button type="button" className="operator-button operator-button--ghost" disabled={!canCommand}
           onClick={() => review('land')}><FaArrowDown aria-hidden="true" /> Land here</button>}
         <button type="button" className="operator-button operator-button--ghost" disabled={!canCommand}
-          onClick={() => review('rtl')}><FaHome aria-hidden="true" /> RTL</button>
+          title="Each aircraft returns to its own home" onClick={() => review('rtl')}><FaHome aria-hidden="true" /> RTL</button>
         {canJog && <button type="button" className="operator-button operator-button--ghost"
           onClick={() => setJog({ key: jogKey })}><FaArrowsAlt aria-hidden="true" /> Jog</button>}
       </div>
@@ -817,6 +819,7 @@ export default function SwarmOperations({ aircraftIntent, onAircraftIntentConsum
         <strong>{memberLabel(inspected, members)}</strong><span>{movementSummary(inspected, members)}</span>
         <span>Flight · {lastSeen && 'Last seen · '}{displayInspected.phase}</span>
         <p>PX4 mode: {displayInspected.member?.available ? getFlightModeName(displayInspected.member.flight_mode) : 'Unknown'}</p>
+        {flightRows[inspectedId]?.reviewRequired && <p>Following needs your confirmation. Select Rejoin to review.</p>}
         {flightRows[inspectedId]?.label === 'Check mode' && <p>Rejoin unavailable. Check PX4 Hold, leader activity and the last command.</p>}
         {preview?.runtime_nodes?.[inspectedId]?.report?.detail && <p>{preview.runtime_nodes[inspectedId].report.detail}</p>}
         <LeaderLinkDetails follow={inspected.follow} observation={links[inspectedId]}
@@ -831,7 +834,7 @@ export default function SwarmOperations({ aircraftIntent, onAircraftIntentConsum
         captureHref={`/swarm-design?tab=formation&capture=1${cluster ? `&drone=${encodeURIComponent(cluster.cluster_id)}` : ''}&capture_targets=1${commandScope.ids.map(id => `&target_hw_ids=${encodeURIComponent(id)}`).join('')}`}
         disabled={busy} captureDisabled={!cluster || members.length < 2} />
 
-      {!cluster && preview && <p role="status">{clusters.length ? 'Select a saved formation.' : <a href="/swarm-design?tab=formation">Create a formation</a>}</p>}
+      {!resolvingCluster && !cluster && preview && <p role="status">{clusters.length ? 'Select a saved formation.' : <a href="/swarm-design?tab=formation">Create a formation</a>}</p>}
       {error && !confirmation && <p role="alert">{error}</p>}
       {choosingRecipients && <CommandAircraftPicker selectedIds={commandScope.ids} configuredIds={ids} aircraft={pickerAircraft}
         preset={{ label: 'Cluster', ariaLabel: 'Use entire cluster', ids, Icon: FaLayerGroup, title: 'Use the entire displayed formation' }}
@@ -859,11 +862,14 @@ export default function SwarmOperations({ aircraftIntent, onAircraftIntentConsum
             <small title={`Not commanded: ${swarmNamesSummary(members.filter(m => !confirmation.targets.includes(m.hw_id)).map(m => memberLabel(m, members))) || 'None'}`}>
               {confirmation.targets.length}/{members.length} aircraft</small>
           </div>
+          {confirmation.rejoin && confirmation.targets.map(id => {
+            const node = preview?.runtime_nodes?.[id];
+            const reason = node?.review_required && node.report?.detail;
+            return reason && <small key={id}>{confirmation.targets.length > 1 && `${aircraftNames([id])[0]} · `}{reason}</small>;
+          })}
+          {confirmation.rejoin && confirmation.references?.length > 0 &&
+            <small><FaLink aria-hidden="true" /> Leader reference · {aircraftNames(confirmation.references).join(' · ')}</small>}
           {confirmation.unchangedSelection?.length > 0 && <small>Unchanged · {aircraftNames(confirmation.unchangedSelection).join(' · ')}</small>}
-          {confirmation.action === 'start' && confirmation.rejoin && <div className="swarm-ops__rejoin-summary">
-            <small>Will rejoin · {aircraftNames(confirmation.targets).join(' · ')}</small>
-            {((confirmation.references || []).length + (confirmation.unchangedSelection || []).length) > 0 && <small>Already following · {aircraftNames([...(confirmation.references || []), ...(confirmation.unchangedSelection || [])]).join(' · ')}</small>}
-          </div>}
           {confirmation.action === 'start' && !confirmation.rejoin && <>
             {(confirmation.references || []).length > 0 && <small className="swarm-ops__references" title="Read-only leader references. No command is sent to these aircraft."><FaLink aria-hidden="true" /> Leader reference: {swarmNamesSummary(confirmation.references.map(id => aircraftNames([id])[0]))}</small>}
             <details className="swarm-ops__review-checks">

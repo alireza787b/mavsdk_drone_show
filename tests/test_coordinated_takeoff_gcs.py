@@ -12,9 +12,9 @@ from src.coordinated_takeoff_contract import TakeoffStageRequest, TakeoffStageRe
 from api_routes.takeoff import create_takeoff_router
 
 
-async def operation(*, state_dir=None, acknowledge=True):
+async def operation(*, state_dir=None, acknowledge=True, mode='coordinated'):
     tracker = CommandTracker(state_dir=state_dir)
-    command_id = await tracker.create_command(mission_type=10, target_drones=['1', '2'], params={'takeoff_mode': 'coordinated'})
+    command_id = await tracker.create_command(mission_type=10, target_drones=['1', '2'], params={'takeoff_mode': mode})
     await tracker.initialize_coordinated_takeoff(command_id, SimpleNamespace())
     capabilities = await tracker.get_callback_capabilities(command_id)
     if acknowledge:
@@ -32,8 +32,9 @@ async def report(tracker, command_id, capabilities, hw, sequence, challenge=None
 
 
 @pytest.mark.asyncio
-async def test_all_armed_barrier_requires_fresh_challenge_and_every_ack():
-    tracker, cid, caps = await operation(acknowledge=False)
+@pytest.mark.parametrize('mode', ['coordinated', 'best_effort'])
+async def test_all_armed_barrier_requires_fresh_challenge_and_every_ack(mode):
+    tracker, cid, caps = await operation(mode=mode, acknowledge=False)
     a = await report(tracker, cid, caps, '1', 0)
     b = await report(tracker, cid, caps, '2', 0)
     assert a['decision'] == b['decision'] == 'wait'
@@ -68,8 +69,9 @@ async def test_delayed_challenge_or_node_failure_never_releases(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_short_armed_lease_aborts_group():
-    tracker, cid, caps = await operation()
+@pytest.mark.parametrize('mode', ['coordinated', 'best_effort'])
+async def test_short_armed_lease_aborts_group(mode):
+    tracker, cid, caps = await operation(mode=mode)
     a = await report(tracker, cid, caps, '1', 0)
     b = await report(tracker, cid, caps, '2', 0)
     await report(tracker, cid, caps, '1', 1, a['challenge'])
@@ -97,21 +99,23 @@ async def test_normal_climb_does_not_expire_ground_heartbeat(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_restart_and_cancel_fence_late_ready(tmp_path):
-    tracker, cid, caps = await operation(state_dir=str(tmp_path))
+@pytest.mark.parametrize('mode', ['coordinated', 'best_effort'])
+async def test_restart_and_cancel_fence_late_ready(mode, tmp_path):
+    tracker, cid, caps = await operation(mode=mode, state_dir=str(tmp_path))
     a = await report(tracker, cid, caps, '1', 0)
     tracker.close()
     restored = CommandTracker(state_dir=str(tmp_path))
     assert (await report(restored, cid, caps, '1', 1, a['challenge']))['decision'] == 'abort'
     restored.close()
-    tracker, cid, caps = await operation()
+    tracker, cid, caps = await operation(mode=mode)
     await tracker.abort_coordinated_takeoff(cid, 'Launch cancelled', before_release_only=True)
     assert (await report(tracker, cid, caps, '2', 0))['decision'] == 'abort'
 
 
 @pytest.mark.asyncio
-async def test_callback_auth_and_replay_do_not_refresh_evidence():
-    tracker, cid, caps = await operation()
+@pytest.mark.parametrize('mode', ['coordinated', 'best_effort'])
+async def test_callback_auth_and_replay_do_not_refresh_evidence(mode):
+    tracker, cid, caps = await operation(mode=mode)
     a = await report(tracker, cid, caps, '1', 0)
     again = await report(tracker, cid, caps, '1', 0)
     assert a['challenge'] == again['challenge']
@@ -136,8 +140,9 @@ async def test_heartbeats_do_not_fsync_or_persist_challenge(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_readiness_and_cancel_routes_are_compact_and_never_arm():
-    tracker, cid, caps = await operation()
+@pytest.mark.parametrize('mode', ['coordinated', 'best_effort'])
+async def test_readiness_and_cancel_routes_are_compact_and_never_arm(mode):
+    tracker, cid, caps = await operation(mode=mode)
     service = SimpleNamespace(review_takeoff=AsyncMock(return_value={
         hw: dict(hw_id=hw, status='ready', reason='Ready', valid_for_ms=1500, coordinated_takeoff_supported=True)
         for hw in ['1', '2']}))
@@ -155,7 +160,7 @@ async def test_readiness_and_cancel_routes_are_compact_and_never_arm():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize('mode,count,expected', [(None, 2, 'coordinated'), ('independent', 2, 'independent'), (None, 1, 'independent')])
+@pytest.mark.parametrize('mode,count,expected', [('best_effort', 2, 'best_effort'), ('best_effort', 1, 'independent'), (None, 2, 'coordinated'), ('independent', 2, 'independent'), (None, 1, 'independent')])
 async def test_submission_defaults_only_multiaircraft_to_coordinated(mode, count, expected):
     from tests.test_command_submission_async import _submission_deps
     from command_submission import submit_tracked_command
@@ -171,31 +176,33 @@ async def test_submission_defaults_only_multiaircraft_to_coordinated(mode, count
                 break
             await asyncio.sleep(.01)
         assert status['params']['takeoff_mode'] == expected
-        assert bool(status['coordinated_takeoff']) == (expected == 'coordinated')
+        assert bool(status['coordinated_takeoff']) == (expected != 'independent')
         assert deps.get_fleet_rpc_service().dispatch_calls[0]['command_data']['takeoff_mode'] == expected
     finally:
         await coordinator.stop()
 
 
 @pytest.mark.asyncio
-async def test_preparation_rejects_old_node_without_coordinated_capability():
+@pytest.mark.parametrize('mode', ['coordinated', 'best_effort'])
+async def test_preparation_rejects_old_node_without_coordinated_capability(mode):
     from fleet_rpc import FleetRPCService
     from tests.test_fleet_rpc import _params, _drones, _callback_capabilities, _prepared_launch_payload
     async def respond(request):
-        return httpx.Response(200, json=_prepared_launch_payload(request))
+        return httpx.Response(200, json={**_prepared_launch_payload(request), 'coordinated_takeoff_supported': mode == 'best_effort'})
     async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
         service = FleetRPCService(_params(), client=client)
         drones = _drones(2)
         result = await service.prepare_launch(drones, dict(command_id='old-node', mission_type=10,
-            takeoff_mode='coordinated'), callback_capabilities=_callback_capabilities(drones))
+            takeoff_mode=mode), callback_capabilities=_callback_capabilities(drones))
         assert not result['all_prepared'] and not result['preparation_tokens']
         assert all('Update aircraft' in row['summary'] for row in result['results'].values())
 
 
 @pytest.mark.asyncio
-async def test_recovery_fences_old_stage_and_requires_conditional_hold(monkeypatch):
+@pytest.mark.parametrize('mode', ['coordinated', 'best_effort'])
+async def test_recovery_fences_old_stage_and_requires_conditional_hold(mode, monkeypatch):
     from api_routes.takeoff import fail_coordinated_takeoff
-    tracker, cid, caps = await operation()
+    tracker, cid, caps = await operation(mode=mode)
     state = tracker._commands[cid].params['_coordinated_takeoff']
     state.update(phase='released', release_at_unix_ms=1)
     rpc = SimpleNamespace(review_takeoff_recovery=AsyncMock(return_value=['2']))
@@ -357,3 +364,19 @@ async def test_takeoff_review_respects_source_and_independent_leases(monkeypatch
         assert value.get("px4_arming_report") is None
     if case == "report_survives_observation":
         assert 0 < value["px4_arming_report"]["remaining_valid_ms"] < 600
+
+
+@pytest.mark.asyncio
+async def test_best_effort_journals_degraded_timing_without_changing_release():
+    tracker, cid, caps = await operation(mode='best_effort')
+    a = await report(tracker, cid, caps, '1', 0)
+    b = await report(tracker, cid, caps, '2', 0)
+    a = await report(tracker, cid, caps, '1', 1, a['challenge'], timing_degraded=True)
+    assert a['decision'] == 'wait'
+    b = await report(tracker, cid, caps, '2', 1, b['challenge'])
+    a = await report(tracker, cid, caps, '1', 2, a['challenge'])
+    assert a['decision'] == b['decision'] == 'release'
+    snapshot = (await tracker.get_status(cid))['coordinated_takeoff']
+    assert snapshot['timing_degraded'] is True
+    assert snapshot['targets']['1']['timing_degraded'] is True
+    assert snapshot['targets']['2']['timing_degraded'] is False

@@ -84,6 +84,7 @@ class LiveArmabilityTrustEnvelope(BaseModel):
     remaining_valid_ms: StrictInt = Field(..., ge=0)
     server_processing_ms: StrictInt = Field(..., ge=0)
     coordinated_takeoff_supported: StrictBool = False
+    best_effort_takeoff_supported: StrictBool = False
     px4_arming_report: Optional[Dict[str, Any]] = None
 
     @property

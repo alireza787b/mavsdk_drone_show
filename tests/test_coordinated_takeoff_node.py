@@ -151,3 +151,82 @@ def test_conditional_hold_fences_effective_owner_and_fresh_native_takeoff(fault)
     if fault == "unknown": c.landed_state = None
     if fault == "completed": c.drone_setup._active_mission_command_id = None
     assert api._conditional_takeoff_hold_ready("original") is (fault is None)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("offset,rtt,degraded", [(0, 0, False), (50, 0, True), (-50, 0, True), (0, .6, True)])
+async def test_best_effort_uses_fresh_relative_release_and_rechecks_ground(monkeypatch, offset, rtt, degraded):
+    import src.action_runners.coordinated_takeoff as module
+
+    elapsed = [0.]
+    monkeypatch.setattr(module, "time", SimpleNamespace(
+        monotonic=lambda: elapsed[0], time=lambda: 100 + offset + elapsed[0],
+    ))
+    item = CoordinatedTakeoffGate({"takeoff_mode": "best_effort"})
+    item.deadline = 2
+
+    async def report(*args):
+        if item.report.await_count == 1:
+            elapsed[0] += rtt
+        server = int((100 + elapsed[0]) * 1000)
+        return TakeoffStageResponse(decision="release", release_at_unix_ms=100000 + int(rtt * 1000) + 20,
+            server_time_unix_ms=server, challenge="z"*16)
+
+    async def sample(*args):
+        if item.report.await_count:
+            elapsed[0] += .025
+        return ground()
+
+    item.report = AsyncMock(side_effect=report)
+    observe = AsyncMock(side_effect=sample)
+    result = await item.wait_for_release(None, observe)
+    assert item.released and result.on_ground
+    assert item.timing_degraded is degraded
+    assert observe.await_count >= 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("fault", [
+    "abort", "revoked", "changed", "expired", "exceeds_lease", "stale_rtt", "lost_ground", "stale_receipt", "combined_delay",
+])
+async def test_best_effort_fences_invalid_release_even_with_skew(monkeypatch, fault):
+    import src.action_runners.coordinated_takeoff as module
+
+    elapsed = [0.]
+    monkeypatch.setattr(module, "time", SimpleNamespace(
+        monotonic=lambda: time.monotonic() + elapsed[0], time=lambda: time.time() + 60,
+    ))
+    item = CoordinatedTakeoffGate({"takeoff_mode": "best_effort"})
+    item.deadline = time.monotonic() + 3
+    monkeypatch.setattr(module.Params, "COORDINATED_TAKEOFF_REPORT_INTERVAL_SEC", .01)
+
+    async def report(*args):
+        if fault == "abort":
+            return TakeoffStageResponse(decision="abort", reason="Peer failed")
+        if fault == "combined_delay" and item.report.await_count == 1:
+            elapsed[0] += .6
+        if fault == "stale_rtt":
+            elapsed[0] += 1.1
+        if fault == "revoked" and item.report.await_count > 1:
+            return TakeoffStageResponse(decision="wait", server_time_unix_ms=1000)
+        deadline = {"expired": 999, "exceeds_lease": 5000}.get(fault, 1100)
+        if fault == "changed":
+            deadline += item.report.await_count
+        return TakeoffStageResponse(decision="release", release_at_unix_ms=deadline,
+            server_time_unix_ms=1000, challenge="z"*16)
+
+    async def observe(*args):
+        sample = ground()
+        if item.report.await_count:
+            if fault == "combined_delay" and item.report.await_count == 2:
+                elapsed[0] += .6
+            if fault == "stale_receipt":
+                elapsed[0] += 1.1
+            if fault == "lost_ground":
+                sample.on_ground = False
+        return sample
+
+    item.report = AsyncMock(side_effect=report)
+    with pytest.raises(ActionSafetyError):
+        await item.wait_for_release(None, observe)
+    assert not item.released

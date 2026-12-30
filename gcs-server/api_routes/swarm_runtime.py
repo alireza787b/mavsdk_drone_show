@@ -84,7 +84,9 @@ def create_swarm_runtime_router(deps):
 
     @router.post("/api/v1/swarm/runtime/swarm-return/preview", responses=conflicts)
     async def preview_swarm_return(request: SwarmReturnPreview, http: Request):
-        return await _review_result(http, deps.swarm_return_service.preview(request.target_drone_ids, layout=request.layout))
+        return await _review_result(http, deps.swarm_return_service.preview(
+            request.target_drone_ids, layout=request.layout, landing_timing=request.landing_timing,
+        ))
 
     @router.post("/api/v1/swarm/runtime/swarm-return", status_code=202, responses=conflicts)
     async def start_swarm_return(request: SwarmReturnRequest, http: Request):

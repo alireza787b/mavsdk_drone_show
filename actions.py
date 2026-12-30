@@ -1597,17 +1597,22 @@ async def land(drone, *, return_step=None):
         # LAND is itself the recovery command.  A preliminary HOLD can be
         # rejected while LAND remains available, so it must never gate or
         # delay the primary recovery action.
+        timing = None
         if return_step:
             from src.action_runners.precision_move import verify_return_step
             # Releasing the existing follower controller can put PX4 in Hold.
             # Accept that command-bound transition, but never a pilot mode or
             # a different installed command.
-            await verify_return_step(
-                return_step,
-                releasing=return_step.get("guard", {}).get("formation_phase") == "land",
-                drone=drone if return_step.get("guard", {}).get("formation_phase") == "land" else None,
-            )
+            guard = return_step.get("guard", {})
+            releasing = guard.get("formation_phase") == "land"
+            state = await verify_return_step(return_step, releasing=releasing, drone=drone if releasing else None)
+            if releasing and guard.get("land_timing") is not None:
+                from src.swarm_return_timing import time_native_land
+                timing = await time_native_land(return_step, state)
+                _set_final_vehicle_state({"landing_timing": timing})
         await drone.action.land()
+        if timing:
+            logger.info("Swarm Return native Land invocation: %s", timing)
         led_controller = _optional_led_controller()
         _safe_led_call(led_controller, "set_color", 255, 255, 0)
         await wait_until_landed_state(
@@ -1653,6 +1658,8 @@ async def land(drone, *, return_step=None):
         postflight = await finish_grounded_recovery(drone, logger=logger)
         final_state = dict(postflight.get('observation') or {})
         final_state['postflight_mode'] = {k: v for k, v in postflight.items() if k != 'observation'}
+        if timing:
+            final_state["landing_timing"] = timing
         _set_final_vehicle_state(final_state)
         logger.info("Landing successful.")
     except ActionError as e:

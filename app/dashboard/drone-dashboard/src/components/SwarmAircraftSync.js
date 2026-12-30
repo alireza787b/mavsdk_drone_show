@@ -46,7 +46,7 @@ export function StationSyncCount({ assignments }) {
   if (count === states.length) {
     return <span role="status">{context.draft ? 'Station settings synced' : 'Settings synced'} · {progress}</span>;
   }
-  if (states.includes('pending')) return <span role="status">Settings pending · {progress}</span>;
+  if (states.includes('pending')) return <span role="status">Settings · {progress} confirmed · Waiting for aircraft</span>;
   return <span role="status">Station settings · {progress} confirmed</span>;
 }
 

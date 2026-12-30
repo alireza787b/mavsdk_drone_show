@@ -1,3 +1,4 @@
+import { FlightTimingContext } from '../contexts/FlightTimingContext';
 import React from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import SwarmReturnControl from './SwarmReturnControl';
@@ -472,7 +473,7 @@ test('finishing Jog refreshes the same review without sending Return', async () 
   } } } });
   render(<SwarmReturnControl {...props} onRecovery={jest.fn()} />);
   fireEvent.click(screen.getByRole('button', { name: 'Swarm Return' }));
-  expect(await screen.findByText(/Finishing movement/)).toBeVisible();
+  expect(await screen.findByText(/Finishing movement/)).toHaveAttribute('role', 'status');
   expect(screen.getByRole('button', { name: 'Land here' })).toBeEnabled();
   expect(await screen.findByRole('button', { name: 'Start Swarm Return' }, { timeout: 3500 })).toBeEnabled();
   expect(postGcsResource.mock.calls.map(([url]) => url)).toEqual([route + '/preview', route + '/preview']);
@@ -489,8 +490,67 @@ test('a late disarm heartbeat keeps the completed receipt until the next takeoff
   fireEvent.click(start);
   const progress = await screen.findByRole('region', { name: 'Swarm Return progress' });
   expect(progress).toHaveAttribute('data-landed', 'true');
-  view.rerender(<SwarmReturnControl {...props} members={members.map(m => ({ ...m, armed: false }))} />);
+  view.rerender(<SwarmReturnControl {...props} members={members} groundedIds={['1', '2']} />);
+  expect(screen.getByText('Live ground status · 2/3 confirmed')).toBeVisible();
+  view.rerender(<SwarmReturnControl {...props} groundedIds={ids} members={members.map(m => ({ ...m, armed: false }))} />);
+  expect(screen.queryByText(/Live ground status/)).toBeNull();
   expect(progress).toBeVisible();
   view.rerender(<SwarmReturnControl {...props} members={members.map(m => ({ ...m, landed_state: 3 }))} />);
   expect(progress).not.toBeInTheDocument();
+});
+
+test('landing timing changes require a matching new preview with the original recipients', async () => {
+  postGcsResource.mockImplementation((path, payload) => Promise.resolve({ data: path.endsWith('/preview')
+    ? { ...plan, plan_id: payload.landing_timing, layout: 'captured', landing_timing: payload.landing_timing, recovery_sec: 35 }
+    : { ...operation, idempotency_key: payload.idempotency_key, plan_id: payload.plan_id } }));
+  render(<FlightTimingContext.Provider value={{ landing_timing: 'best_effort' }}>
+    <SwarmReturnControl {...props} />
+  </FlightTimingContext.Provider>);
+  const { dialog } = await review();
+  expect(dialog.getByText(/35 s then land/)).toBeVisible();
+  const select = dialog.getByRole('combobox', { name: 'Landing timing' });
+  expect(select).toHaveValue('best_effort');
+  fireEvent.change(select, { target: { value: 'independent' } });
+  expect(await dialog.findByRole('combobox', { name: 'Landing timing' })).toHaveValue('independent');
+  expect(postGcsResource).toHaveBeenLastCalledWith(route + '/preview',
+    { target_drone_ids: ids, layout: 'captured', landing_timing: 'independent' }, expect.anything());
+  fireEvent.click(dialog.getByRole('button', { name: 'Start Swarm Return' }));
+  await waitFor(() => expect(postGcsResource).toHaveBeenLastCalledWith(route,
+    { target_drone_ids: ids, plan_id: 'independent', idempotency_key: expect.any(String) }, expect.anything()));
+});
+
+test('missing launch evidence advises only for the selected airborne leader and never blocks review', () => {
+  const members = props.members.map(m => ({ ...m, follow: m.hw_id === '1' ? '0' : '1',
+    available: true, armed: true, landed_state: 2 }));
+  const view = render(<SwarmReturnControl {...props} members={members} />);
+  expect(screen.getByText(/Launch point unconfirmed/)).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Swarm Return' })).toBeEnabled();
+  view.rerender(<SwarmReturnControl {...props} members={members} targetIds={['2', '3']} />);
+  expect(screen.queryByText(/Launch point unconfirmed/)).toBeNull();
+  for (const update of [{ landed_state: 1 }, { armed: false }, { available: false }, { flight_id: 'current' }]) {
+    view.rerender(<SwarmReturnControl {...props} members={[{ ...members[0], ...update }, ...members.slice(1)]} />);
+    expect(screen.queryByText(/Launch point unconfirmed/)).toBeNull();
+  }
+});
+
+test('a long Jog keeps direct recovery available past the request timeout and closing stops previews', async () => {
+  jest.useFakeTimers();
+  try {
+    postGcsResource.mockRejectedValue({ response: { status: 409, data: { recovery: {
+      code: 'leader_moving', hw_ids: ['1'], message: 'Finishing movement.',
+    } } } });
+    render(<SwarmReturnControl {...props} onRecovery={jest.fn()} />);
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Swarm Return' })));
+    for (let i = 0; i < 10; i++) await act(async () => { jest.advanceTimersByTime(1500); });
+    expect(screen.getByText(/Finishing movement/)).toHaveAttribute('role', 'status');
+    expect(screen.getByRole('button', { name: 'Land here' })).toBeEnabled();
+    const calls = postGcsResource.mock.calls.length;
+    expect(calls).toBeGreaterThan(8);
+    expect(postGcsResource.mock.calls.every(([url]) => url === route + '/preview')).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Land here' }));
+    await act(async () => { jest.advanceTimersByTime(4500); });
+    expect(postGcsResource).toHaveBeenCalledTimes(calls);
+  } finally {
+    jest.useRealTimers();
+  }
 });

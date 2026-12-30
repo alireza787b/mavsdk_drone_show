@@ -1865,7 +1865,7 @@ def test_native_follower_mode_is_bound_to_child_and_reentry_deadline():
     assert read() is None
 
 
-@pytest.mark.parametrize("event", ["aligned", "landing", "lost", "reset", "withheld"])
+@pytest.mark.parametrize("event", ["aligned", "landing", "uncaptured_landing", "lost", "reset", "withheld"])
 async def test_return_projects_fixed_slot_in_existing_follower_then_brakes_for_land(
     swarm_runtime, monkeypatch, reporting_aircraft, event,
 ):
@@ -1892,7 +1892,10 @@ async def test_return_projects_fixed_slot_in_existing_follower_then_brakes_for_l
     session = SwarmSessionRuntime(r.Params, logging.getLogger(__name__))
     session.return_alignment_id = "return"
     session.return_slot = LocalSlot((5., 0.), (3., 0.), now + 1, r.FORMATION_CONFIG_VERSION, "1", "return", now)
-    if event == "landing":
+    if event in {"landing", "uncaptured_landing"}:
+        r.LEADER_STATE.update(pos_d=-3., vel_d=1.)
+        if event == "uncaptured_landing":
+            session.return_alignment_id = None
         session.return_landing_id = "return"
         session.return_slot = None
     elif event == "lost":

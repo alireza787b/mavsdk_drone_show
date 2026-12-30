@@ -24,6 +24,7 @@ import {
   StatusBadge,
 } from '../components/ui';
 import useGcsGitInfo from '../hooks/useGcsGitInfo';
+import StationMapSettings from '../components/settings/StationMapSettings';
 import useGcsRuntimeStatus from '../hooks/useGcsRuntimeStatus';
 import { useAuth } from '../contexts/AuthContext';
 import {
@@ -707,6 +708,8 @@ function RuntimeAdminPage({ runtimeOverride = null, gitInfoOverride = null }) {
             </div>
           </dl>
         </article>
+
+        <StationMapSettings isAdmin={auth.role === 'admin'} authEnabled={auth.dashboardAuthEnabled || auth.apiAuthEnabled} />
 
         <article className="runtime-admin-page__card runtime-admin-page__card--wide">
           <div className="runtime-admin-page__card-header">

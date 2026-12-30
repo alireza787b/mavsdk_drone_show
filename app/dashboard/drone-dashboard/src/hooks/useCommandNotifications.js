@@ -52,12 +52,12 @@ export default function useCommandNotifications(scope, history) {
   useEffect(() => {
     const changed = history.filter(row => {
       const receipt = receipts.get(row.commandId);
-      return receipt && receipt.result !== resultKey(row);
+      return receipt && !row.activeSwarmReturnId && receipt.result !== resultKey(row);
     });
     if (!changed.length) return;
     for (const row of changed) {
       const origin = receipts.get(row.commandId).origin;
-      if (origin && origin !== window.location.pathname) notifyCommandResult(row);
+      if (!row.completedSwarmReturnId && origin && origin !== window.location.pathname) notifyCommandResult(row);
     }
     recordResults(changed, 'result');
   }, [history, receipts, recordResults]);
@@ -65,7 +65,7 @@ export default function useCommandNotifications(scope, history) {
   const clearResults = useCallback(rows => recordResults(rows, 'cleared'), [recordResults]);
   const newResults = useMemo(() => history.filter(row => {
     const receipt = receipts.get(row.commandId);
-    return receipt && receipt.cleared !== resultKey(row)
+    return receipt && !row.activeSwarmReturnId && !row.completedSwarmReturnId && receipt.cleared !== resultKey(row)
       && !['completed', 'superseded'].includes(row.outcome);
   }), [history, receipts]);
   return { track, newResults, clearResults };

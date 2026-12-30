@@ -134,7 +134,8 @@ class LeaderStateSupervisor:
         delay = self.policy.backoff_max if self.endpoint_policy is not None and target[2] else None
         while target == self.current_target() and self._approval(target) == approval:
             try:
-                await asyncio.wait_for(self.target_changed.wait(), timeout=delay)
+                async with asyncio.timeout(delay):
+                    await self.target_changed.wait()
             except asyncio.TimeoutError:
                 continue
             self.target_changed.clear()
@@ -174,8 +175,8 @@ class LeaderStateSupervisor:
             accepted = False
             observed = False
             try:
-                data = await asyncio.wait_for(self._read_approved(primary, self.policy.request_timeout, paths.policy),
-                                              self.policy.request_timeout)
+                async with asyncio.timeout(self.policy.request_timeout):
+                    data = await self._read_approved(primary, self.policy.request_timeout, paths.policy)
                 if current(paths.policy) and time.monotonic() < deadline:
                     # A standby read must not mutate native motion, boot tracking
                     # or freshness until recovery has actually been confirmed.
@@ -223,15 +224,15 @@ class LeaderStateSupervisor:
             return
         websocket = None
         try:
-            websocket = await asyncio.wait_for(
-                self.client.ws_connect(self._url('ws', candidate, DRONE_WS_SWARM_STATE_ROUTE), heartbeat=15),
-                timeout=self.policy.connect_timeout)
+            async with asyncio.timeout(self.policy.connect_timeout):
+                websocket = await self.client.ws_connect(self._url('ws', candidate, DRONE_WS_SWARM_STATE_ROUTE), heartbeat=15)
             started = time.monotonic()
             deadline = started + 3.0
             arrivals = {}
             while time.monotonic() < deadline:
                 try:
-                    frame = await asyncio.wait_for(websocket.receive(), max(.001, deadline-time.monotonic()))
+                    async with asyncio.timeout(max(0.001, deadline - time.monotonic())):
+                        frame = await websocket.receive()
                 except asyncio.TimeoutError:
                     break  # Completing the observation window is normal.
                 if frame.type in (aiohttp.WSMsgType.CLOSE, aiohttp.WSMsgType.CLOSED, aiohttp.WSMsgType.ERROR):
@@ -262,7 +263,8 @@ class LeaderStateSupervisor:
                 if committed and self._stream_address == candidate:
                     return
                 try:
-                    frame = await asyncio.wait_for(websocket.receive(), max(.001, handoff_deadline-time.monotonic()))
+                    async with asyncio.timeout(max(0.001, handoff_deadline - time.monotonic())):
+                        frame = await websocket.receive()
                 except asyncio.TimeoutError:
                     return
                 if frame.type != aiohttp.WSMsgType.TEXT:
@@ -278,7 +280,8 @@ class LeaderStateSupervisor:
         finally:
             if websocket is not None:
                 try:
-                    await asyncio.wait_for(websocket.close(), timeout=min(1., self.policy.connect_timeout))
+                    async with asyncio.timeout(min(1.0, self.policy.connect_timeout)):
+                        await websocket.close()
                 except (aiohttp.ClientError, asyncio.TimeoutError):
                     pass
 
@@ -329,16 +332,15 @@ class LeaderStateSupervisor:
             url = self._url('ws', address, DRONE_WS_SWARM_STATE_ROUTE)
             try:
                 # sock_connect alone does not bound an HTTP upgrade handshake.
-                websocket = await asyncio.wait_for(
-                    self.client.ws_connect(url, heartbeat=15),
-                    timeout=self.policy.connect_timeout,
-                )
+                async with asyncio.timeout(self.policy.connect_timeout):
+                    websocket = await self.client.ws_connect(url, heartbeat=15)
                 deadline = asyncio.get_running_loop().time() + self.policy.sample_idle_timeout
                 while True:
                     remaining = deadline - asyncio.get_running_loop().time()
                     if remaining <= 0:
                         raise asyncio.TimeoutError("No advancing valid leader motion")
-                    message = await asyncio.wait_for(websocket.receive(), timeout=remaining)
+                    async with asyncio.timeout(remaining):
+                        message = await websocket.receive()
                     if not self._path_current(target, paths):
                         return
                     if paths is not None and paths.requested_address and paths.requested_address != address:
@@ -376,7 +378,8 @@ class LeaderStateSupervisor:
                 fallback_needed.set()
                 if websocket is not None:
                     try:
-                        await asyncio.wait_for(websocket.close(), timeout=min(1.0, self.policy.connect_timeout))
+                        async with asyncio.timeout(min(1.0, self.policy.connect_timeout)):
+                            await websocket.close()
                     except (aiohttp.ClientError, asyncio.TimeoutError):
                         pass
             if switching_to_preferred:

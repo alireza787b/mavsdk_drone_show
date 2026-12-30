@@ -217,14 +217,52 @@ get_dashboard_env_path() {
             printf "%s\n" "${MDS_DASHBOARD_ENV_FILE:?missing dashboard settings path}"
         ' -- "$GCS_CONFIG_FILE"
     else
-        printf '%s\n' "${MDS_DASHBOARD_ENV_FILE:-$(dirname -- "$GCS_CONFIG_FILE")/dashboard.env}"
+        printf '%s\n' "${MDS_DASHBOARD_ENV_FILE:-$(dirname -- "$GCS_CONFIG_FILE")/dashboard/dashboard.env}"
     fi
 }
 
+prepare_dashboard_settings_directory() (
+    local directory="$1" owner uid stage
+    owner=$(get_existing_gcs_env_value MDS_GCS_RUNTIME_USER || true)
+    owner="${owner:-$(gcs_git_sync_service_user)}"
+    uid=$(id -u "$owner") || return 1
+    if [[ ! -e "$directory" && ! -L "$directory" ]]; then
+        local parent
+        parent=$(dirname -- "$directory")
+        mkdir -m 0755 -p -- "$parent" || return 1
+        [[ "$(find "$parent" -maxdepth 0 -type d -uid "$EUID" ! -perm /022 -print)" == "$parent" ]] || {
+            log_error "The dashboard settings directory needs a trusted GCS configuration parent."
+            return 1
+        }
+        stage=$(mktemp -d -- "${directory}.XXXXXX") || return 1
+        trap 'rmdir -- "$stage" 2>/dev/null || true' EXIT
+        chmod 0700 -- "$stage" && chown "$owner:$(id -gn "$owner")" -- "$stage" &&
+            mv -nT -- "$stage" "$directory" || return 1
+    fi
+    [[ "$(find "$directory" -maxdepth 0 -type d -uid "$uid" -perm 0700 -print)" == "$directory" ]] || {
+        log_error "The managed dashboard settings directory requires service ownership and mode 0700."
+        return 1
+    }
+)
+
 configure_dashboard_env() {
     local install_dir="${GCS_INSTALL_DIR:-$(pwd)}"
-    local settings token="" existing=false
+    local settings token="" existing=false migrate=false legacy_path="" default_path prior_path
     settings=$(get_dashboard_env_path) || return 1
+    prior_path="$(dirname -- "$GCS_CONFIG_FILE")/dashboard.env"
+    default_path="$(dirname -- "$GCS_CONFIG_FILE")/dashboard/dashboard.env"
+    if get_existing_gcs_env_value MDS_DASHBOARD_ENV_FILE >/dev/null; then
+        existing=true
+    fi
+    if [[ "$settings" == "$prior_path" && "$existing" == true && -f "$prior_path" && ! -L "$prior_path" ]] &&
+        ! run_as_gcs_dashboard_user bash -c '[[ -O "$1" && -w "$1" && -w "$(dirname -- "$1")" ]]' -- "$prior_path"; then
+        settings="$default_path"
+        legacy_path="$prior_path"
+        migrate=true
+        existing=false
+    elif [[ "$settings" == "$default_path" && "$existing" == false && -f "$prior_path" && ! -L "$prior_path" ]]; then
+        legacy_path="$prior_path"
+    fi
     [[ "$settings" == /* && "$settings" != *$'\n'* && "$settings" != *$'\r'* ]] || {
         log_error "Dashboard settings require an absolute, single-line path"
         return 1
@@ -234,28 +272,38 @@ configure_dashboard_env() {
         log_info "Would prepare dashboard host settings at $settings"
         return 0
     fi
-    if get_existing_gcs_env_value MDS_DASHBOARD_ENV_FILE >/dev/null; then
-        existing=true
-    fi
-    if [[ "$existing" == false && ! -e "$settings" && "${NON_INTERACTIVE:-false}" != true ]]; then
+    if [[ "$existing" == false && -z "$legacy_path" && ! -e "$settings" && "${NON_INTERACTIVE:-false}" != true ]]; then
         prompt_input "Public Mapbox token (leave empty to keep the current map)" "" token || return 1
     fi
-    local -a options=()
+    local -a options=() runner=()
     if [[ "$existing" == true ]]; then options+=(--already-bound); fi
-    printf '%s' "$token" | python3 -B "${GCS_SCRIPT_DIR}/../install_dashboard_settings.py" \
+    if [[ -n "$legacy_path" ]]; then options+=(--legacy-settings "$legacy_path"); fi
+    if [[ "$settings" == "$default_path" ]]; then
+        prepare_dashboard_settings_directory "$(dirname -- "$settings")" || return 1
+        runner=(run_as_gcs_dashboard_user)
+    fi
+    printf '%s' "$token" | "${runner[@]}" python3 -B "${GCS_SCRIPT_DIR}/../install_dashboard_settings.py" \
         --checkout "$install_dir" --system-env "$GCS_CONFIG_FILE" --settings "$settings" "${options[@]}" || return 1
     run_as_gcs_dashboard_user test -r "$settings" || {
         log_error "The dashboard service account cannot read $settings"
         return 1
     }
+    if [[ "$migrate" == true ]]; then
+        activate_dashboard_binding || return 1
+        log_success "Migrated dashboard settings; the original is retained at $legacy_path"
+    fi
     log_success "Dashboard settings ready at $settings"
 }
 
 # Adopt dashboard settings without reconfiguring an already installed backend.
 # The installer lock is held during publication.
 activate_missing_dashboard_binding() (
-    local target staged
     if get_existing_gcs_env_value MDS_DASHBOARD_ENV_FILE >/dev/null || is_dry_run; then return 0; fi
+    activate_dashboard_binding
+)
+
+activate_dashboard_binding() (
+    local target staged
     backup_file "$GCS_CONFIG_FILE" || return 1
     target=$(realpath -e -- "$GCS_CONFIG_FILE") || return 1
     staged=$(mktemp -- "${target}.XXXXXX") || return 1

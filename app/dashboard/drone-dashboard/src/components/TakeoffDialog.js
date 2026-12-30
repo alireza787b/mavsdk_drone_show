@@ -9,7 +9,8 @@ import { Px4ArmingDetails, Px4ArmingReportButton, usePx4Fleet } from './ui/Px4Ar
 import { px4ArmingVerdict } from '../utilities/px4Arming';
 import { getBatteryPresentation } from '../utilities/batteryPresentation';
 import { BatteryGauge } from '../features/fleet-overview/FleetStatusInstruments';
-import React, { useId, useRef, useState } from 'react';
+import { FlightTimingContext } from '../contexts/FlightTimingContext';
+import React, { useContext, useId, useRef, useState } from 'react';
 import { ConfirmDialog } from './ui';
 import AircraftChoiceRow from './ui/AircraftChoiceRow';
 import { useCommandActivity } from '../contexts/CommandActivityContext';
@@ -55,7 +56,10 @@ function TakeoffReview({ command, aircraft = [], heightAdvisory, advisoryReceive
     : { ...command, target_drone_ids: roster, idempotency_key: command.idempotency_key || createCommandIdempotencyKey() });
   const [height, setHeight] = useState(intent.takeoff_altitude ?? 10);
   const [targets, setTargets] = useState(() => intent.target_drone_ids.map(String));
-  const [waitForAll, setWaitForAll] = useState(intent.takeoff_mode !== 'independent');
+  const defaults = useContext(FlightTimingContext);
+  const initialMode = intent.takeoff_mode || defaults?.takeoff_timing || 'coordinated';
+  const [waitForAll, setWaitForAll] = useState(initialMode !== 'independent');
+  const [timing, setTiming] = useState(initialMode === 'coordinated' ? 'coordinated' : 'best_effort');
   const fleet = usePx4Fleet();
   const [openedAt] = useState(Date.now);
   const [reportAircraft, setReportAircraft] = useState(null);
@@ -92,7 +96,7 @@ function TakeoffReview({ command, aircraft = [], heightAdvisory, advisoryReceive
   });
   const { value: displayRows } = useBriefLossGrace(rows,
     rows.some(row => ['unavailable', 'checking'].includes(row.status)) && !rows.some(row => row.status === 'blocked'),
-    JSON.stringify([roster, targets, waitForAll]));
+    JSON.stringify([roster, targets, waitForAll, timing]));
   const selectedRows = rows.filter(row => row.selected);
   // Missing/stale observations are not negative native evidence. Submit this
   // exact intent to the shared command preparation owner; it performs the live
@@ -110,7 +114,7 @@ function TakeoffReview({ command, aircraft = [], heightAdvisory, advisoryReceive
       uiMeta: { ...intent.uiMeta, targetLabel: targets.length + ' aircraft',
         targetDescriptor: targets.map(id => rows.find(row => row.id === id).name).join(', ') } };
     delete payload.takeoff_mode;
-    if (multiple) payload.takeoff_mode = coordinated ? 'coordinated' : 'independent';
+    if (multiple) payload.takeoff_mode = waitForAll ? timing : 'independent';
     operation.request(payload, { beforeSubmit, onSubmitted, accepted: onAccepted });
   };
 
@@ -131,7 +135,15 @@ function TakeoffReview({ command, aircraft = [], heightAdvisory, advisoryReceive
               <label><input type="radio" name={launchModeId} checked={!waitForAll}
                 onChange={() => setWaitForAll(false)} /><FaArrowUp aria-hidden="true" /> Independent</label>
             </div>
-            <p id={`${launchModeId}-help`}>{waitForAll ? 'Launch after all selected aircraft confirm armed on the ground.' : 'Aircraft launch without waiting for one another to arm.'}</p>
+            {waitForAll && <label className="takeoff-review__timing">Takeoff timing
+              <select value={timing} onChange={event => setTiming(event.target.value)}>
+                <option value="best_effort">Best effort</option>
+                <option value="coordinated">Strict</option>
+              </select>
+            </label>}
+            <p id={`${launchModeId}-help`}>{!waitForAll ? 'Aircraft launch without waiting for one another to arm.'
+              : timing === 'best_effort' ? 'Wait for all to arm. Liftoff times may vary.'
+              : 'Wait for all to arm. Cancel if clocks disagree.'}</p>
           </> : <p id={`${launchModeId}-help`}>{targets.length ? 'Single aircraft' : 'Select aircraft'}</p>}
         </fieldset>
       </div>

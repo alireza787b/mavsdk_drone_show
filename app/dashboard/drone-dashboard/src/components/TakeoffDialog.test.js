@@ -1,3 +1,4 @@
+import { FlightTimingContext } from '../contexts/FlightTimingContext';
 import React from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import TakeoffDialog from './TakeoffDialog';
@@ -348,7 +349,7 @@ test('zero group lease preserves the blocked reason; explicit exclusion changes 
   expect(sent.takeoff_mode).toBeUndefined();
   expect(sent.uiMeta.targetLabel).toBe('1 aircraft');
   expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
-  expect(screen.getByRole('listitem')).toHaveTextContent('D1');
+  expect(screen.getByRole('listitem')).toHaveTextContent('Scout');
 });
 
 test('select all supports none and restore, with no launch or empty readiness request', async () => {
@@ -385,13 +386,13 @@ test('uncertain subset survives close/reopen with exactly the reviewed payload a
   fireEvent.click(screen.getByRole('button', { name: /^Arm & take off/ }));
   await screen.findByRole('button', { name: 'Check command' });
   expect(screen.getByText('Unconfirmed')).toBeVisible();
-  expect(screen.getByRole('listitem')).toHaveTextContent('D1');
+  expect(screen.getByRole('listitem')).toHaveTextContent('Scout');
   const sent = submitCommandWithLifecycleFeedback.mock.calls[0][0];
   first.unmount();
   fetchGcsResource.mockResolvedValue({ data: { command_id: 'recovered-1', accepted_for_tracking: true } });
   render(<TakeoffDialog open command={command} aircraft={aircraft} onClose={jest.fn()} />);
   expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
-  expect(screen.getByRole('listitem')).toHaveTextContent('D1');
+  expect(screen.getByRole('listitem')).toHaveTextContent('Scout');
   fireEvent.click(screen.getByRole('button', { name: 'Check command' }));
   await waitFor(() => expect(trackCommandReceipt).toHaveBeenCalledWith(sent, expect.anything(), expect.anything()));
   expect(submitCommandWithLifecycleFeedback).toHaveBeenCalledTimes(1);
@@ -634,4 +635,27 @@ test('takeoff shows a reported zero and emergency warning without sending a comm
   expect(screen.getByText('Battery: Emergency')).toBeVisible();
   expect(screen.getByRole('button', { name: /Wing battery: N\/A/ })).toBeVisible();
   expect(submitCommandWithLifecycleFeedback).not.toHaveBeenCalled();
+});
+
+test('opening a group review freezes its timing default, with a one-flight override', async () => {
+  const panel = timing => <FlightTimingContext.Provider value={{ takeoff_timing: timing }}>
+    <TakeoffDialog open command={command} aircraft={aircraft} onClose={jest.fn()} />
+  </FlightTimingContext.Provider>;
+  const view = render(panel('best_effort'));
+  const timing = screen.getByRole('combobox', { name: 'Takeoff timing' });
+  expect(timing).toHaveValue('best_effort');
+  view.rerender(panel('independent'));
+  expect(timing).toHaveValue('best_effort');
+  fireEvent.change(timing, { target: { value: 'coordinated' } });
+  expect(timing).toHaveValue('coordinated');
+  fireEvent.click(screen.getByRole('radio', { name: 'Independent' }));
+  expect(screen.queryByRole('combobox', { name: 'Takeoff timing' })).toBeNull();
+  fireEvent.click(screen.getByRole('radio', { name: 'All armed first' }));
+  const restored = screen.getByRole('combobox', { name: 'Takeoff timing' });
+  expect(restored).toHaveValue('coordinated');
+  fireEvent.change(restored, { target: { value: 'best_effort' } });
+  expect(submitCommandWithLifecycleFeedback).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: /^Arm & take off/ }));
+  await waitFor(() => expect(submitCommandWithLifecycleFeedback).toHaveBeenCalledTimes(1));
+  expect(submitCommandWithLifecycleFeedback.mock.calls[0][0].takeoff_mode).toBe('best_effort');
 });

@@ -1,7 +1,7 @@
 import React, { useEffect, useRef } from 'react';
-import mapboxgl from 'mapbox-gl';
+import mapboxgl from '../map/mapboxRuntime';
 import { Color, Matrix4 } from 'three';
-import 'mapbox-gl/dist/mapbox-gl.css';
+import { getMapboxStyleUrl } from '../../config/mapConfig';
 
 export const routeAltitudeMsl = (point) => point.alt_msl ?? point.altitude ?? point.alt;
 export const canRenderRoutes3D = (routes, token) => {
@@ -91,7 +91,7 @@ export function createRouteLayer(routes, bounds) {
   };
 }
 
-export default function TrajectoryMap3D({ routes, bounds, packageKey, fitRequest, token, onUnavailable }) {
+export default function TrajectoryMap3D({ routes, bounds, packageKey, fitRequest, token, style, onUnavailable }) {
   const container = useRef(null), mapRef = useRef(null), layerRef = useRef(null);
   const current = useRef({ routes, bounds, onUnavailable });
   current.current = { routes, bounds, onUnavailable };
@@ -104,7 +104,7 @@ export default function TrajectoryMap3D({ routes, bounds, packageKey, fitRequest
     };
     try {
       map = new mapboxgl.Map({ container: container.current, accessToken: token,
-        style: 'mapbox://styles/mapbox/satellite-streets-v12', projection: 'mercator',
+        style: getMapboxStyleUrl(style), projection: 'mercator',
         center: [(current.current.bounds.minLng + current.current.bounds.maxLng) / 2,
           (current.current.bounds.minLat + current.current.bounds.maxLat) / 2],
         zoom: 15, pitch: 55, antialias: true });
@@ -133,7 +133,7 @@ export default function TrajectoryMap3D({ routes, bounds, packageKey, fitRequest
       }
     } catch { current.current.onUnavailable(); }
     return () => { observer?.disconnect(); map?.remove(); mapRef.current = null; layerRef.current = null; };
-  }, [token]);
+  }, [token, style]);
   useEffect(() => {
     layerRef.current?.setRoutes(routes, bounds);
     mapRef.current?.triggerRepaint();

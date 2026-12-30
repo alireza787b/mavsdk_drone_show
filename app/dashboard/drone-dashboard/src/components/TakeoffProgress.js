@@ -1,4 +1,5 @@
 import React from 'react';
+import { aircraftName } from '../utilities/aircraftName';
 import { COMMAND_METADATA_BY_KEY } from '../constants/missionCatalog';
 import '../styles/TakeoffProgress.css';
 
@@ -50,7 +51,7 @@ export function takeoffProgress(job, members, elapsed) {
     const member = members.find(m => String(m.hw_id ?? m.hw_ID) === id);
     const state = uncertain ? { label: pending ? 'Checking' : 'Unconfirmed' }
       : targetState(id, snapshot, member, elapsed, coordination);
-    return { id, ...state };
+    return { id, name: aircraftName(member || { hw_id: id }, members), ...state };
   });
   const airborne = targets.filter(t => t.label === 'Airborne').length;
   const all = label => targets.every(t => t.label === label);
@@ -58,7 +59,7 @@ export function takeoffProgress(job, members, elapsed) {
     && !targets.some(t => ['Failed', 'Rejected', 'Disarmed', 'Hold confirmed'].includes(t.label));
   const aborted = phase === 'aborted';
   const released = Boolean(coordination?.release_at_unix_ms);
-  const canCancel = job.commandId && !job.releaseConflict && !terminal && !released && payload.takeoff_mode === 'coordinated'
+  const canCancel = job.commandId && !job.releaseConflict && !terminal && !released && ['coordinated', 'best_effort'].includes(payload.takeoff_mode)
     && (!phase || ['checking', 'arming'].includes(phase)) && !airborne && !targets.some(t => t.label === 'Climbing');
   let title = 'Checking';
   if (failure) title = 'Takeoff not sent';
@@ -90,11 +91,12 @@ export default function TakeoffProgress({ info, job, onCancel, onCheck, onClose,
   const { title, measure, targets, reason } = info;
   return <section className="takeoff-progress" aria-label="Takeoff progress">
     <strong className="takeoff-review__progress" role="status">{title}</strong>
+    {job.snapshot?.coordinatedTakeoff?.timing_degraded && <small role="status">Liftoff times may vary</small>}
     {measure && <span title="Lowest reported relative altitude / takeoff height">{measure}</span>}
-    {!compact && <ul>{targets.map(({ id, label, reason: detail }) =>
-      <li key={id}>D{id} · <span>{label}</span>{detail && <small>{detail}</small>}</li>)}</ul>}
+    {!compact && <ul>{targets.map(({ id, name, label, reason: detail }) =>
+      <li key={id}>{name} · <span>{label}</span>{detail && <small>{detail}</small>}</li>)}</ul>}
     {compact && targets.filter(t => t.reason && ['Failed', 'Rejected', 'Unconfirmed', 'Recovery unconfirmed'].includes(t.label))
-      .map(t => <small key={t.id}>D{t.id} · {t.reason}</small>)}
+      .map(t => <small key={t.id}>{t.name} · {t.reason}</small>)}
     {reason && <span role="alert">{reason}</span>}
     {info.canCancel && <button className="operator-button operator-button--ghost" type="button"
       disabled={Boolean(job.pending)} onClick={onCancel}>Cancel launch</button>}

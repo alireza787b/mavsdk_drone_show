@@ -316,11 +316,11 @@ class CommandPayloadRequest(BaseModel):
         gt=0,
         description="Takeoff altitude override in meters",
     )
-    takeoff_mode: Optional[Literal["coordinated", "independent"]] = Field(
+    takeoff_mode: Optional[Literal["coordinated", "best_effort", "independent"]] = Field(
         None,
         description="Standalone Takeoff coordination; GCS defaults groups to coordinated execution",
     )
-    swarm_return_guards: Optional[Dict[str, ReturnGuard]] = Field(None, min_length=1, max_length=4)
+    swarm_return_guards: Optional[Dict[str, ReturnGuard]] = Field(None, min_length=1)
     expected_move_owner: Optional[str] = Field(
         None, max_length=200,
         description="Precision Move only. Last observed control command ID, or empty for no owner.",

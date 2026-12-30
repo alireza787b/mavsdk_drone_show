@@ -21,6 +21,7 @@ import {
 jest.mock('../utilities/browserUuid', () => ({ browserUuid: () => require('crypto').randomUUID() }));
 let mockMapClickIndex = 0;
 
+jest.mock('../components/map/mapboxRuntime', () => ({ version: 'test' }));
 jest.mock('react-map-gl', () => {
   const React = require('react');
   const clickPoints = [

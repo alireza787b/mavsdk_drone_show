@@ -14,8 +14,6 @@ import { getBackendURL } from '../config/apiConfig';
 import { displaySnapshotKey, publishDisplaySnapshot, readDisplaySnapshot } from '../features/fleet-overview/fleetDisplay';
 import { GIT_BRANCH, GIT_REPO } from '../version';
 
-jest.mock('../config/mapConfig', () => ({ ...jest.requireActual('../config/mapConfig'), MAPBOX_TOKEN: '' }));
-
 jest.mock('../components/Globe', () => ({
   __esModule: true,
   default: ({ drones }) => <div data-testid="globe-scene">{drones.length} drones in 3D scene</div>,
@@ -23,7 +21,10 @@ jest.mock('../components/Globe', () => ({
 
 jest.mock('../components/GlobeMapView', () => ({
   __esModule: true,
-  default: ({ drones, selectedDroneId }) => <div data-testid="globe-map">{drones.length} drones on map, inspecting {selectedDroneId}</div>,
+  default: ({ drones, selectedDroneId, showTrajectories, onToggleTrajectories }) => <div data-testid="globe-map">
+    {drones.length} drones on map, inspecting {selectedDroneId}
+    <label><input type="checkbox" checked={showTrajectories} onChange={onToggleTrajectories} /> Paths</label>
+  </div>,
 }));
 
 jest.mock('../components/IdentityDoctrineStrip', () => ({
@@ -88,21 +89,23 @@ describe('GlobeView', () => {
     expect(screen.getByText(/no configured or live drones/i)).toBeInTheDocument();
   });
 
-  test('first visit without a Mapbox token starts in the metric scene', async () => {
+  test('a first visit starts in Map and remembers Scene when chosen', async () => {
     localStorage.removeItem('mds:globe-view');
     getFleetConfigResponse.mockResolvedValue({ data: [{ hw_id: '1' }] });
     renderGlobe();
+    expect(await screen.findByTestId('globe-map')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Scene' }));
     expect(await screen.findByTestId('globe-scene')).toBeVisible();
-    expect(screen.queryByTestId('globe-map')).toBeNull();
+    expect(localStorage.getItem('mds:globe-view')).toBe('3d');
   });
 
   test('keeps recent aircraft paths off until the operator enables them', async () => {
     getFleetConfigResponse.mockResolvedValue({ data: [{ hw_id: '1' }] });
     renderGlobe();
-    const toggle = await screen.findByRole('button', { name: 'Show paths' });
-    expect(toggle).toHaveAttribute('aria-pressed', 'false');
+    const toggle = await screen.findByLabelText('Paths');
+    expect(toggle).not.toBeChecked();
     fireEvent.click(toggle);
-    expect(screen.getByRole('button', { name: 'Hide paths' })).toHaveAttribute('aria-pressed', 'true');
+    expect(toggle).toBeChecked();
   });
 
   test('restores Map with no inspector and keeps hardware selected when switching to Scene', async () => {

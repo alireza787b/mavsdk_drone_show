@@ -43,7 +43,7 @@ export function landingEstimates(plan, members, now) {
   });
 }
 
-export default function ReturnFootprint({ plan, members, now, onLayout }) {
+export default function ReturnFootprint({ plan, members, now, onLayout, onTiming }) {
   const rows = landingEstimates(plan, members, now);
   const radius = Math.max(2, ...rows.flatMap(r => [r.mark, r.position]).filter(Boolean)
     .map(p => Math.max(Math.abs(p.x), Math.abs(p.y))));
@@ -56,6 +56,12 @@ export default function ReturnFootprint({ plan, members, now, onLayout }) {
         <select value={plan.layout} onChange={event => onLayout(event.target.value)}>
           <option value="captured">Captured layout</option>
           <option value="current">Current formation</option>
+        </select>
+      </label>}
+      {onTiming && plan.target_drone_ids.length > 1 && <label className="return-footprint__layout">Landing timing
+        <select value={plan.landing_timing} onChange={event => onTiming(event.target.value)}>
+          <option value="best_effort">Best effort</option>
+          <option value="independent">Independent</option>
         </select>
       </label>}
       <strong>{leader?.name} home → Land in place</strong>
@@ -80,6 +86,6 @@ export default function ReturnFootprint({ plan, members, now, onLayout }) {
           : row === leader ? 'Home' :
             `${(-row.position.y).toFixed(1)} N · ${row.position.x.toFixed(1)} E (m)`}</small></li>)}</ol>
     </div>
-    <small>If followers lag, wait up to 20 s then land in place.</small>
+    <small>If followers lag, wait up to {plan.recovery_sec ?? 20} s then land in place.</small>
   </figure>;
 }

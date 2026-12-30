@@ -1,13 +1,13 @@
-import React, { useId, useState } from 'react';
+import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { AltitudeToggle, AltitudeValue } from './ui/AltitudeToggle';
-import { FaLayerGroup, FaList, FaPaperPlane } from 'react-icons/fa';
+import { FaChevronRight, FaLayerGroup, FaList, FaPaperPlane, FaStepBackward } from 'react-icons/fa';
 import { DISPLAY_FILTERS } from '../features/fleet-overview/fleetDisplay';
 import { ALL_CLUSTERS } from '../features/fleet-overview/fleetFormation';
 import FlightStateIndicator from './ui/FlightStateIndicator';
 import { AircraftActions, useAircraftMenu } from './AircraftMenu';
 import '../styles/GlobeControlBox.css';
 
-export function GlobeDisplayControls({ display, onDisplay, clusters, focused, expanded, onExpand }) {
+export function GlobeDisplayControls({ display, onDisplay, clusters, focused, expanded, onExpand, map }) {
   const { query, filter, grouped, clusterFocus, showSpacing, showTrajectories } = display;
   return <>
     <input type="search" aria-label="Find aircraft" placeholder="Find aircraft" value={query} onChange={event => onDisplay({ query: event.target.value })} />
@@ -22,13 +22,13 @@ export function GlobeDisplayControls({ display, onDisplay, clusters, focused, ex
     </select>}
     {clusters.length > 1 && !focused && <button type="button" aria-label="Group by cluster" title="Group by cluster"
       aria-pressed={grouped} onClick={() => onDisplay({ grouped: !grouped })}><FaLayerGroup /></button>}
-    {focused && <button type="button" aria-pressed={showSpacing} onClick={() => onDisplay({ showSpacing: !showSpacing })}>
+    {!map && focused && <button type="button" aria-pressed={showSpacing} onClick={() => onDisplay({ showSpacing: !showSpacing })}>
       {showSpacing ? 'Hide spacing' : 'Show spacing'}
     </button>}
-    <button type="button" aria-pressed={showTrajectories} onClick={() => onDisplay({ showTrajectories: !showTrajectories })}
+    {!map && <button type="button" aria-pressed={showTrajectories} onClick={() => onDisplay({ showTrajectories: !showTrajectories })}
       title="Show the recent path of each visible aircraft">
       {showTrajectories ? 'Hide paths' : 'Show paths'}
-    </button>
+    </button>}
     <button type="button" aria-expanded={expanded} onClick={onExpand}><FaList aria-hidden="true" /> Aircraft</button>
   </>;
 }
@@ -37,7 +37,26 @@ export default function GlobeControlBox({ groups, byId, selected, onSelect, heig
   const menu = useAircraftMenu();
   const rosterId = useId();
   const [msl, setMsl] = useState(false);
-  return <section className="globe-roster" aria-label="Aircraft roster">
+  const frame = useRef(null);
+  const scrollport = useRef(null);
+  const [scroll, setScroll] = useState({ overflow: false, end: false });
+  const updateScroll = useCallback(() => {
+    const list = scrollport.current;
+    if (!list || !frame.current) return;
+    const overflow = list.scrollWidth > frame.current.clientWidth + 1;
+    const end = list.scrollLeft + list.clientWidth >= list.scrollWidth - 1;
+    setScroll(previous => previous.overflow === overflow && previous.end === end ? previous : { overflow, end });
+  }, []);
+  useEffect(updateScroll, [groups, updateScroll]);
+  useEffect(() => {
+    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(updateScroll) : null;
+    observer?.observe(frame.current);
+    observer?.observe(scrollport.current);
+    return () => observer?.disconnect();
+  }, [updateScroll]);
+  const scrollLabel = scroll.end ? 'First aircraft' : 'More aircraft';
+  return <section className="globe-roster-frame" aria-label="Aircraft roster" ref={frame}>
+    <div className="globe-roster" ref={scrollport} onScroll={updateScroll}>
     <AltitudeToggle msl={msl} onChange={setMsl} />
     {groups.map(group => <React.Fragment key={group.id}>
       {group.label && <strong>{group.label}</strong>}
@@ -63,5 +82,11 @@ export default function GlobeControlBox({ groups, byId, selected, onSelect, heig
         </div>;
       })}
     </React.Fragment>)}
+    </div>
+    {scroll.overflow && <button className="globe-roster-scroll" type="button" aria-label={scrollLabel} title={scrollLabel} onClick={() => {
+      const list = scrollport.current;
+      if (scroll.end) list.scrollTo({ left: 0 });
+      else list.scrollBy({ left: list.clientWidth * .75 });
+    }}>{scroll.end ? <FaStepBackward aria-hidden="true" /> : <FaChevronRight aria-hidden="true" />}</button>}
   </section>;
 }

@@ -6,6 +6,7 @@ import {
   FaDownload,
   FaExclamationTriangle,
   FaInfoCircle,
+  FaMap,
   FaDesktop,
   FaPlane,
   FaSyncAlt,
@@ -726,6 +727,7 @@ export default function EnvironmentsPage() {
           <button type="button" aria-pressed={scope === 'project'} onClick={() => switchScope('project')} disabled={busy}>
             <FaLayerGroup aria-hidden="true" /> Project preset
           </button>
+          <Link to="/runtime-admin#maps"><FaMap aria-hidden="true" /> Maps</Link>
         </div>
         {scope !== 'project' && <div className="environments-page__actions" role="group" aria-label="Settings actions">
           <ActionIconButton icon={<FaSyncAlt />} label="Refresh environments" title="Refresh settings"

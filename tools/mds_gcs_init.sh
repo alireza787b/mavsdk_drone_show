@@ -471,10 +471,9 @@ run_phase() {
         if [[ "$status" == completed && "$phase" == env_config && "${SKIP_ENV_CONFIG:-false}" != true ]]; then
             if [[ ! -f "$GCS_CONFIG_FILE" ]]; then
                 status=pending
-            elif ! get_existing_gcs_env_value MDS_DASHBOARD_ENV_FILE >/dev/null; then
+            else
                 local GCS_DASHBOARD_BINDING=""
                 configure_dashboard_env && activate_missing_dashboard_binding || return 1
-            else
                 local settings
                 settings=$(get_dashboard_env_path) && run_as_gcs_dashboard_user env MDS_DASHBOARD_ENV_FILE="$settings" \
                     python3 -B "$GCS_SCRIPT_DIR/../managed_dashboard.py" check-config || {

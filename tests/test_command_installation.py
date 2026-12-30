@@ -95,11 +95,12 @@ def _transaction_debris(root: Path):
     ]
 
 
-def test_takeoff_mode_is_command_owned_and_cleared_by_recovery(tmp_path, monkeypatch):
+@pytest.mark.parametrize("mode", ["coordinated", "best_effort"])
+def test_takeoff_mode_is_command_owned_and_cleared_by_recovery(tmp_path, monkeypatch, mode):
     communicator, config, _ = _build_communicator(tmp_path, monkeypatch)
     communicator.process_command(dict(mission_type=Mission.TAKE_OFF.value, trigger_time=0,
-                                      command_id='group-launch', takeoff_mode='coordinated'))
-    assert config.takeoff_mode == 'coordinated'
+                                      command_id='group-launch', takeoff_mode=mode))
+    assert config.takeoff_mode == mode
     communicator.process_command(dict(mission_type=Mission.HOLD.value, trigger_time=0,
                                       command_id='pilot-hold'))
     assert config.takeoff_mode is None

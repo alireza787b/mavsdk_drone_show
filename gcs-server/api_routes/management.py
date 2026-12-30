@@ -1051,6 +1051,8 @@ def _build_runtime_status_response(deps: Any) -> RuntimeStatusResponse:
             ssh_key_file_readable=bool(git_ssh_key_file and os.path.isfile(git_ssh_key_file)),
         ),
         repo_sync_status=_build_runtime_repo_sync_status(deps),
+        takeoff_timing=getattr(deps.Params, "TAKEOFF_TIMING", "coordinated"),
+        landing_timing=getattr(deps.Params, "LANDING_TIMING", "independent"),
         fleet_defaults=RuntimeFleetDefaultsResponse(
             profile_id=deployment_profile.profile_id,
             profile_source=deployment_profile.source,

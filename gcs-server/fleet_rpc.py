@@ -38,6 +38,7 @@ from src.live_armability_contract import LiveArmabilityTrustEnvelope
 from src.px4_flight_modes import PX4_TAKEOFF_CUSTOM_MODE
 from src.px4_preflight_telemetry import Px4ArmingReviewReport
 from target_command_payloads import validate_per_target_payloads
+from src.coordinated_takeoff_contract import GROUP_TAKEOFF_MODES
 from src.command_execution_contract import mission_requires_launch_armability_probe, ground_start_observation_ready, independent_takeoff
 from src.launch_preparation_protocol import (
     LAUNCH_PREPARATION_TOKEN_HEADER,
@@ -297,7 +298,8 @@ class FleetRPCService:
 
         def unavailable(drone):
             return dict(hw_id=_normalize_drone_id(drone), status='unavailable',
-                        reason='Checking aircraft', source='mds_observation', valid_for_ms=0, coordinated_takeoff_supported=False)
+                        reason='Checking aircraft', source='mds_observation', valid_for_ms=0, coordinated_takeoff_supported=False,
+                        best_effort_takeoff_supported=False)
 
         async def read(drone):
             started = time.monotonic()
@@ -333,6 +335,7 @@ class FleetRPCService:
                 value = dict(hw_id=envelope.hw_id, status=status, reason=decision.detail if decision else envelope.summary,
                              source='mds_observation', findings=[item.model_dump() for item in observation.findings],
                              coordinated_takeoff_supported=envelope.coordinated_takeoff_supported,
+                             best_effort_takeoff_supported=envelope.best_effort_takeoff_supported,
                              _expires_monotonic=now + remaining / 1000)
                 if envelope.px4_arming_report is not None:
                     try:
@@ -639,9 +642,14 @@ class FleetRPCService:
                         "drone_ip": drone.get("ip"),
                     }
 
-                if command_data.get('takeoff_mode') == 'coordinated' and not envelope.coordinated_takeoff_supported:
+                if command_data.get('takeoff_mode') in GROUP_TAKEOFF_MODES and not envelope.coordinated_takeoff_supported:
                     return dict(drone_id=drone_id, success=False, ready=False, prepare_state='blocked',
                         category='blocked', summary='Update aircraft software for coordinated takeoff',
+                        error_code=CommandErrorCode.PREFLIGHT_FAILED.value)
+
+                if command_data.get('takeoff_mode') == 'best_effort' and not envelope.best_effort_takeoff_supported:
+                    return dict(drone_id=drone_id, success=False, ready=False, prepare_state='blocked',
+                        category='blocked', summary='Update aircraft software for best-effort takeoff',
                         error_code=CommandErrorCode.PREFLIGHT_FAILED.value)
 
                 if not ground_start_observation_ready(mission, envelope.observation):

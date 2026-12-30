@@ -69,3 +69,13 @@ test('reasons from an earlier controller boot cannot appear as the current repor
   expect(screen.queryByText('Old boot reason')).not.toBeInTheDocument();
   expect(screen.getByText('Loading PX4 reasons…')).toBeVisible();
 });
+
+test('PX4 can allow arming and still report a link advisory', async () => {
+  const verdict = { label: 'PX4 can arm', can_arm: true, mode: 'Hold', revision: 'link' };
+  fetchGcsResource.mockResolvedValue({ data: {
+    revision: 'link', mode_problems: [{ message: 'No connection to the ground control station' }],
+  } });
+  render(<Px4ArmingDetails hwId="3" verdict={verdict} />);
+  expect(await screen.findByText('PX4 advisories · arming allowed')).toBeVisible();
+  expect(screen.getByText('No connection to the ground control station')).toBeVisible();
+});

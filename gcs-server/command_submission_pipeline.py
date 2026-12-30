@@ -9,6 +9,7 @@ from typing import Any, Dict, List, Optional
 
 from command_execution_policy import resolve_strict_sync_trigger_time
 from schemas import CommandPhase, CommandSubmissionReceipt
+from src.coordinated_takeoff_contract import GROUP_TAKEOFF_MODES
 from src.enums import CommandErrorCode
 
 
@@ -239,7 +240,7 @@ async def run_tracked_submission(work: TrackedSubmissionWork) -> None:
     """Complete timeout estimation, readiness, and dispatch for one tracker ID."""
     deps = work.deps
     tracker = work.tracker
-    coordinated_takeoff = work.mission_type_int == 10 and work.command_data.get('takeoff_mode') == 'coordinated' and len(work.target_hw_ids) > 1
+    coordinated_takeoff = work.mission_type_int == 10 and work.command_data.get('takeoff_mode') in GROUP_TAKEOFF_MODES and len(work.target_hw_ids) > 1
     if coordinated_takeoff:
         if not await tracker.initialize_coordinated_takeoff(work.command_id, deps.Params):
             return

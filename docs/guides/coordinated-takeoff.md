@@ -1,7 +1,7 @@
 # Takeoff with all aircraft ready
 
 Dashboard, Smart Swarm and aircraft-card Takeoff controls open the same review.
-Takeoff does not start following; start Smart Swarm separately after both aircraft
+Takeoff does not start following; start Smart Swarm separately after the selected aircraft
 are airborne and settled.
 
 The review displays native PX4 arming details alongside MDS observations.
@@ -19,6 +19,36 @@ recovery unless fresh observations confirm disarm.
 **All armed first** obtains fresh, command-bound ground state before arming
 and waits for every selected aircraft to confirm armed and on the ground
 before release. Review flags expire after at most five seconds without renewal.
+
+### What moves the aircraft
+
+MDS releases the selected aircraft to [PX4 Takeoff](https://docs.px4.io/main/en/flight_modes_mc/takeoff).
+Each aircraft climbs vertically under its own autopilot. Compare configured
+takeoff speed and ramp, actual climb and horizontal drift before concluding
+that release timing is the cause of a height difference. Strict coordinates
+release after all selected aircraft report ready. It cannot make individual
+arming requests atomic or guarantee identical motion.
+
+### Choose the timing
+
+| Review choice | What to expect |
+|---|---|
+| All armed first · Strict | All selected aircraft must confirm ready. Unreliable clock alignment can cancel release. |
+| All armed first · Best effort | Keep the same armed and ground checks. Use a short local countdown when clocks disagree. Liftoff times may vary. |
+| Independent | Each aircraft proceeds on its own native readiness. A single selection uses this path. |
+
+Best effort still needs a fresh release for the exact selection. A lost
+release, cancelled preparation or PX4 rejection can leave a partial result.
+Check each aircraft before retrying or starting Swarm. A timing warning alone
+does not resend a command.
+
+Set the project default with `MDS_TAKEOFF_TIMING` in the GCS settings preset.
+Choose `coordinated` (Strict, the installation default), `best_effort` or
+`independent`. Apply the preset and restart the station while grounded. Adjust
+the choice in the next review for a single flight. Open reviews retain their
+selection.
+
+### Reading the review
 
 - **PX4** displays the native Events arming report when available, including the selected mode and decoded problems. Command results and time-correlated denial messages remain separate from the Events report.
 - **MDS observation** identifies unavailable or stale telemetry, the aircraft

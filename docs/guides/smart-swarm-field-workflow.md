@@ -430,7 +430,7 @@ Land. Vertical spacing and simultaneous touchdown are not guaranteed.
 1. On **Smart Swarm → Operate**, check **To**. Include the flying leader and
    every follower still tracking it. Leave grounded aircraft out. An omitted
    follower may keep following without receiving Land.
-2. Choose **Return** to open **Swarm Return**. Compare the projected landing points with launch circles.
+2. Choose **Swarm Return**. Compare the projected landing points with launch circles.
    **At launch mark** describes where an aircraft is expected to land. Its current
    distance from home can be different after Jog. Check any
    **Review advisories**. When available, **Land in** offers **Captured layout**
@@ -438,10 +438,16 @@ Land. Vertical spacing and simultaneous touchdown are not guaranteed.
    projection for the chosen layout and clear the whole path and landing area.
    The leader flies horizontally to its recorded launch point at current
    altitude. Followers align to the reviewed landing slots.
+   **Landing timing** applies to this return. **Independent** lets each
+   eligible aircraft begin when ready. **Best effort** seeks a shared start
+   for PX4 Land after the formation settles. It does not wait for missing
+   receipts. Late or unsupported aircraft can land independently. Different
+   heights, descent rates and ground levels can produce different touchdown
+   times. Neither choice holds a fixed vertical offset through touchdown.
 3. Choose **Start Swarm Return** and watch **Going home → Settling → Landing → Landed**.
    The leader holds over launch for two seconds of stable observations. If it has
    reached the pad but remains unsettled after five seconds, or if a follower
-   is missing at settlement, a single 20-second countdown appears.
+   is missing at settlement, one recovery countdown appears (20 seconds by default).
 4. Clear the current landing locations. Recovery can finish early.
    **Land now** ends the wait. **Hold all** cancels pending automatic landing
    and requests Hold for the cluster. Check the outcome for each aircraft.
@@ -458,6 +464,21 @@ Land. Vertical spacing and simultaneous touchdown are not guaranteed.
    or a newly reviewed Start as appropriate.
 
 ![Projected landings after a 60-degree turn using Geographic spacing in SITL](../assets/smart-swarm/projected-landings.png)
+
+### Timing defaults
+
+In the project GCS settings preset, choose `MDS_LANDING_TIMING` as
+`independent` (installation default) or `best_effort`. Apply the preset
+and restart the station while grounded. The review can override that choice
+for a single return. The recovery window uses `MDS_SWARM_RETURN_RECOVERY_SEC`.
+**Land now**, countdown expiry and direct **Land here** bypass the timing wait.
+
+Under **Aircraft details**, **Land requested** means dispatch has begun.
+**Landing** requires aircraft mode evidence. **Grounded · armed** still
+requires disarm confirmation. Check **Landed** for each aircraft and inspect
+unconfirmed outcomes before moving or powering down equipment. Activity can show **Handed over to Swarm Return** while the accepted
+Land command is executing. Only fresh ground and disarm evidence confirms
+completion. Unresolved and failed handoffs stay in review.
 
 ### Return independently
 

@@ -1,5 +1,5 @@
 artifact: simurgh_openapi_tool_candidates
-candidate_count: 317
+candidate_count: 319
 candidates:
 - callable: false
   classification:
@@ -6506,6 +6506,39 @@ candidates:
 - callable: false
   classification:
     default_registry_exposure: exclude
+    eligible_read_only_mcp_candidate: false
+    inferred_risk_class: sensitive_observe
+    inferred_sensitivity:
+    - configuration
+    recommended_registry_exposure: candidate_exclude_or_guard_after_review
+    review_reasons:
+    - authenticated dashboard administrator map configuration
+  has_request_body: false
+  id: candidate.gcs.get.api.v1.system.gcs.config.maps
+  parameters: []
+  promotion_contract:
+    loaded_by_default_registry: false
+    requires_docs: true
+    requires_human_review: true
+    requires_policy_review: true
+    requires_tests: true
+  registry_candidate:
+    default_callable: false
+    default_exposure: exclude
+    reviewed_registry_entry_required: true
+  response_schema:
+    $ref: '#/components/schemas/MapSettingsSnapshot'
+  review_status: needs_review
+  source:
+    method: GET
+    operation_id: get_map_settings_api_v1_system_gcs_config_maps_get
+    path: /api/v1/system/gcs-config/maps
+    summary: Get Map Settings
+    tags:
+    - GCS Management
+- callable: false
+  classification:
+    default_registry_exposure: exclude
     eligible_read_only_mcp_candidate: true
     inferred_risk_class: observe
     inferred_sensitivity: []
@@ -12612,6 +12645,41 @@ candidates:
   classification:
     default_registry_exposure: exclude
     eligible_read_only_mcp_candidate: false
+    inferred_risk_class: admin
+    inferred_sensitivity:
+    - configuration
+    recommended_registry_exposure: candidate_exclude_or_guard_after_review
+    review_reasons:
+    - authenticated dashboard administrator map configuration
+    - non_get_method
+    - request_body_present
+  has_request_body: true
+  id: candidate.gcs.put.api.v1.system.gcs.config.maps
+  parameters: []
+  promotion_contract:
+    loaded_by_default_registry: false
+    requires_docs: true
+    requires_human_review: true
+    requires_policy_review: true
+    requires_tests: true
+  registry_candidate:
+    default_callable: false
+    default_exposure: exclude
+    reviewed_registry_entry_required: true
+  response_schema:
+    $ref: '#/components/schemas/MapSettingsSnapshot'
+  review_status: needs_review
+  source:
+    method: PUT
+    operation_id: save_map_settings_api_v1_system_gcs_config_maps_put
+    path: /api/v1/system/gcs-config/maps
+    summary: Save Map Settings
+    tags:
+    - GCS Management
+- callable: false
+  classification:
+    default_registry_exposure: exclude
+    eligible_read_only_mcp_candidate: false
     inferred_risk_class: operate
     inferred_sensitivity:
     - configuration
@@ -12862,9 +12930,9 @@ policy:
 schema_version: 1
 source:
   openapi: 3.1.0
-  openapi_sha256: 11e0e4b6dad95db3bc135298da19610cc6edb0994d92fefc2dbab0dc9467b35c
+  openapi_sha256: 97257b861c4d48d0fd41b75d959b5c7e673724f70a734c3be9f6ed02eb41013b
   title: GCS Server API
-  version: '6.9'
+  version: '6.10'
 summary:
   registry_coverage:
     eligible_read_only_candidate_count: 85

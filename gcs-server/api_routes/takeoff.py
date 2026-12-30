@@ -3,7 +3,7 @@ import time
 from fastapi import APIRouter, Header, HTTPException, Query
 
 from command_tracker import CommandCallbackAuthenticationError
-from src.coordinated_takeoff_contract import TakeoffStageRequest, TakeoffStageResponse
+from src.coordinated_takeoff_contract import GROUP_TAKEOFF_MODES, TakeoffStageRequest, TakeoffStageResponse
 from src.gcs_api_routes import GCS_COMMAND_REPORT_CAPABILITY_HEADER
 
 
@@ -57,7 +57,7 @@ def create_takeoff_router(deps):
         status = await tracker.get_status(command_id)
         if not status:
             raise HTTPException(404, 'Takeoff operation not found')
-        if status.get('mission_type') != 10 or (status.get('params') or {}).get('takeoff_mode') != 'coordinated':
+        if status.get('mission_type') != 10 or (status.get('params') or {}).get('takeoff_mode') not in GROUP_TAKEOFF_MODES:
             raise HTTPException(409, 'No coordinated takeoff operation')
         if not status.get('coordinated_takeoff'):
             await tracker.initialize_coordinated_takeoff(command_id, deps.Params)

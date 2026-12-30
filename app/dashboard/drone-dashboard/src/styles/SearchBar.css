@@ -33,6 +33,7 @@
 }
 
 .search-input {
+  text-overflow: ellipsis;
   width: 100%;
   padding: 0.75rem 3rem 0.75rem 3rem;
   font-size: var(--font-size-sm);
@@ -41,6 +42,14 @@
   background-color: var(--color-bg-primary);
   color: var(--color-text-primary);
   transition: var(--transition-all);
+}
+
+.search-input-wrapper .search-input {
+  padding-right: 3.5rem;
+}
+
+.search-input-wrapper .search-input:not(:placeholder-shown) {
+  padding-right: 6rem;
 }
 
 .search-input:focus {

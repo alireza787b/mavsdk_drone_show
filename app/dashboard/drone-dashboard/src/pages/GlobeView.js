@@ -10,7 +10,6 @@ import { AircraftMenuProvider } from '../components/AircraftMenu';
 import ViewModeToggle, { VIEW_MODES } from '../components/map/ViewModeToggle';
 import { EmptyState, PageShell, StatusBadge } from '../components/ui';
 import { ActionButton } from '../components/ui/ActionButton';
-import { MAPBOX_TOKEN } from '../config/mapConfig';
 import { getBackendURL } from '../config/apiConfig';
 import useFleetResources from '../features/fleet-overview/useFleetResources';
 import useFleetAttention from '../features/fleet-overview/useFleetAttention';
@@ -78,7 +77,7 @@ function initialView() {
     const saved = localStorage.getItem('mds:globe-view');
     if (Object.values(VIEW_MODES).includes(saved)) return saved;
   } catch (_) {}
-  return MAPBOX_TOKEN ? VIEW_MODES.MAP : VIEW_MODES.SCENE_3D;
+  return VIEW_MODES.MAP;
 }
 
 export default function GlobeView({ runtimeMode = 'unknown', operatorId = '' }) {
@@ -166,7 +165,7 @@ function FleetWorkspace({ mode, scope }) {
           <section className="globe-workspace" ref={root}>
             <div className="globe-tools">
               <ViewModeToggle viewMode={view} onChange={changeView} />
-              <GlobeDisplayControls {...{ display, clusters, focused, expanded }} onDisplay={displayChange} onExpand={() => setExpanded(!expanded)} />
+              <GlobeDisplayControls {...{ display, clusters, focused, expanded }} map={map} onDisplay={displayChange} onExpand={() => setExpanded(!expanded)} />
               <ViewFullscreen container={root} />
             </div>
             {expanded && <GlobeControlBox groups={roster} {...{ byId, selected, heightRequired }} onSelect={inspect} />}
@@ -174,8 +173,10 @@ function FleetWorkspace({ mode, scope }) {
               : !plotted.length && <div className="globe-tools">No matching aircraft <button type="button" onClick={reset}>Clear filters</button></div>}
             <div className="globe-stage">
               <div className="globe-surface">
-                {visited.has(VIEW_MODES.MAP) && <div hidden={!map}><GlobeMapView {...common} active={map} tracking={map && tracking}
-                  locate={map ? locate : null} /></div>}
+                {visited.has(VIEW_MODES.MAP) && <div hidden={!map}><GlobeMapView {...common} active={map} tracking={map ? tracking : null} fitScope={display.clusterFocus}
+                  locate={map ? locate : null} canShowSpacing={Boolean(focused)} showSpacing={display.showSpacing}
+                  onToggleSpacing={() => displayChange({ showSpacing: !display.showSpacing })}
+                  onToggleTrajectories={() => displayChange({ showTrajectories: !display.showTrajectories })} /></div>}
                 {visited.has(VIEW_MODES.SCENE_3D) && <div hidden={map}><Globe {...common} onView={setProjection}
                   tracking={!map && tracking} locate={!map ? locate : null} /></div>}
               </div>

@@ -14,8 +14,20 @@ GCS = "REACT_APP_GCS_PORT"
 DRONE = "REACT_APP_DRONE_PORT"
 PROVIDER = "REACT_APP_MAP_PROVIDER"
 TOKEN = "REACT_APP_MAPBOX_ACCESS_TOKEN"
+LAYER = "REACT_APP_MAP_DEFAULT_LAYER"
+STYLE = "REACT_APP_MAPBOX_DEFAULT_STYLE"
+MAPTILER_KEY = "REACT_APP_MAPTILER_KEY"
+MAPTILER_STYLE = "REACT_APP_MAPTILER_DEFAULT_STYLE"
+MAP_PROVIDERS = ("auto", "leaflet", "mapbox", "maptiler")
+MAP_LAYERS = ("esriSatellite", "osm", "openTopoMap", "googleSatellite")
+MAP_STYLES = ("satellite-streets-v12", "streets-v12", "outdoors-v12", "light-v11", "dark-v11")
+MAPTILER_STYLES = ("hybrid", "streets-v2", "outdoor-v2")
+MAP_KEYS = (PROVIDER, TOKEN, LAYER, STYLE, MAPTILER_KEY, MAPTILER_STYLE)
+PUBLIC_MAPBOX_TOKEN = re.compile(r"pk\.[A-Za-z0-9._-]{1,2045}")
+# MapTiler service tokens contain an underscore between the key and private part.
+PUBLIC_MAPTILER_KEY = re.compile(r"[A-Za-z0-9]{1,128}")
 _ALIASES = {URL: ("REACT_APP_SERVER_URL",), TOKEN: ("REACT_APP_MAPBOX_TOKEN", "REACT_APP_MAP_TOKEN")}
-_PUBLIC = (URL, GCS, DRONE, PROVIDER, TOKEN)
+_PUBLIC = (URL, GCS, DRONE, *MAP_KEYS)
 _RECOGNIZED = {*_PUBLIC, *(alias for aliases in _ALIASES.values() for alias in aliases)}
 _KEY = re.compile(r"(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)")
 _LIMIT = 256 * 1024
@@ -27,7 +39,7 @@ def _port(value, field):
     return str(int(value))
 
 
-def _assignments(path: Path) -> dict[str, str]:
+def read_settings_text(path: Path) -> str:
     path = Path(path)
     if not path.is_absolute():
         raise ValueError("The dashboard settings path must be absolute")
@@ -38,8 +50,12 @@ def _assignments(path: Path) -> dict[str, str]:
         raw = stream.read(_LIMIT + 1)
     if len(raw) > _LIMIT:
         raise ValueError("Dashboard settings file exceeds the size limit")
+    return raw.decode("utf-8")
+
+
+def _assignments(text: str) -> dict[str, str]:
     settings = {}
-    for number, line in enumerate(raw.decode("utf-8-sig").splitlines(), 1):
+    for number, line in enumerate(text.removeprefix("\ufeff").splitlines(), 1):
         line = line.strip()
         if not line or line.startswith("#"):
             continue
@@ -61,14 +77,20 @@ def _assignments(path: Path) -> dict[str, str]:
 
 
 def read_public_settings(path: Path) -> dict[str, str]:
-    return _canonical_settings(_assignments(path), legacy=False)
+    return public_settings_from_text(read_settings_text(path))
+
+
+def public_settings_from_text(text: str) -> dict[str, str]:
+    if len(text.encode("utf-8")) > _LIMIT:
+        raise ValueError("Dashboard settings file exceeds the size limit")
+    return _canonical_settings(_assignments(text), legacy=False)
 
 
 def read_legacy_public_settings(paths) -> dict[str, str]:
     """Read CRA dotenv layers from lowest to highest precedence before resolving aliases."""
     settings = {}
     for path in paths:
-        settings.update(_assignments(path))
+        settings.update(_assignments(read_settings_text(path)))
     return _canonical_settings(settings, legacy=True)
 
 
@@ -100,12 +122,17 @@ def _canonical_settings(settings, *, legacy):
             raise ValueError(f"{URL} must be an HTTP(S) origin without credentials")
     if PROVIDER in public:
         public[PROVIDER] = public[PROVIDER].lower()
-        if public[PROVIDER] not in ("", "auto", "leaflet", "mapbox"):
-            raise ValueError(f"{PROVIDER} must be auto, leaflet or mapbox")
+        if public[PROVIDER] and public[PROVIDER] not in MAP_PROVIDERS:
+            raise ValueError(f"{PROVIDER} must be auto, leaflet, mapbox or maptiler")
     if public.get(TOKEN) == "your_mapbox_token_here":
         public[TOKEN] = ""
-    if public.get(TOKEN) and not re.fullmatch(r"pk\.[A-Za-z0-9._-]+", public[TOKEN]):
+    if public.get(TOKEN) and not PUBLIC_MAPBOX_TOKEN.fullmatch(public[TOKEN]):
         raise ValueError(f"{TOKEN} requires a public Mapbox token (pk.)")
+    if public.get(MAPTILER_KEY) and not PUBLIC_MAPTILER_KEY.fullmatch(public[MAPTILER_KEY]):
+        raise ValueError(f"{MAPTILER_KEY} requires a public MapTiler API key")
+    for key, choices in ((LAYER, MAP_LAYERS), (STYLE, MAP_STYLES), (MAPTILER_STYLE, MAPTILER_STYLES)):
+        if public.get(key) and public[key] not in choices:
+            raise ValueError(f"{key} must name a supported base layer")
     return public
 
 
@@ -117,7 +144,7 @@ def runtime_script(path, environ):
             active, default, stock = fallback
             override = urlsplit(public[URL]).port if key == GCS and public.get(URL) else None
             public[key] = _port(str(override or environ.get(active) or environ.get(default) or stock), key)
-    for key in (URL, TOKEN, PROVIDER):
+    for key in (URL, *MAP_KEYS):
         public.setdefault(key, "")
     encoded = json.dumps(public, ensure_ascii=True, separators=(",", ":")).replace("<", "\\u003c")
     return f"window.__MDS_DASHBOARD_CONFIG__={encoded};\n".encode("ascii")

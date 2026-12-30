@@ -31,6 +31,7 @@ import SearchBar from '../components/trajectory/SearchBar';
 
 // Leaflet fallback components
 import { useMapContext } from '../contexts/MapContext';
+import { getMapboxStyleUrl } from '../config/mapConfig';
 import LeafletMapBase from '../components/map/LeafletMapBase';
 import LeafletDrawControl from '../components/map/LeafletDrawControl';
 import LeafletCoveragePreview from '../components/map/LeafletCoveragePreview';
@@ -74,7 +75,7 @@ import '../styles/QuickScout.css';
 
 // Conditional Mapbox imports — only checks if npm package exists;
 // actual token/connectivity detection is handled by MapContext.
-let Map, Marker, Source, Layer;
+let mapboxRuntime, Map, Marker, Source, Layer;
 let mapboxLibAvailable = false;
 
 try {
@@ -83,7 +84,7 @@ try {
   Marker = rgl.Marker;
   Source = rgl.Source;
   Layer = rgl.Layer;
-  require('mapbox-gl/dist/mapbox-gl.css');
+  mapboxRuntime = require('../components/map/mapboxRuntime').default;
   mapboxLibAvailable = true;
 } catch (e) {
   console.warn('Mapbox not available:', e.message);
@@ -301,8 +302,8 @@ const LeafletFlyTo = ({ target }) => {
 };
 
 const QuickScoutPage = () => {
-  const { provider, isMapboxAvailable, mapboxToken } = useMapContext();
-  const useLeaflet = provider === 'leaflet' || !isMapboxAvailable || !mapboxLibAvailable;
+  const { provider, isMapboxAvailable, mapboxToken, mapboxStyle } = useMapContext();
+  const useLeaflet = provider !== 'mapbox' || !isMapboxAvailable || !mapboxLibAvailable;
   const mapThemeColors = getPlotThemeColors();
 
   // Mode
@@ -1556,8 +1557,9 @@ const QuickScoutPage = () => {
             <Map
               ref={mapRef}
               initialViewState={viewport}
+              mapLib={mapboxRuntime}
               mapboxAccessToken={mapboxToken}
-              mapStyle="mapbox://styles/mapbox/satellite-streets-v12"
+              mapStyle={getMapboxStyleUrl(mapboxStyle)}
               style={{ width: '100%', height: '100%' }}
               onMove={handleMapboxMove}
               onClick={(e) => {

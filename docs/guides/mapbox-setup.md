@@ -1,49 +1,83 @@
-# Mapbox Setup
+# Map settings
 
-MDS works without Mapbox. When no token is configured, map views use the
-Leaflet tile fallback. Add a Mapbox token only when you want Mapbox satellite,
-terrain, and drawing features.
+Open **Overview → Map** or **Globe → Map**. Both work without a paid
+provider. Free map uses Leaflet with the station's selected tile service.
+Map tiles require access to that service. The separate **Scene** view shows
+the formation in metres without a basemap.
 
-## Configure The Dashboard
+## Set up MapTiler terrain
 
-On an installed station, open the file named by `MDS_DASHBOARD_ENV_FILE` in the GCS environment. The default is `/etc/mds/dashboard.env`. Set the public token once.
+1. Sign in as a station administrator. Open **Layers → Map settings** in
+   Overview or Globe. You can also reach **Maps** in **Runtime**.
+2. Select **MapTiler** as the default provider. Enter a public
+   [MapTiler API key](https://cloud.maptiler.com/account/keys/) in the
+   MapTiler field. Limit the key to your dashboard origins using
+   [MapTiler key controls](https://docs.maptiler.com/guides/developer/credentials/api-key/).
+   Never paste a service token. Browser map keys are visible to clients.
+3. Choose a basemap, select **Test connection**, then **Save**. Wait for
+   verification. Reload other open dashboards.
+4. In **Overview → Map** or **Globe → Map**, open **Layers** and enable
+   **3D terrain**. This tilts the camera and loads elevation tiles.
+   Use **Reset north and pitch** to look straight down again.
+   Terrain is a visual reference only. Use flight telemetry for altitude.
+
+Automatic selection tries Mapbox first when both services are configured.
+A browser can choose a different available provider in Layers. The free
+map is flat. The separate Scene view works without external tiles.
+
+## Set up Mapbox once for the station
+
+1. Sign in as a station administrator. Open **Runtime → Maps**, or choose
+   **Layers → Map settings** on either fleet map.
+2. Get a [public Mapbox token](https://console.mapbox.com/account/access-tokens/).
+   Create a token for the dashboard with public map read permissions. Restrict
+   it to the browser addresses used by your operators, including the correct
+   scheme and port. See [Mapbox token guidance](https://docs.mapbox.com/help/dive-deeper/access-tokens/).
+3. Select **Mapbox**, enter the public token beginning with `pk.`, and test
+   the connection. A secret token beginning with `sk.` must stay off the dashboard.
+   Every browser rendering Mapbox can see the public token.
+4. Choose the default map style and the free layer to use when the service is
+   unavailable. Save the settings. Reload other open dashboards to pick up the
+   station defaults. Existing local map choices can override the default.
+5. Open **Layers** on the map. Verify the provider and inspect the background
+   imagery as well as aircraft positions. A layer failure does not indicate
+   lost aircraft telemetry. Keep the provider's attribution visible.
+
+If access is denied, check the token, allowed browser URLs and style permissions.
+If the map is blank, try a free layer and check the tile service connection.
+When the free layer also fails, aircraft data can still update over a blank
+background. Use **Fit** after moving the camera. Dragging, filtering or
+inspecting a marker never changes the reviewed command recipients.
+
+## Managed installations
+
+The setting belongs to the station and stays outside Git. The managed dashboard
+reads public settings from the absolute path in `MDS_DASHBOARD_ENV_FILE`.
+New installations normally use `/etc/mds/dashboard/dashboard.env`. Existing
+installations can retain `/etc/mds/dashboard.env` or a custom binding.
+Saving map choices does not require rebuilding React or restarting flight services.
+
+The file may contain the following public keys. Preserve any unrelated
+dashboard entries, particularly API host and port settings.
 
 ```dotenv
-REACT_APP_MAPBOX_ACCESS_TOKEN=pk.YOUR_PUBLIC_TOKEN
+REACT_APP_MAP_PROVIDER=auto
+REACT_APP_MAPTILER_KEY=YOUR_PUBLIC_KEY
+REACT_APP_MAPTILER_DEFAULT_STYLE=hybrid
+REACT_APP_MAP_DEFAULT_LAYER=esriSatellite
+REACT_APP_MAPBOX_DEFAULT_STYLE=satellite-streets-v12
 ```
 
-Restart the dashboard and reload the browser. To select Leaflet with a token already configured, set `REACT_APP_MAP_PROVIDER=leaflet`. Clear that setting to return to automatic selection. The interactive GCS installer also accepts a public token on first setup. [Dashboard settings](gcs-setup.md#application-configuration)
+For Mapbox, replace the two MapTiler entries with
+`REACT_APP_MAPBOX_ACCESS_TOKEN=pk.YOUR_PUBLIC_TOKEN`.
+Choose `leaflet` to stay on the free map even with a token installed. A managed
+station needs an authenticated administrator and safe write access for the
+service to replace its settings file. If the binding is read-only, have the
+station administrator review ownership and installer settings. Avoid granting
+the service write access to the whole system configuration directory.
 
-For standalone frontend development, put the same key in `app/dashboard/drone-dashboard/.env` and restart the development server or rebuild the static bundle.
+For a standalone frontend development build, set the same public keys in
+`app/dashboard/drone-dashboard/.env` and restart the development server.
+Keep tokens out of commits, support bundles and screenshots.
 
-## Operational Notes
-
-- Keep Mapbox tokens out of commits.
-- Use a token scoped to public styles/tiles, not a broad account token.
-- The UI falls back to Leaflet automatically if the token is missing or
-  unreachable.
-- Leaflet map views default to the Esri satellite layer. If that tile provider
-  fails at runtime, the shared map wrapper automatically switches to
-  OpenStreetMap instead of leaving a blank map.
-- A missing-token warning in the map view is not a flight blocker; it only
-  means Mapbox-specific map features are unavailable.
-
-## Tactical Fleet Map Behavior
-
-Globe uses the same live telemetry model for the 3D
-scene, Mapbox map, and Leaflet fallback map:
-
-- live drone markers use the `marker_color` value from Mission Config when it
-  is set;
-- clicking a marker, or a drone chip above the view, opens a compact tactical
-  card with altitude, distance home, battery, GPS, mission/follow state, and
-  icon-only quick controls for takeoff/RTL/precision jog where the drone state
-  permits those actions;
-- open the aircraft menu with the **Actions** button beside a chip, right-click,
-  long press, or Shift+F10. When map or scene markers overlap, choose the aircraft
-  by identity first. Formation actions open that aircraft in Smart Swarm for review;
-- the page prefers the canonical `/ws/telemetry` WebSocket stream and falls
-  back to HTTP polling if WebSocket transport is unavailable;
-- update cadence is adaptive: small active fleets stay near 1 Hz, larger fleets
-  and constrained/browser-save-data links back off, and hidden browser tabs slow
-  down further to reduce bandwidth and CPU load.
+[Operator guide](dashboard-operator.md#fleet-map) · [Configuration sources](runtime-config-sources.md)

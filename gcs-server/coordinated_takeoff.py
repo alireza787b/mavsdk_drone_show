@@ -8,11 +8,13 @@ from __future__ import annotations
 import secrets
 import time
 
+from src.coordinated_takeoff_contract import GROUP_TAKEOFF_MODES
+
 STATE_KEY = '_coordinated_takeoff'
 
 
 def coordinated(command):
-    return command.mission_type == 10 and command.params.get('takeoff_mode') == 'coordinated' and len(command.target_drones) > 1
+    return command.mission_type == 10 and command.params.get('takeoff_mode') in GROUP_TAKEOFF_MODES and len(command.target_drones) > 1
 
 
 def public_snapshot(command):
@@ -20,10 +22,11 @@ def public_snapshot(command):
     if not state:
         return None
     targets = {hw: {key: value for key, value in row.items()
-                    if key in {'state', 'armed', 'landed_state', 'reason', 'received_at_ms'}}
+                    if key in {'state', 'armed', 'landed_state', 'reason', 'received_at_ms', 'timing_degraded'}}
                for hw, row in state.get('targets', {}).items()}
     return dict(phase=state['phase'], reason=state.get('reason'),
                 armed_count=sum(row.get('verified_ready') or row.get('state') == 'airborne' for row in state.get('targets', {}).values()),
+                timing_degraded=any(row.get('timing_degraded') for row in targets.values()),
                 total=len(command.target_drones), targets=targets,
                 release_at_unix_ms=state.get('release_at_unix_ms'))
 
@@ -36,7 +39,7 @@ def durable_params(params):
         result[STATE_KEY] = {key: value for key, value in state.items()
             if key in {'phase', 'reason', 'release_at_unix_ms'}}
         result[STATE_KEY]['targets'] = {hw: {key: value for key, value in row.items()
-            if key in {'state', 'armed', 'landed_state', 'reason', 'received_at_ms'}}
+            if key in {'state', 'armed', 'landed_state', 'reason', 'received_at_ms', 'timing_degraded'}}
             for hw, row in state.get('targets', {}).items()}
     return result
 
@@ -111,6 +114,7 @@ class CoordinatedTakeoffTrackerMixin:
             new_sequence = report.sequence > previous.get('sequence', -1)
             if new_sequence:
                 row = {**report.model_dump(exclude={'command_id', 'hw_id', 'challenge'}),
+                       'timing_degraded': previous.get('timing_degraded', False) or report.timing_degraded,
                        'received_at_ms': wall_ms, 'received_monotonic': now,
                        'verified_ready': fresh_challenge and report.state == 'armed_ready'
                            and report.armed and report.landed_state == 'ON_GROUND'}
@@ -151,7 +155,9 @@ class CoordinatedTakeoffTrackerMixin:
                 elif all(rows.get(hw, {}).get('state') == 'airborne' for hw in command.target_drones):
                     state['phase'] = 'airborne'
             command.updated_at = wall_ms
-            if old_phase != state['phase'] or previous.get('state') != row.get('state') or previous.get('verified_ready') != row.get('verified_ready'):
+            if (old_phase != state['phase'] or previous.get('state') != row.get('state')
+                    or previous.get('verified_ready') != row.get('verified_ready')
+                    or previous.get('timing_degraded') != row.get('timing_degraded')):
                 await self._persist_command_locked(command, event_type='takeoff_stage', hw_ids=[report.hw_id],
                     event_data={'state': report.state, 'phase': state['phase']})
             return dict(schema_version=1, decision='abort' if state['phase'] == 'aborted' else

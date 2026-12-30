@@ -10,9 +10,9 @@
  * 3. Rebuild the frontend: npm run build
  */
 
-const DEFAULT_VERSION = '6.9';
-const DEFAULT_GIT_COMMIT = '6f7657d44';
-const DEFAULT_GIT_BRANCH = 'feat/flight-recovery-69';
+const DEFAULT_VERSION = '6.10';
+const DEFAULT_GIT_COMMIT = 'd31c0d39f';
+const DEFAULT_GIT_BRANCH = 'feat/flight-timing-610';
 const DEFAULT_GIT_REPO = 'alireza787b/mavsdk_drone_show';
 
 const VERSION = process.env.REACT_APP_VERSION || DEFAULT_VERSION;

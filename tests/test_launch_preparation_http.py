@@ -95,17 +95,23 @@ def _prepare(test_client, api_server, command, *, ready=True):
     )
 
 
+@pytest.mark.parametrize("mode", [None, "coordinated", "best_effort"])
 def test_lost_launch_response_retry_returns_authoritative_idempotent_ack(
+    mode,
     test_client,
     api_server,
     mock_drone_communicator,
 ):
-    command = _command()
+    command = _command(takeoff_mode=mode)
     prepared = _prepare(test_client, api_server, command)
 
     assert prepared.status_code == 200
     preparation = prepared.json()
     assert preparation["status"] == "prepared"
+    if mode == "best_effort":
+        assert preparation["best_effort_takeoff_supported"] is True
+    else:
+        assert "best_effort_takeoff_supported" not in preparation
     assert preparation["command_id"] == command["command_id"]
     assert preparation["target_hw_id"] == "1"
     assert preparation["ready"] is True

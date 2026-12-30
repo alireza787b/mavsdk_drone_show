@@ -251,13 +251,17 @@ async def test_native_airborne_check_uses_the_threshold_advertised_by_gcs(monkey
 
 
 @pytest.mark.asyncio
-async def test_managed_return_brakes_inside_pad_without_precise_altitude_or_yaw(monkeypatch):
+@pytest.mark.parametrize("stalled", [False, True])
+async def test_managed_return_brakes_inside_pad_without_precise_altitude_or_yaw(monkeypatch, stalled):
     from unittest.mock import AsyncMock
     import importlib
     runner = importlib.import_module("src.action_runners.precision_move")
+    inside = (LocalMoveSnapshot(3.2, 0, -7.5, 107, True, True, "OFFBOARD"), (.8, 0))
+    centered = (LocalMoveSnapshot(3.9, 0, -7.5, 107, True, True, "OFFBOARD"), (.1, 0))
+    # A finite stream inside the outer radius must suffice even if progress stops.
     snapshots = iter([
         (LocalMoveSnapshot(0, 0, -7, 90, True, True, "HOLD"), (4, 0)),
-        (LocalMoveSnapshot(3.2, 0, -7.5, 107, True, True, "OFFBOARD"), (.8, 0)),
+        inside, *([inside] * 80 if stalled else [centered]),
     ])
     monkeypatch.setattr(runner, "_launch_snapshot", lambda state, step: next(snapshots))
     monkeypatch.setattr(runner, "_local_get_json", lambda route: {})
@@ -273,4 +277,6 @@ async def test_managed_return_brakes_inside_pad_without_precise_altitude_or_yaw(
         "swarm_return_step": {"hw_id": "1", "guard": {"formation_phase": "leader_home"}},
     }))
     release.assert_awaited_once()
-    assert all(v.north_m_s == v.east_m_s == v.down_m_s == 0 for _, v in drone.offboard.commands)
+    assert all(v.east_m_s == v.down_m_s == 0 for _, v in drone.offboard.commands)
+    assert any(v.north_m_s > 0 for _, v in drone.offboard.commands)
+    assert abs(drone.offboard.commands[-1][1].north_m_s) <= runner.Params.PRECISION_MOVE_SETTLE_SPEED_MPS

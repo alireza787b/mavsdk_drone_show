@@ -195,3 +195,21 @@
 .takeoff-observations :is(.height-warning, .ground-unavailable) button { color: var(--color-warning-text); }
 .takeoff-observations .ground-blocked button { color: var(--color-danger-text); }
 .takeoff-observations .info-hint__bubble { width: min(12rem, 55vw); }
+
+.takeoff-review .takeoff-review__timing {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-sm);
+  margin: var(--spacing-xs) 0;
+}
+.takeoff-review__timing select {
+  max-width: 100%;
+  min-height: 2.75rem;
+  padding-inline: var(--spacing-sm);
+  font: inherit;
+  color: inherit;
+  background: var(--color-bg-secondary);
+  border: 1px solid var(--color-border-primary);
+}

@@ -155,6 +155,25 @@ async def test_three_aircraft_complete_return_with_fourth_saved_but_not_started(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize('mode', ['HOLD', 'POSITION', 'OFFBOARD'])
+async def test_return_waits_for_active_jog_even_before_mode_changes(tmp_path, monkeypatch, mode):
+    service, calls, rows, ids, freshen = make_service(tmp_path, monkeypatch)
+    commands = service.deps.get_command_tracker().get_control_relevant_commands.return_value
+    jog = dict(command_id='leader-jog', mission_type=112, target_drones=['1'],
+               phase='executing', status='executing', created_at=int(time.time() * 1000))
+    commands.append(jog)
+    rows['1'].update(last_control_command_id='leader-jog', flight_mode=mode)
+    freshen()
+    with pytest.raises(HTTPException, match='Finishing movement'):
+        await service.preview(ids)
+    jog.update(phase='terminal', status='completed', completed_at=int(time.time() * 1000))
+    rows['1']['flight_mode'] = 'HOLD'
+    freshen()
+    assert (await service.preview(ids))['target_drone_ids'] == ids
+    assert not calls
+
+
+@pytest.mark.asyncio
 async def test_return_waits_for_the_heartbeat_after_a_completed_leader_jog(tmp_path, monkeypatch):
     service, calls, rows, ids, freshen = make_service(tmp_path, monkeypatch)
     commands = service.deps.get_command_tracker().get_control_relevant_commands.return_value

@@ -1171,10 +1171,18 @@
     pointer-events: auto;
 }
 
+.mds-map-container:has(.mds-tile-layer-control) .ldc-instruction-bar {
+    top: 54px;
+    left: 54px;
+    transform: none;
+    max-width: calc(100% - 66px);
+    background: var(--color-surface-raised);
+}
+
 .ldc-instruction-text {
     font-size: 12px;
     color: var(--color-text-primary);
-    white-space: nowrap;
+    white-space: normal;
 }
 
 .ldc-action-group {
@@ -1220,7 +1228,7 @@
 }
 
 .qs-search-wrapper .search-input {
-    padding: 6px 2.5rem 6px 2.5rem;
+    padding: 6px 3.5rem 6px 2.5rem;
     font-size: 12px;
     height: 32px;
 }

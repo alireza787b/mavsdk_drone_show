@@ -24,7 +24,6 @@ from swarm_return_alignment import DriftWindow, clear_paths
 from swarm_return_plan import (
     ObservationGap,
     ReturnProblem,
-    REJOIN_SECONDS,
     SETTLE_SECONDS,
     SETTLE_WARNING_SECONDS,
     build_plan,
@@ -45,6 +44,7 @@ from src.command_contract import normalize_explicit_target_hw_ids
 from src.enums import Mission
 from src.smart_swarm_contract import topology_revision
 from src.swarm_return_guard import mode_name
+from src.swarm_return_timing import landing_hint
 
 logger = get_logger("swarm_return")
 ACTIVE = {"rejoining", "returning", "approaching", "landing", "fallback"}
@@ -53,11 +53,12 @@ POLL_SEC = 0.25
 
 class SwarmReturnTargets(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    target_drone_ids: list[str] = Field(min_length=2, max_length=4)
+    target_drone_ids: list[str] = Field(min_length=2)
 
 
 class SwarmReturnPreview(SwarmReturnTargets):
     layout: Literal["captured", "current"] | None = None
+    landing_timing: Literal["independent", "best_effort"] = "independent"
 
 
 class SwarmReturnRequest(SwarmReturnTargets):
@@ -92,8 +93,9 @@ def public_plan(plan):
     return {key: plan[key] for key in (
         "target_drone_ids", "leader_hw_id", "cluster_id", "revision", "destination",
         "leader_destination", "phases", "plan_id", "speed_m_s", "radius_m",
-        "clearance_m", "max_duration_sec", "omitted_follower_ids", "advisories",
+        "clearance_m", "max_duration_sec", "recovery_sec", "omitted_follower_ids", "advisories",
         "layout", "captured_available", "slots", "flight_ids",
+        "landing_timing", "land_lead_ms", "land_max_wait_ms",
     )}
 
 
@@ -194,7 +196,7 @@ class SwarmReturnService:
             return {**job, "aircraft_states": states, "server_time_ms": now_ms()}
         return job
 
-    async def _plan(self, ids, *, review_id=None, layout=None):
+    async def _plan(self, ids, *, review_id=None, layout=None, landing_timing="independent"):
         try:
             normalize_explicit_target_hw_ids(ids)
             if any(not hw.isdecimal() or str(int(hw)) != hw or int(hw) < 1 for hw in ids):
@@ -206,7 +208,8 @@ class SwarmReturnService:
                     raise ReturnProblem("review_expired", "Return review expired. Review the current aircraft again.")
                 try:
                     return await build_plan(
-                        self.deps, ids, reviewed=reviewed[1] if reviewed else None, layout=layout
+                        self.deps, ids, reviewed=reviewed[1] if reviewed else None, layout=layout,
+                        landing_timing=landing_timing,
                     )
                 except ObservationGap as gap:
                     deadline = await wait_for_observation(gap, deadline)
@@ -234,8 +237,8 @@ class SwarmReturnService:
             }})
             raise ReturnConflict(problem) from exc
 
-    async def preview(self, ids, *, layout=None):
-        plan = await self._plan(ids, layout=layout)
+    async def preview(self, ids, *, layout=None, landing_timing="independent"):
+        plan = await self._plan(ids, layout=layout, landing_timing=landing_timing)
         review = public_plan(plan)
         key = review["plan_id"] = uuid.uuid4().hex + uuid.uuid4().hex
         now = time.monotonic()
@@ -288,6 +291,7 @@ class SwarmReturnService:
                 commands=[],
                 fallback_results={},
                 landed_hw_ids=[],
+                land_target_at_ms=None, landing_timing_results={},
                 created_at_ms=now_ms(),
             )
             self._land_now.clear()
@@ -330,7 +334,7 @@ class SwarmReturnService:
             return {}
         if job["state"] == "landing":
             # Never grant movement while the independent native commands are in transit.
-            return {"return_landing_id": job["return_id"]} if plan["captured_available"] else {}
+            return {"return_landing_id": job["return_id"]}
         if self._land_now.is_set():
             return {}
         if report.phase != "holding":
@@ -463,7 +467,8 @@ class SwarmReturnService:
         leader = plan["leader_hw_id"]
         windows = {hw: DriftWindow() for hw in plan["target_drone_ids"]}
         warning_at = time.monotonic() + SETTLE_WARNING_SECONDS
-        deadline = (warning_at + REJOIN_SECONDS + POLL_SEC * 2 if arrival
+        recovery = plan["recovery_sec"]
+        deadline = (warning_at + recovery + POLL_SEC * 2 if arrival
                     else time.monotonic() + self.params.PRECISION_MOVE_DEFAULT_TIMEOUT_SEC)
         gap_deadline = math.inf
         while time.monotonic() < deadline:
@@ -494,9 +499,9 @@ class SwarmReturnService:
             settled = leader not in reasons
             if ((settled and waiting) or time.monotonic() >= warning_at or "rejoin_until" in plan):
                 if "rejoin_until" not in plan:
-                    plan["rejoin_until"] = time.monotonic() + REJOIN_SECONDS
+                    plan["rejoin_until"] = time.monotonic() + recovery
                     deadline = plan["rejoin_until"] + POLL_SEC * 2
-                    self._update(job, state="rejoining", rejoin_until_ms=now_ms() + int(REJOIN_SECONDS * 1000),
+                    self._update(job, state="rejoining", rejoin_until_ms=now_ms() + int(recovery * 1000),
                                  waiting_hw_ids=waiting, waiting_for_settle=not settled,
                                  message="Landing in place after recovery window")
                 elif waiting != job["waiting_hw_ids"] or settled == job["waiting_for_settle"]:
@@ -539,9 +544,16 @@ class SwarmReturnService:
 
     async def _landing_reports(self, job, command):
         ids = command["target_drone_ids"]
+        timings = {}
         results = await self.deps.get_command_tracker().get_return_results(
-            [{"hw_id": hw, "command_id": command["command_id"]} for hw in ids]
+            [{"hw_id": hw, "command_id": command["command_id"]} for hw in ids],
+            **({"timing_results": timings} if job.get("land_target_at_ms") else {}),
         )
+        for hw, timing in timings.items():
+            if (timing.get("target_at_ms") == job["land_target_at_ms"]
+                    and timing.get("status") in ("on_time", "late", "independent")
+                    and type(timing.get("invoked_at_ms")) is int):
+                job["landing_timing_results"][hw] = timing
         rows = fleet_snapshot(self.deps)
         for hw in ids:
             row = rows.get(hw, {})
@@ -555,7 +567,14 @@ class SwarmReturnService:
                 <= observation_age_ms(row, "heartbeat_timestamp_ms")
                 <= self.params.SMART_SWARM_HARD_STALE_TIMEOUT_SEC * 1000
             ):
-                job["aircraft_states"][hw] = "landing"
+                grounded = (
+                    row.get("landed_state") == 1
+                    and observation_age_ms(row, "landed_state_timestamp_ms")
+                    <= self.params.SMART_SWARM_HARD_STALE_TIMEOUT_SEC * 1000
+                )
+                job["aircraft_states"][hw] = "grounded" if grounded else "landing"
+            elif job["aircraft_states"][hw] in {"landing", "grounded"}:
+                job["aircraft_states"][hw] = "unconfirmed"
         job["landed_hw_ids"] = [
             hw
             for hw in job["target_drone_ids"]
@@ -644,6 +663,21 @@ class SwarmReturnService:
             if move:
                 guard.update(latitude=row["position_lat"], longitude=row["position_long"], radius_m=plan["radius_m"])
             guards[hw] = guard
+        if not move:
+            for hw in ids:
+                job["aircraft_states"][hw] = "land_requested"
+        if not move and job["landing_timing"] == "best_effort":
+            hint, reason = landing_hint(
+                job, rows, guards, now_ms(), source_max_age_sec=self.params.SMART_SWARM_SOURCE_MAX_AGE_SEC,
+            )
+            if hint is None:
+                job["landing_timing_results"] = {
+                    hw: dict(status="independent", reason=reason) for hw in ids
+                }
+            else:
+                job["land_target_at_ms"] = hint.target_at_ms
+                for guard in guards.values():
+                    guard["land_timing"] = hint
         key = f"swarm-return:{job['return_id']}:{len(job['commands'])}"
         command = dict(command_id=None, mission_type=mission.value, target_drone_ids=ids, idempotency_key=key)
         job["commands"].append(command)

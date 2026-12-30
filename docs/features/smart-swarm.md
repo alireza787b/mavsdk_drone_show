@@ -388,7 +388,7 @@ and touchdown are independent after Land. Clear the full width of the
 formation along the route and around the landing area. MDS commands no climb
 for obstacles and assigns no individual landing pads.
 
-1. Check **To**. Select the leader and one to three followers from one saved
+1. Check **To**. Select the leader and its intended followers from one saved
    cluster. Include every aircraft still following. A follower left out can
    keep following the leader but will receive no Land command.
 2. Compare the numbered estimates with the open launch circles. When available,
@@ -398,7 +398,11 @@ for obstacles and assigns no individual landing pads.
    leave an estimate unavailable.
    The leader's destination is the launch
    position recorded for this flight. Changing PX4 home or adding rally points
-   does not move it. If **Review advisories** appears, check the named aircraft
+   does not move it. A **Launch point unconfirmed** notice means the selected
+   airborne leader has no confirmed launch record in the current report.
+   Open Return to check again. If it stays unavailable, review the direct
+   recovery choices. MDS never substitutes the previous flight’s launch.
+   If **Review advisories** appears, check the named aircraft
    and landing space before confirming.
 3. Choose **Start Swarm Return**. Watch **Going home → Settling → Landing → Landed**.
    Open **Aircraft details** to check each outcome. The landed count requires
@@ -413,9 +417,16 @@ guide terminal alignment. There is no initial group Hold.
 
 **Settling** requires two seconds of advancing leader samples inside the arrival
 radius at low speed. After verified arrival, five seconds without settling starts
-a visible 20-second countdown. Missing followers at settlement use the same
+one visible recovery countdown (default 20 seconds). Missing followers at settlement use the same
 deadline. Recovery can finish early. **Land now** ends the wait. **Hold all**
 cancels future steps and requests Hold for the cluster.
+
+**Landing timing** can be independent or best effort. A settled group with
+compatible aircraft can aim for the same native mode entry. The GCS sends
+one target time. Each aircraft limits its wait and rechecks ownership at
+release. Clock uncertainty, late readiness or insufficient time can lead to
+independent timing. Inspect each aircraft's result. The optional target does
+not apply to direct Land, recovery expiry or Land now.
 
 **Landing** uses [PX4 Land](https://docs.px4.io/main/en/flight_modes_mc/land)
 at current positions. At zero this includes an eligible follower in autonomous

@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import PropTypes from 'prop-types';
 import { Link, useLocation } from 'react-router-dom';
 import { FiActivity, FiChevronDown, FiX } from 'react-icons/fi';
+import useDialogScrollLock from '../hooks/useDialogScrollLock';
 import useObservationClock from '../hooks/useObservationClock';
 
 import { useCommandActivity } from '../contexts/CommandActivityContext';
@@ -51,6 +52,7 @@ function stageLabel(monitor) {
 }
 
 function monitorTone(monitor) {
+  if (monitor.completedSwarmReturnId || monitor.activeSwarmReturnId) return 'neutral';
   if (monitor.outcome === 'failed' || monitor.progress?.stage === 'failed') return 'danger';
   if (monitor.trackingIssue || ['partial', 'timeout'].includes(monitor.outcome)
     || ['partial', 'timeout'].includes(monitor.progress?.stage)) return 'warning';
@@ -87,6 +89,7 @@ export default function CommandActivityPanel({ className = '', open, onToggle })
   const panelId = useId();
   const [localOpen, setLocalOpen] = useState(false);
   const expanded = open ?? localOpen;
+  useDialogScrollLock(expanded);
   const [history, setHistory] = useState(false);
   const [limit, setLimit] = useState(MAX_COMMANDS);
   const [selectedId, setSelectedId] = useState(null);
@@ -181,6 +184,13 @@ export default function CommandActivityPanel({ className = '', open, onToggle })
           {monitors.map((monitor) => {
             const ids = targetIds(monitor);
             const next = completedSuccessor(monitor, ids, byId);
+            const handoff = monitor.completedSwarmReturnId ? 'Swarm Return complete'
+              : monitor.activeSwarmReturnId ? 'Handed over to Swarm Return' : null;
+            const requests = new Map();
+            for (const id of ids) {
+              const request = monitor.supersededBy?.[id];
+              if (typeof request === 'string') requests.set(request, [...(requests.get(request) || []), `H${id}`]);
+            }
             const earlierFailure = next && monitor.outcome === 'failed';
             const failedIds = ids.filter(id => monitor.executionDetails?.[id]?.outcome === 'failed');
             const issues = (monitor.targetIssues || []).slice(0, MAX_TARGET_ISSUES);
@@ -192,20 +202,18 @@ export default function CommandActivityPanel({ className = '', open, onToggle })
               <h3><button type="button" className="command-activity__summary" aria-expanded={selected}
                 onClick={() => setSelectedId(selected ? null : monitor.commandId)}>
                 <span className="command-activity__name">{monitor.commandLabel}</span>
-                <span className="command-activity__stage">{earlierFailure ? monitor.releaseIssue || 'Earlier failure'
-                  : next ? `Followed by ${next.commandLabel}` : displayStage(monitor)}</span>
+                <span className="command-activity__stage">{handoff || (earlierFailure ? monitor.releaseIssue || 'Earlier failure'
+                  : next ? `Followed by ${next.commandLabel}` : displayStage(monitor))}</span>
                 <FiChevronDown aria-hidden="true" />
                 <span className="command-activity__meta">{updated && <>{updated} · </>}{targetCountLabel(monitor)}
-                  {!next && issueCount > 0 && ` · ${issueCount} affected`}</span>
+                  {!next && !handoff && issueCount > 0 && ` · ${issueCount} affected`}</span>
               </button></h3>
-              {(!next && !issues.length && monitor.errorSummary) && <div className="command-activity__reason">{commandReport(monitor.errorSummary)}</div>}
+              {(!handoff && !next && !issues.length && monitor.errorSummary) && <div className="command-activity__reason">{commandReport(monitor.errorSummary)}</div>}
               {selected && <div className="command-activity__details">
-                <p>Targets: {ids.length ? ids.join(', ') : 'Not reported'}</p>
-                <p>Command: <code>{monitor.commandId}</code></p>
-                {next ? <>
+                <p>Targets: {ids.length ? ids.map(id => `H${id}`).join(', ') : 'Not reported'}</p>
+                {handoff ? <p>All {ids.length} aircraft released control for Swarm Return.</p> : next ? <>
                   {earlierFailure && !monitor.releaseIssue && failedIds.length > 0 && <p>Earlier failure · {failedIds.map(id => `H${id}`).join(', ')}</p>}
                   <p>{next.commandLabel} completed for {ids.length === 1 ? 'this aircraft' : `all ${ids.length} aircraft`}.</p>
-                  <p>Next command <code>{next.commandId}</code></p>
                   {earlierFailure && <details>
                     <summary>Original report</summary>
                     <p>{monitor.errorSummary || monitor.progress?.message}</p>
@@ -213,8 +221,8 @@ export default function CommandActivityPanel({ className = '', open, onToggle })
                     {issueCount > issues.length && <p>{issueCount - issues.length} additional affected aircraft.</p>}
                   </details>}
                 </> : <>
-                  {ids.filter(id => typeof monitor.supersededBy?.[id] === 'string').map(id => <p key={id}>
-                    D{id} · Newer request <code>{monitor.supersededBy[id]}</code> · delivery unconfirmed by this record
+                  {[...requests].map(([request, targets]) => <p key={request}>
+                    {targets.join(', ')} · Newer request · delivery unconfirmed by this record
                   </p>)}
                   {issues.length > 0 && monitor.errorSummary && <div>{commandReport(monitor.errorSummary)}</div>}
                   {monitor.progress?.message && monitor.progress.message !== monitor.errorSummary && <div>{commandReport(monitor.progress.message)}</div>}
@@ -226,6 +234,14 @@ export default function CommandActivityPanel({ className = '', open, onToggle })
                   </li>)}</ul>}
                   {issueCount > issues.length && <p>{issueCount - issues.length} additional affected aircraft.</p>}
                 </>}
+                <details>
+                  <summary>Command details</summary>
+                  <p>Command <code>{monitor.commandId}</code></p>
+                  {[...requests].map(([request, targets]) => <p key={request}>
+                    {targets.join(', ')} · Next command <code>{request}</code>
+                  </p>)}
+                  {handoff && <p>{monitor.errorSummary || monitor.progress?.message}</p>}
+                </details>
                 <div className="command-activity__actions">
                   <Link className="command-activity__action" to={missionRoute || '/'} onClick={toggle}
                     aria-label={`${missionRoute ? 'Open mission workspace' : 'Open fleet controls'} for ${monitor.commandLabel}`}>

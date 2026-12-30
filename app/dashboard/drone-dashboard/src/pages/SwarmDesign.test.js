@@ -382,7 +382,7 @@ test('a different saved formation round trips without replacing the live roster 
   } : null }));
 
   const view = renderPage('/swarm-design');
-  const scope = screen.getByRole('button', { name: 'Choose command aircraft' });
+  const scope = await screen.findByRole('button', { name: 'Choose command aircraft' });
   await waitFor(() => expect(scope).toHaveAttribute('data-recipient-count', '2'));
   fireEvent.click(scope);
   const targetDialog = within(screen.getByRole('dialog', { name: 'Command aircraft' }));

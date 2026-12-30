@@ -133,10 +133,11 @@ def session_evidence(commands, ids, revision, members, rows):
         if not targets:
             continue
         if command["mission_type"] == Mission.PRECISION_MOVE.value and all(
-            members[hw]["follow"] == "0"
-            and rows.get(hw, {}).get("last_control_command_id") == command["command_id"]
-            for hw in targets
+            members[hw]["follow"] == "0" for hw in targets
         ):
+            # A Jog can reach the tracker before its first ownership heartbeat.
+            if any(rows.get(hw, {}).get("last_control_command_id") != command["command_id"] for hw in targets):
+                raise ReturnProblem("leader_moving", "Checking movement.", min(targets, key=int))
             continue
         if command["mission_type"] != Mission.SMART_SWARM.value:
             raise ReturnProblem("command_active", "Another flight command is active.", min(targets, key=int))
@@ -188,7 +189,7 @@ def leader_motion(plan, row, params, remaining):
         raise ReturnProblem("motion_limit", "Leader launch point exceeds the precision move timeout")
     height = max(row["position_alt"] - plan["launch"]["altitude_msl_m"], row.get("relative_altitude_m") or 0)
     landing = estimate_command_tracking_timeout_ms(Mission.LAND, max_relative_altitude_m=height, params=params)
-    if timeout + SETTLE_WARNING_SECONDS + REJOIN_SECONDS + landing / 1000 > remaining:
+    if timeout + SETTLE_WARNING_SECONDS + plan.get("recovery_sec", REJOIN_SECONDS) + landing / 1000 > remaining:
         raise ReturnProblem("motion_limit", "Return time budget cannot cover the leader move and landing")
     return dict(frame="launch", translation_m={}, speed_m_s=plan["speed_m_s"],
                 position_tolerance_m=plan["radius_m"], timeout_sec=timeout)
@@ -272,7 +273,7 @@ def formation_advisories(plan, rows, params, nontracking, commands):
     return advisories
 
 
-async def build_plan(deps, ids, *, reviewed=None, layout=None):
+async def build_plan(deps, ids, *, reviewed=None, layout=None, landing_timing="independent"):
     params = deps.Params
     assignments = deps.load_swarm() or []
     revision = topology_revision(assignments)
@@ -306,10 +307,11 @@ async def build_plan(deps, ids, *, reviewed=None, layout=None):
         raise ObservationGap(leader, remaining)
     if not 0 <= observation_age_ms(row, "heartbeat_timestamp_ms") <= params.SMART_SWARM_HARD_STALE_TIMEOUT_SEC * 1000:
         raise ReturnProblem("telemetry_delayed", "flight data stale", leader)
+    # Jog ownership can arrive while the heartbeat still reports pre-move Hold.
+    if any(c["mission_type"] == Mission.PRECISION_MOVE.value and c["command_id"] == owner
+           and c.get("phase") != "terminal" and c.get("status") != "completed" for c in commands):
+        raise ReturnProblem("leader_moving", "Finishing movement.", leader)
     if mode_name(row) not in {"HOLD", "POSITION"}:
-        if any(c["mission_type"] == Mission.PRECISION_MOVE.value and c["command_id"] == owner
-               and c.get("phase") != "terminal" and c.get("status") != "completed" for c in commands):
-            raise ReturnProblem("leader_moving", "Finishing movement.", leader)
         raise ReturnProblem("mode_changed", "Check flight mode.", leader)
     if row.get("smart_swarm_active") is False:
         raise ReturnProblem("swarm_inactive", "Swarm is off.", leader)
@@ -350,9 +352,13 @@ async def build_plan(deps, ids, *, reviewed=None, layout=None):
     plan = dict(
         target_drone_ids=list(ids), leader_hw_id=leader, cluster_id=leader, revision=revision,
         destination="formation_at_leader_launch",
+        landing_timing=(reviewed or {}).get("landing_timing", landing_timing),
+        land_lead_ms=getattr(params, "SWARM_RETURN_LAND_LEAD_MS", 0),
+        land_max_wait_ms=getattr(params, "SWARM_RETURN_LAND_MAX_WAIT_MS", 0),
         leader_destination=dict(latitude=origin[0], longitude=origin[1], source="launch_reference"),
         phases=["returning", "landing"], radius_m=radius, clearance_m=clearance, speed_m_s=velocity,
         max_duration_sec=params.SWARM_RETURN_MAX_DURATION_SEC,
+        recovery_sec=getattr(params, "SWARM_RETURN_RECOVERY_SEC", REJOIN_SECONDS),
         origin=origin, launch=dict(launch), owner=owner, mode=mode_name(row), sessions=sessions,
         flight_ids={leader: launch["flight_id"]}, follows={hw: members[hw]["follow"] for hw in ids},
     )

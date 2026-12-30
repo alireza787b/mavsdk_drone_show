@@ -59,3 +59,30 @@ test('late evidence reopens an acknowledged uncertainty under the original ident
   expect(view.result.current.newResults).toEqual([late]);
   expect(toast.warning).not.toHaveBeenCalled();
 });
+
+
+test('only confirmed controller handoff moves an earlier partial result out of Review', () => {
+  const view = read('station');
+  act(() => view.result.current.track(origin));
+  const mixed = { ...completed, outcome: 'partial' };
+  view.rerender([mixed]);
+  expect(view.result.current.newResults).toEqual([mixed]);
+  view.rerender([{ ...mixed, completedSwarmReturnId: 'land' }]);
+  expect(view.result.current.newResults).toEqual([]);
+  view.rerender([mixed]);
+  expect(view.result.current.newResults).toEqual([mixed]);
+});
+
+
+test('an active handoff stays quiet and a later unresolved result is still announced', () => {
+  const view = read('station');
+  act(() => view.result.current.track(origin));
+  window.history.replaceState(null, '', '/');
+  const mixed = { ...completed, commandLabel: 'Smart Swarm', outcome: 'partial' };
+  view.rerender([{ ...mixed, activeSwarmReturnId: 'land' }]);
+  expect(view.result.current.newResults).toEqual([]);
+  expect(toast.warning).not.toHaveBeenCalled();
+  view.rerender([mixed]);
+  expect(view.result.current.newResults).toEqual([mixed]);
+  expect(toast.warning).toHaveBeenCalledTimes(1);
+});

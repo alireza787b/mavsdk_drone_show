@@ -63,6 +63,7 @@ _FINAL_STATE_PRIORITY_KEYS = (
     "requested_height_confirmed",
     "flight_mode",
     "outcome",
+    "landing_timing",
 )
 _EVIDENCE_PRIORITY_KEYS = (
     "source",

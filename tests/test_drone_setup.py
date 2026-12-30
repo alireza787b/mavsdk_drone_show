@@ -1098,7 +1098,8 @@ class TestScriptExecution:
         assert lifecycle["state"] == State.MISSION_EXECUTING.value
 
     @pytest.mark.asyncio
-    async def test_coordinated_takeoff_context_uses_anonymous_fd_not_command_line(self):
+    @pytest.mark.parametrize("mode", ["coordinated", "best_effort"])
+    async def test_coordinated_takeoff_context_uses_anonymous_fd_not_command_line(self, mode):
         import json
         from src.drone_setup import DroneSetup
         from src.action_runners.coordinated_takeoff import TAKEOFF_CONTEXT_FD_ENV
@@ -1108,7 +1109,7 @@ class TestScriptExecution:
         params.COMMAND_IDEMPOTENCY_MAX_HISTORY = 256
         params.GCS_IP, params.gcs_api_port = "127.0.0.1", 5030
         config = create_mock_drone_config()
-        config.current_command_id, config.mission, config.takeoff_mode = "group-op", Mission.TAKE_OFF.value, "coordinated"
+        config.current_command_id, config.mission, config.takeoff_mode = "group-op", Mission.TAKE_OFF.value, mode
         setup = DroneSetup(params, config)
         setup.register_command_report_capability("group-op", "secret"*9)
         process = Mock(pid=4321, returncode=None)
@@ -1127,7 +1128,7 @@ class TestScriptExecution:
              patch('src.drone_setup.asyncio.create_task', side_effect=task):
             result = await setup.execute_mission_script("actions.py", "--action=takeoff --altitude=10")
         assert result[0]
-        assert captured == dict(command_id="group-op", hw_id="1", capability="secret"*9,
+        assert captured == dict(command_id="group-op", takeoff_mode=mode, hw_id="1", capability="secret"*9,
             url="http://127.0.0.1:5030/api/v1/command-reports/takeoff-stage")
 
     @pytest.mark.asyncio

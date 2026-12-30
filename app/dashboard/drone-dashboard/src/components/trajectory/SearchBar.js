@@ -299,7 +299,8 @@ const SearchBar = ({ onLocationSelect }) => {
           value={searchTerm}
           onChange={handleInputChange}
           onKeyDown={handleKeyDown}
-          placeholder="Search locations or enter coordinates (35.7262, 51.2721)"
+          aria-label="Search a place or coordinates"
+          placeholder="Place or coordinates"
           className={`search-input ${error ? 'error' : ''}`}
           disabled={isLoading}
         />

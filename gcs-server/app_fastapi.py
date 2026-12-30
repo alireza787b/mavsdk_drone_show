@@ -148,6 +148,7 @@ from project_context import ProjectServiceProvider
 from api_routes.core import create_core_router
 from api_routes.git_status import create_git_router
 from api_routes.management import create_management_router
+from api_routes.map_settings import create_map_settings_router
 from api_routes.station_recovery import create_station_recovery_router
 from api_routes.origin import create_origin_router
 from api_routes.px4_params import create_px4_params_router
@@ -1125,6 +1126,7 @@ app.include_router(create_pixeagle_sign_in_router(sys.modules[__name__]))
 app.include_router(create_fleet_sidecars_router(sys.modules[__name__]), responses=DEFAULT_ERROR_RESPONSES)
 app.include_router(create_git_router(sys.modules[__name__]), responses=DEFAULT_ERROR_RESPONSES)
 app.include_router(create_management_router(sys.modules[__name__]), responses=DEFAULT_ERROR_RESPONSES)
+app.include_router(create_map_settings_router(), responses=DEFAULT_ERROR_RESPONSES)
 app.include_router(create_station_recovery_router(), responses=DEFAULT_ERROR_RESPONSES)
 app.include_router(create_origin_router(sys.modules[__name__]), responses=DEFAULT_ERROR_RESPONSES)
 app.include_router(create_px4_params_router(sys.modules[__name__]), responses=DEFAULT_ERROR_RESPONSES)

@@ -120,7 +120,7 @@ async def test_terminal_guidance_stays_in_owned_controller_and_one_deadline(tmp_
     service, calls, rows, ids, freshen = make_service(tmp_path, monkeypatch)
     revision = capture(service)
     monkeypatch.setattr(service_module, "SETTLE_WARNING_SECONDS", .02)
-    monkeypatch.setattr(service_module, "REJOIN_SECONDS", .1)
+    service.params.SWARM_RETURN_RECOVERY_SEC = .1
     rows["1"]["position_lat"] = 47.
     rows["3"]["position_lat"] = 47.
     if event == "crossing":
@@ -154,8 +154,14 @@ async def test_terminal_guidance_stays_in_owned_controller_and_one_deadline(tmp_
         assert slot.current(own, now, 7, "1", service.params)
         assert not slot.current(own, slot.expires, 7, "1", service.params)
         assert not slot.current(own, now, 8, "1", service.params)
-        assert slot.current(dict(own, updated_monotonic=now+.02), now+.02, 7, "1", service.params)
-        assert not slot.current(dict(own, pos_n=123., updated_monotonic=now+.04), now+.04, 7, "1", service.params)
+        # Polling the session can leave less than 20 ms of this test's short lease.
+        # Exercise movement within the grant, independently of the expiry assertion.
+        tick = min(.02, (slot.expires - now) / 4)
+        sample = now + tick
+        jump = now + 2 * tick
+        assert now < sample < jump < slot.expires
+        assert slot.current(dict(own, updated_monotonic=sample), sample, 7, "1", service.params)
+        assert not slot.current(dict(own, pos_n=123., updated_monotonic=jump), jump, 7, "1", service.params)
         for changes in (dict(flight_mode="POSITION"), dict(last_control_command_id="new"), dict(launch_reference=None),
                         dict(local_position_timestamp_ms=state["global_position_timestamp_ms"] - 500)):
             with pytest.raises(ValueError):
@@ -197,7 +203,7 @@ async def test_selected_pair_reports_only_its_own_guidance_loss(tmp_path, monkey
     rows.pop("3")
     rows["1"]["position_lat"] = 47.
     monkeypatch.setattr(service_module, "SETTLE_WARNING_SECONDS", .01)
-    monkeypatch.setattr(service_module, "REJOIN_SECONDS", 1.)
+    service.params.SWARM_RETURN_RECOVERY_SEC = 1.
     preview = await service.preview(ids[:2])
     warnings = [a["hw_ids"] for a in preview["advisories"] if a["code"] == "guidance_unavailable"]
     assert warnings == ([["2"]] if terminal else [])
@@ -215,7 +221,7 @@ async def test_selected_pair_reports_only_its_own_guidance_loss(tmp_path, monkey
 @pytest.mark.parametrize("reviewed_session", [True, False])
 async def test_return_recovers_missing_flight_only_for_the_original_follower(tmp_path, monkeypatch, reviewed_session):
     service, calls, rows, ids, freshen = make_service(tmp_path, monkeypatch)
-    monkeypatch.setattr(service_module, "REJOIN_SECONDS", 1.)
+    service.params.SWARM_RETURN_RECOVERY_SEC = 1.
     revision = capture(service)
     rows["1"]["position_lat"] = rows["3"]["position_lat"] = 47.
     missing = rows.pop("2")

@@ -8,7 +8,8 @@ describe('getLeafletTileLayerConfig', () => {
   test('provides safe subdomains for OpenStreetMap layers', () => {
     const layer = getLeafletTileLayerConfig('osm');
 
-    expect(layer.url).toContain('{s}');
+    expect(layer.url).toBe('https://tile.openstreetmap.org/{z}/{x}/{y}.png');
+    expect(layer.attribution).toContain('https://www.openstreetmap.org/copyright');
     expect(layer.subdomains).toBe(DEFAULT_LEAFLET_SUBDOMAINS);
   });
 
