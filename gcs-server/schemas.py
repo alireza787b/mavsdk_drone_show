@@ -584,9 +584,9 @@ class DroneTelemetry(BaseModel):
     last_mission: Any = Field(..., description="Last mission code")
     trigger_time: int = Field(0, description="Mission trigger time (Unix epoch seconds)")
 
-    position_lat: float = Field(..., description="Latitude in degrees")
-    position_long: float = Field(..., description="Longitude in degrees")
-    position_alt: float = Field(..., description="Legacy absolute altitude in meters MSL when a valid global position exists")
+    position_lat: Optional[float] = Field(None, description="Latitude in degrees; absent is unknown, not the equator")
+    position_long: Optional[float] = Field(None, description="Longitude in degrees; absent is unknown, not the prime meridian")
+    position_alt: Optional[float] = Field(None, description="Legacy absolute altitude in meters MSL; absent is unknown, not sea level")
     altitude_report: Optional[Dict[str, Any]] = Field(
         None,
         description="Source-aware altitude report with relative_home, absolute_msl, local_ned, and baro entries",
@@ -595,12 +595,12 @@ class DroneTelemetry(BaseModel):
     altitude_source: Optional[str] = Field(None, description="Selected altitude source: relative_home, absolute_msl, local_ned, baro, or unavailable")
     relative_altitude_m: Optional[float] = Field(None, description="Home-relative altitude in meters when available")
     baro_altitude_m: Optional[float] = Field(None, description="Barometric altitude estimate in meters when available")
-    velocity_north: float = Field(..., description="North velocity (m/s)")
-    velocity_east: float = Field(..., description="East velocity (m/s)")
-    velocity_down: float = Field(..., description="Down velocity (m/s)")
-    yaw: float = Field(..., description="Heading in degrees")
+    velocity_north: Optional[float] = Field(None, description="North velocity (m/s); absent is unknown, not a hover")
+    velocity_east: Optional[float] = Field(None, description="East velocity (m/s); absent is unknown, not a hover")
+    velocity_down: Optional[float] = Field(None, description="Down velocity (m/s); absent is unknown, not a hover")
+    yaw: Optional[float] = Field(None, description="Heading in degrees; absent is unknown, not north")
 
-    battery_voltage: float = Field(..., ge=0, description="Battery voltage (V)")
+    battery_voltage: Optional[float] = Field(None, ge=0, description="Battery voltage (V); absent is unknown")
     battery_remaining_percent: Optional[float] = Field(None, ge=0, le=100, description="Autopilot state-of-charge estimate in percentage points")
     battery_charge_state: Optional[int] = Field(None, ge=0, description="MAVLink battery charge-state enum value when available")
     battery_fault_bitmask: Optional[int] = Field(None, ge=0, description="MAVLink battery fault flags when available")
@@ -664,8 +664,8 @@ class DroneTelemetry(BaseModel):
     status_messages: List[TelemetryReadinessMessage] = Field(default_factory=list, description="Recent PX4 or telemetry status messages")
     preflight_last_update: int = Field(0, description="Last readiness update timestamp (Unix ms)")
 
-    hdop: float = Field(..., description="Horizontal dilution of precision")
-    vdop: float = Field(..., description="Vertical dilution of precision")
+    hdop: Optional[float] = Field(None, description="Horizontal dilution of precision; absent is unknown")
+    vdop: Optional[float] = Field(None, description="Vertical dilution of precision; absent is unknown")
     gps_fix_type: int = Field(..., ge=0, le=6, description="MAVLink GPS fix type (0-6)")
     satellites_visible: int = Field(..., ge=0, description="Visible satellites")
 
