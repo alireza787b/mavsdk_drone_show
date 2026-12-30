@@ -328,8 +328,7 @@ export default function SwarmReturnControl({
     onRecovery(action, [...review.targetIds]);
   };
 
-  const openReview = async (layout, movingUntil = performance.now() + COMMAND_SUBMIT_TIMEOUT_MS,
-    timing = review?.timing ?? defaults?.landing_timing) => {
+  const openReview = async (layout, timing = review?.timing ?? defaults?.landing_timing, refreshing = false) => {
     if (layout && !currentReview) return;
     if (!validIds(targetIds) || disabled || active || submitLock.current || (receiptRef.current && !receiptRef.current.return_id)) return;
     const target = { targetIds: [...targetIds], clusterId, revision, recoveryRevision, members, timing };
@@ -337,7 +336,7 @@ export default function SwarmReturnControl({
     previewRequest.current?.abort();
     previewRequest.current = controller;
     setError('');
-    setReview({ ...target, layout });
+    if (!refreshing) setReview({ ...target, layout });
     try {
       const preview = () => postGcsResource(`${ROUTE}/preview`, {
         target_drone_ids: target.targetIds, ...(layout && { layout }), ...(timing && { landing_timing: timing }),
@@ -362,12 +361,12 @@ export default function SwarmReturnControl({
         const fallback = error?.response?.status === 422 ? 'Formation return unavailable for this selection.'
           : 'Swarm Return preview unavailable.';
         const reason = error?.response?.data?.recovery;
-        const waiting = reason?.code === 'leader_moving' && performance.now() + 1500 <= movingUntil
+        const waiting = reason?.code === 'leader_moving'
           && reason.hw_ids?.length === 1 && target.targetIds.includes(reason.hw_ids[0]);
         setReview({ ...target, layout, waiting, problem: recoveryProblem(error, target.targetIds, fallback, name) });
         if (waiting) {
           const timer = setTimeout(() => {
-            if (!controller.signal.aborted && sameReview(target, latestContext.current)) openReview(layout, movingUntil, timing);
+            if (!controller.signal.aborted && sameReview(target, latestContext.current)) openReview(layout, timing, true);
           }, 1500);
           controller.signal.addEventListener('abort', () => clearTimeout(timer), { once: true });
         }
@@ -482,7 +481,7 @@ export default function SwarmReturnControl({
           : review.problem ? <RecoveryActions problem={review.problem} waiting={review.waiting} onRecover={onRecovery && recover}
             disabled={disabled || active} />
             : review.plan ? <ReturnFootprint plan={review.plan} members={review.members} now={observedAt} onLayout={openReview}
-              onTiming={review.plan.landing_timing ? value => openReview(review.plan.layout, undefined, value) : null} />
+              onTiming={review.plan.landing_timing ? value => openReview(review.plan.layout, value) : null} />
               : <p role="status">Checking leader home…</p>}
         {guidance && <p role="alert"><FaExclamationTriangle aria-hidden="true" /> {displayIds(guidance.message, name)}</p>}
         {otherAdvisories.length > 0 && <>

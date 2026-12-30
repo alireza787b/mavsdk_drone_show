@@ -532,3 +532,25 @@ test('missing launch evidence advises only for the selected airborne leader and 
     expect(screen.queryByText(/Launch point unconfirmed/)).toBeNull();
   }
 });
+
+test('a long Jog keeps direct recovery available past the request timeout and closing stops previews', async () => {
+  jest.useFakeTimers();
+  try {
+    postGcsResource.mockRejectedValue({ response: { status: 409, data: { recovery: {
+      code: 'leader_moving', hw_ids: ['1'], message: 'Finishing movement.',
+    } } } });
+    render(<SwarmReturnControl {...props} onRecovery={jest.fn()} />);
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Swarm Return' })));
+    for (let i = 0; i < 10; i++) await act(async () => { jest.advanceTimersByTime(1500); });
+    expect(screen.getByText(/Finishing movement/)).toHaveAttribute('role', 'status');
+    expect(screen.getByRole('button', { name: 'Land here' })).toBeEnabled();
+    const calls = postGcsResource.mock.calls.length;
+    expect(calls).toBeGreaterThan(8);
+    expect(postGcsResource.mock.calls.every(([url]) => url === route + '/preview')).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Land here' }));
+    await act(async () => { jest.advanceTimersByTime(4500); });
+    expect(postGcsResource).toHaveBeenCalledTimes(calls);
+  } finally {
+    jest.useRealTimers();
+  }
+});
