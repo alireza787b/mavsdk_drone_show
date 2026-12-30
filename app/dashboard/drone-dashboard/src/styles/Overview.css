@@ -165,6 +165,8 @@
   .fleet-aircraft__identity { flex-direction:row; gap:.5rem; }
   .fleet-aircraft__identity strong { max-width:100%; }
   .fleet-action-rail { gap:.5rem; }
+  .fleet-overview:has(.fleet-board) .fleet-overview__dock { position:static; }
+  .fleet-surface:has(.fleet-board) { order:1; }
   .fleet-overview .fleet-board--list .fleet-aircraft__inspect { display:flex; padding-right:.8rem; }
   .fleet-overview .fleet-board--list .fleet-aircraft:has(> .aircraft-actions) .fleet-aircraft__inspect { padding-right:.8rem; }
   .fleet-board--list .fleet-aircraft__flight { justify-content:center; }

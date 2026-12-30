@@ -133,10 +133,11 @@ def session_evidence(commands, ids, revision, members, rows):
         if not targets:
             continue
         if command["mission_type"] == Mission.PRECISION_MOVE.value and all(
-            members[hw]["follow"] == "0"
-            and rows.get(hw, {}).get("last_control_command_id") == command["command_id"]
-            for hw in targets
+            members[hw]["follow"] == "0" for hw in targets
         ):
+            # A Jog can reach the tracker before its first ownership heartbeat.
+            if any(rows.get(hw, {}).get("last_control_command_id") != command["command_id"] for hw in targets):
+                raise ReturnProblem("leader_moving", "Checking movement.", min(targets, key=int))
             continue
         if command["mission_type"] != Mission.SMART_SWARM.value:
             raise ReturnProblem("command_active", "Another flight command is active.", min(targets, key=int))

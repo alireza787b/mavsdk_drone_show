@@ -11,7 +11,7 @@ import swarm_return_service as module
 from api_routes.swarm_runtime import create_swarm_runtime_router
 from fastapi import FastAPI, HTTPException
 from pyproj import Geod
-from swarm_return_plan import leader_motion, position, session_evidence
+from swarm_return_plan import ReturnProblem, leader_motion, position, session_evidence
 from swarm_return_service import SwarmReturnRequest, SwarmReturnService
 
 from src.smart_swarm_contract import topology_revision
@@ -46,6 +46,20 @@ def test_return_uses_live_formation_telemetry_when_station_ack_briefly_disappear
     assert session_evidence([command], ids, revision, members, rows) == {
         hw: "swarm-1" for hw in ids
     }
+
+
+@pytest.mark.parametrize("mission, follow, expected", [
+    (Mission.PRECISION_MOVE, "0", "leader_moving"),
+    (Mission.PRECISION_MOVE, "1", "command_active"),
+    (Mission.TAKE_OFF, "0", "command_active"),
+])
+def test_return_preview_waits_only_for_a_leader_jog_before_ownership_readback(mission, follow, expected):
+    command = {"command_id": "pending", "target_drones": ["2"], "mission_type": mission.value}
+    with pytest.raises(ReturnProblem) as failure:
+        session_evidence([command], ["2"], "revision", {"2": {"follow": follow}},
+                         {"2": {"last_control_command_id": "swarm"}})
+    assert failure.value.code == expected
+    assert failure.value.hw_ids == ["2"]
 
 
 def test_return_live_fallback_rejects_a_different_current_command():

@@ -137,7 +137,8 @@ export function Px4ArmingDetails({ hwId, verdict: report, observation, takeoff, 
     </p>}
     {isCurrent && reasons.length === 0 && <span className="px4-arming-evidence">No reported issues</span>}
     {reasons?.length > 0 && <div className="px4-arming-evidence">
-      {isCurrent ? 'PX4 reasons' : `Last reported · ${saved.mode}`}
+      {!isCurrent ? `Last reported · ${saved.mode}`
+        : verdict?.can_arm ? 'PX4 advisories · arming allowed' : 'PX4 reasons'}
     </div>}
     {reasons?.length > 0 && <ul className="px4-arming-reasons" aria-label="PX4 reasons">{reasons.map((reason, index) =>
       <li className="px4-arming-reason" key={`${reason.message}:${index}`}>
