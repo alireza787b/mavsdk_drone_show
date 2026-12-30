@@ -1,4 +1,5 @@
 import json
+import math
 import os
 import struct
 import time
@@ -13,6 +14,34 @@ logger = get_logger("swarm_runtime_state")
 
 _ENV_PATH = "MDS_SWARM_RUNTIME_ASSIGNMENT_PATH"
 _DEFAULT_FILENAME = "smart_swarm_assignment.json"
+_OFFSET_FIELDS = ("offset_x", "offset_y", "offset_z")
+
+
+class InvalidSwarmOffset(ValueError):
+    """One follower offset is unusable and must not replace a valid assignment."""
+
+    def __init__(self, field: str, raw: Any):
+        self.field = field
+        self.raw = raw
+        super().__init__(f"Invalid Smart Swarm offset {field}={raw!r}")
+
+
+def _finite_swarm_offsets(source: Dict[str, Any]) -> Dict[str, float]:
+    """Preserve the legacy zero default for omitted or empty components."""
+    offsets = {}
+    for field in _OFFSET_FIELDS:
+        raw = source.get(field)
+        if raw is None or raw == "":
+            offsets[field] = 0.0
+            continue
+        try:
+            value = float(raw)
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise InvalidSwarmOffset(field, raw) from exc
+        if isinstance(raw, bool) or not math.isfinite(value):
+            raise InvalidSwarmOffset(field, raw)
+        offsets[field] = value
+    return offsets
 
 
 def get_runtime_assignment_path() -> Path:
@@ -40,9 +69,7 @@ def build_runtime_swarm_assignment(
     payload = {
         "hw_id": int(hw_id),
         "follow": int(follow_value or 0),
-        "offset_x": float(source.get("offset_x", 0.0) or 0.0),
-        "offset_y": float(source.get("offset_y", 0.0) or 0.0),
-        "offset_z": float(source.get("offset_z", 0.0) or 0.0),
+        **_finite_swarm_offsets(source),
         "frame": str(source.get("frame", "body") or "body").lower(),
     }
     if session_id or active is not None:
