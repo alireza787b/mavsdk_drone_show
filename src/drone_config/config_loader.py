@@ -11,11 +11,11 @@ This module provides stateless methods for:
 - Loading trajectory-based drone positions
 """
 
-import csv
 import logging
 import os
 import stat
 import tempfile
+from pathlib import Path
 from typing import Dict, Optional, Any
 
 import requests
@@ -213,6 +213,10 @@ class ConfigLoader:
         if native_context is not None:
             return native_context.show_start_positions()
         import json
+        from src.coordinate_utils import read_trajectory_start
+
+        base_dir = 'shapes_sitl' if Params.sim_mode else 'shapes'
+        processed = Path(__file__).resolve().parents[2] / base_dir / 'swarm' / 'processed'
         all_configs: Dict[int, Dict[str, float]] = {}
         try:
             with open(Params.config_file_name, 'r') as f:
@@ -221,37 +225,12 @@ class ConfigLoader:
             for entry in entries:
                 pos_id = int(entry['pos_id'])
 
-                # Get position from trajectory CSV (single source of truth)
-                base_dir = 'shapes_sitl' if Params.sim_mode else 'shapes'
-
-                # Navigate from src/drone_config/ to project root
-                project_root = os.path.dirname(os.path.dirname(os.path.dirname(__file__)))
-                trajectory_file = os.path.join(
-                    project_root,
-                    base_dir,
-                    'swarm',
-                    'processed',
-                    f"Drone {pos_id}.csv"
-                )
-
-                try:
-                    if os.path.exists(trajectory_file):
-                        with open(trajectory_file, 'r') as traj_f:
-                            traj_reader = csv.DictReader(traj_f)  # Trajectory stays CSV!
-                            first_waypoint = next(traj_reader, None)
-                            if first_waypoint:
-                                x = float(first_waypoint.get('px', 0))  # North
-                                y = float(first_waypoint.get('py', 0))  # East
-                                all_configs[pos_id] = {'x': x, 'y': y}
-                            else:
-                                logger.warning(f"Trajectory file empty for pos_id={pos_id}")
-                                all_configs[pos_id] = {'x': 0, 'y': 0}
-                    else:
-                        logger.warning(f"Trajectory file not found for pos_id={pos_id}: {trajectory_file}")
-                        all_configs[pos_id] = {'x': 0, 'y': 0}
-                except Exception as e:
-                    logger.error(f"Error reading trajectory for pos_id={pos_id}: {e}")
-                    all_configs[pos_id] = {'x': 0, 'y': 0}
+                trajectory_file = processed / f"Drone {pos_id}.csv"
+                north, east = read_trajectory_start(trajectory_file)
+                if north is None or east is None:
+                    logger.warning("Missing or invalid first waypoint for pos_id=%s in %s", pos_id, trajectory_file)
+                    continue
+                all_configs[pos_id] = {'x': north, 'y': east}
 
             logger.info("All drone configurations loaded from config and trajectory files.")
         except FileNotFoundError:
