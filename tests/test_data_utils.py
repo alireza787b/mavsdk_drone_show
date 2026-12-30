@@ -111,6 +111,17 @@ class TestSafeFloat:
         assert safe_float(math.inf) == 0.0
         assert safe_float(-math.inf, default=-1.0) == -1.0
 
+    def test_optional_float_keeps_unknown_distinct_from_zero(self):
+        import math
+        from functions.data_utils import optional_float
+
+        assert optional_float(0) == 0.0
+        assert optional_float(0.0) == 0.0
+        assert optional_float(None) is None
+        assert optional_float(math.nan) is None
+        assert optional_float(math.inf) is None
+        assert optional_float("not-a-number") is None
+
 
 class TestSafeGet:
     """Test safe_get function"""

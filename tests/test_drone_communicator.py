@@ -78,6 +78,22 @@ def build_drone_config(follow_value=1):
     )
 
 
+def test_invalid_measurement_stays_unknown_instead_of_zero():
+    drone_config = build_drone_config()
+    drone_config.yaw = float("nan")
+    drone_config.position = {"lat": 35.7244359, "long": 51.2756087, "alt": float("nan")}
+    drone_config.velocity = {"north": 0.0, "east": float("inf"), "down": 0.0}
+    params = SimpleNamespace(enable_udp_telemetry=False, enable_default_subscriptions=False)
+
+    state = DroneCommunicator(drone_config=drone_config, params=params, drones={}).get_drone_state()
+
+    assert state["yaw"] is None
+    assert state["position_alt"] is None
+    assert state["velocity_east"] is None
+    assert state["velocity_north"] == 0.0
+    assert state["position_lat"] == pytest.approx(35.7244359)
+
+
 def test_get_drone_state_prefers_live_swarm_assignment():
     drone_config = build_drone_config(follow_value=0)
     params = SimpleNamespace(enable_default_subscriptions=False)
