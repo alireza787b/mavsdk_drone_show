@@ -187,7 +187,10 @@ def leader_motion(plan, row, params, remaining):
     timeout = max(60.0, params.PRECISION_MOVE_DEFAULT_TIMEOUT_SEC) + travel
     if timeout > params.PRECISION_MOVE_MAX_TIMEOUT_SEC:
         raise ReturnProblem("motion_limit", "Leader launch point exceeds the precision move timeout")
-    height = max(row["position_alt"] - plan["launch"]["altitude_msl_m"], row.get("relative_altitude_m") or 0)
+    altitude = row.get("position_alt")
+    if not isinstance(altitude, (int, float)) or isinstance(altitude, bool) or not math.isfinite(altitude):
+        raise ReturnProblem("airborne_unconfirmed", "Leader altitude unavailable")
+    height = max(altitude - plan["launch"]["altitude_msl_m"], row.get("relative_altitude_m") or 0)
     landing = estimate_command_tracking_timeout_ms(Mission.LAND, max_relative_altitude_m=height, params=params)
     if timeout + SETTLE_WARNING_SECONDS + plan.get("recovery_sec", REJOIN_SECONDS) + landing / 1000 > remaining:
         raise ReturnProblem("motion_limit", "Return time budget cannot cover the leader move and landing")
@@ -339,7 +342,10 @@ async def build_plan(deps, ids, *, reviewed=None, layout=None, landing_timing="i
             or not -90 <= launch["latitude"] <= 90
             or not -180 <= launch["longitude"] <= 180):
         raise ReturnProblem("launch_unavailable", "launch record incomplete", leader)
-    if not row["position_alt"] - launch["altitude_msl_m"] > params.PRECISION_MOVE_MIN_AIRBORNE_ALTITUDE_M:
+    altitude = row.get("position_alt")
+    if not isinstance(altitude, (int, float)) or isinstance(altitude, bool) or not math.isfinite(altitude):
+        raise ReturnProblem("airborne_unconfirmed", "leader airborne height unconfirmed", leader)
+    if not altitude - launch["altitude_msl_m"] > params.PRECISION_MOVE_MIN_AIRBORNE_ALTITUDE_M:
         raise ReturnProblem("airborne_unconfirmed", "leader airborne height unconfirmed", leader)
     radius = params.SWARM_RETURN_PAD_RADIUS_M
     velocity = params.SWARM_RETURN_SPEED_M_S

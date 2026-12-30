@@ -7,7 +7,7 @@ import math
 import tempfile
 from typing import Dict, Any, List, Optional, Tuple
 from pathlib import Path
-from functions.data_utils import safe_float, safe_get, safe_int
+from functions.data_utils import optional_float, safe_float, safe_get, safe_int
 from mds_logging import get_logger
 from src.coordinated_takeoff_contract import GROUP_TAKEOFF_MODES
 from src.command_contract import GroundTestSafetyAcknowledgement, PrecisionMoveRequest
@@ -261,14 +261,14 @@ class DroneCommunicator:
             "session_id": live_swarm.get("session_id") if live_swarm.get("active") is True else None,
             "runtime_id": live_swarm.get("runtime_id") if live_swarm.get("active") is True else None,
             "applied_revision": live_swarm.get("applied_revision") if live_swarm.get("active") is True else None,
-            "position_lat": safe_float(safe_get(self.drone_config.position, "lat")),
-            "position_long": safe_float(safe_get(self.drone_config.position, "long")),
-            "position_alt": safe_float(safe_get(self.drone_config.position, "alt")),
-            "velocity_north": safe_float(safe_get(self.drone_config.velocity, "north")),
-            "velocity_east": safe_float(safe_get(self.drone_config.velocity, "east")),
-            "velocity_down": safe_float(safe_get(self.drone_config.velocity, "down")),
-            "yaw": safe_float(self.drone_config.yaw),
-            "yaw_deg": safe_float(self.drone_config.yaw),
+            "position_lat": optional_float(safe_get(self.drone_config.position, "lat")),
+            "position_long": optional_float(safe_get(self.drone_config.position, "long")),
+            "position_alt": optional_float(safe_get(self.drone_config.position, "alt")),
+            "velocity_north": optional_float(safe_get(self.drone_config.velocity, "north")),
+            "velocity_east": optional_float(safe_get(self.drone_config.velocity, "east")),
+            "velocity_down": optional_float(safe_get(self.drone_config.velocity, "down")),
+            "yaw": optional_float(self.drone_config.yaw),
+            "yaw_deg": optional_float(self.drone_config.yaw),
             "yaw_rate_deg_s": getattr(self.drone_config, "yaw_rate_deg_s", None),
             "attitude_timestamp_ms": safe_int(getattr(self.drone_config, "attitude_timestamp_ms", 0)),
             "telemetry_timestamp_ms": telemetry_timestamp_ms,
@@ -299,13 +299,13 @@ class DroneCommunicator:
             "altitude_source": altitude_report.get("source"),
             "relative_altitude_m": altitude_report.get("relative_home_m"),
             "baro_altitude_m": altitude_report.get("baro_m"),
-            "local_position_north": safe_float(local_ned.get("x")),
-            "local_position_east": safe_float(local_ned.get("y")),
-            "local_position_down": safe_float(local_ned.get("z")),
+            "local_position_north": optional_float(local_ned.get("x")),
+            "local_position_east": optional_float(local_ned.get("y")),
+            "local_position_down": optional_float(local_ned.get("z")),
             "local_position_timestamp_ms": safe_int(local_ned.get("timestamp_ms")),
-            "local_velocity_north": safe_float(local_ned.get("vx")),
-            "local_velocity_east": safe_float(local_ned.get("vy")),
-            "local_velocity_down": safe_float(local_ned.get("vz")),
+            "local_velocity_north": optional_float(local_ned.get("vx")),
+            "local_velocity_east": optional_float(local_ned.get("vy")),
+            "local_velocity_down": optional_float(local_ned.get("vz")),
             "emitted_at_ms": emitted_at_ms,
         }
 
@@ -876,14 +876,14 @@ class DroneCommunicator:
             "mission": safe_int(self.drone_config.mission),  # Current mission state
             "last_mission": safe_int(self.drone_config.last_mission),  # Last mission state
             "trigger_time": safe_int(self.drone_config.trigger_time),  # Time of the last trigger event
-            "position_lat": safe_float(safe_get(self.drone_config.position, 'lat')),  # Latitude of the current position
-            "position_long": safe_float(safe_get(self.drone_config.position, 'long')),  # Longitude of the current position
-            "position_alt": safe_float(safe_get(self.drone_config.position, 'alt')),  # Altitude of the current position
-            "velocity_north": safe_float(safe_get(self.drone_config.velocity, 'north')),  # Velocity towards north
-            "velocity_east": safe_float(safe_get(self.drone_config.velocity, 'east')),  # Velocity towards east
-            "velocity_down": safe_float(safe_get(self.drone_config.velocity, 'down')),  # Velocity downwards
-            "yaw": safe_float(self.drone_config.yaw),  # Yaw angle of the drone
-            "battery_voltage": safe_float(self.drone_config.battery),  # Current battery voltage
+            "position_lat": optional_float(safe_get(self.drone_config.position, 'lat')),  # Latitude of the current position
+            "position_long": optional_float(safe_get(self.drone_config.position, 'long')),  # Longitude of the current position
+            "position_alt": optional_float(safe_get(self.drone_config.position, 'alt')),  # Altitude of the current position
+            "velocity_north": optional_float(safe_get(self.drone_config.velocity, 'north')),  # Velocity towards north
+            "velocity_east": optional_float(safe_get(self.drone_config.velocity, 'east')),  # Velocity towards east
+            "velocity_down": optional_float(safe_get(self.drone_config.velocity, 'down')),  # Velocity downwards
+            "yaw": optional_float(self.drone_config.yaw),  # Yaw angle of the drone
+            "battery_voltage": optional_float(self.drone_config.battery),  # Current battery voltage
             "battery_remaining_percent": getattr(
                 self.drone_config,
                 "battery_remaining_percent",
@@ -949,9 +949,9 @@ class DroneCommunicator:
             "baro_timestamp_ms": safe_int(getattr(self.drone_config, "baro_timestamp_ms", 0)),
             "baro_age_ms": self._age_ms(now_ms, getattr(self.drone_config, "baro_timestamp_ms", 0)),
             "local_position_ok": local_time_boot_ms > 0,
-            "local_position_north": safe_float(local_ned.get("x")),
-            "local_position_east": safe_float(local_ned.get("y")),
-            "local_position_down": safe_float(local_ned.get("z")),
+            "local_position_north": optional_float(local_ned.get("x")),
+            "local_position_east": optional_float(local_ned.get("y")),
+            "local_position_down": optional_float(local_ned.get("z")),
             "local_position_time_boot_ms": local_time_boot_ms,
             "local_position_timestamp_ms": safe_int(local_ned.get("timestamp_ms")),
             "position_source": str(getattr(self.drone_config, "position_source", "unavailable")),
@@ -963,8 +963,8 @@ class DroneCommunicator:
             "preflight_warnings": list(getattr(self.drone_config, 'preflight_warnings', []) or []),
             "status_messages": list(getattr(self.drone_config, 'status_messages', []) or []),
             "preflight_last_update": safe_int(getattr(self.drone_config, 'preflight_last_update', 0)),
-            "hdop": safe_float(self.drone_config.hdop),  # Horizontal dilution of precision
-            "vdop": safe_float(self.drone_config.vdop),  # Vertical dilution of precision
+            "hdop": optional_float(self.drone_config.hdop),  # Horizontal dilution of precision
+            "vdop": optional_float(self.drone_config.vdop),  # Vertical dilution of precision
             "gps_fix_type": gps_fix_type,  # GPS fix status
             "gps_report": gps_report,
             "satellites_visible": safe_int(getattr(self.drone_config, 'satellites_visible', 0)),  # Number of satellites
